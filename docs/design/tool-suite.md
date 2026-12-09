@@ -160,7 +160,7 @@ default-members = ["crates/taoci-proto", "crates/taoci-core", "crates/taoci-ctl"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.92"
-license = "GPL-3.0-or-later"     # decision: tools are GPL-3+ like taoci-store; kit is MIT OR Apache-2.0 and may be linked
+license = "GPL-3.0-or-later"     # decision: tools are GPL-3+ like taoci-store; kit is MIT and may be linked
 
 [workspace.dependencies]
 glaze-design = { path = "../glaze/crates/glaze-design" }
@@ -668,7 +668,7 @@ Total rough size: foundation L, Update L, Drivers M, Welcome M, Sources M, Repor
 ## 14. Open decisions for the owner
 
 1. Approve extracting `glaze-kit` and the catalog from `glaze/apps/glaze-settings` (touches the Glaze repo; currently the safest alternative is copy-first).
-2. Licence for taoci-tools: GPL-3.0-or-later proposed (matches taoci-store); kit stays MIT OR Apache-2.0.
+2. Licence for taoci-tools: GPL-3.0-or-later proposed (matches taoci-store); kit stays MIT.
 3. Root filesystem default in the installer: btrfs with `@`/`@home` (enables fast snapshots) versus ext4 plus rsync fallback.
 4. Whether the backports kernel is the default (proposed yes) given Nvidia interplay.
 5. Which repo hosts "Taoci extras" and how it is signed (needed by Sources and Update Manager level 1/3 rules).
