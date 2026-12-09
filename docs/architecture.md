@@ -1,6 +1,6 @@
 # Glaze architecture
 
-Glaze is a native Fedora Wayland desktop environment. This page is the short,
+Glaze is a native Wayland desktop environment for Taoci GNU/Linux. This page is the short,
 current map of the system. Decisions live in `docs/adr/`.
 
 ## Component graph
