@@ -30,6 +30,7 @@ impl SessionLockHandler for State {
         keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
         self.needs_redraw = true;
         confirmation.lock();
+        self.release_sleep();
     }
 
     fn unlock(&mut self) {
@@ -79,16 +80,16 @@ impl State {
             return;
         }
         warn!("the screen locker is gone while locked; starting a new one");
-        self.start_locker();
+        let _ = self.start_locker();
     }
 
     /// Super+L / the shell's Lock: start the configured screen locker.
     /// `GLAZE_LOCKER` (a shell command) wins; else `taoci-lock-ui` when
     /// installed (the shared Taoci lock service, future); else swaylock in
-    /// Glaze paper colours.
-    pub fn start_locker(&mut self) {
+    /// Glaze paper colours. False when there is no locker to start.
+    pub fn start_locker(&mut self) -> bool {
         if self.locked && self.lock_surfaces.iter().any(|(_, s)| s.alive()) {
-            return;
+            return true;
         }
         let cmd = std::env::var("GLAZE_LOCKER")
             .ok()
@@ -114,8 +115,12 @@ impl State {
                 info!(cmd = %cmd, "starting the screen locker");
                 self.last_locker_spawn = Some(std::time::Instant::now());
                 self.spawn(&cmd);
+                true
             }
-            None => warn!("no screen locker (set GLAZE_LOCKER or install swaylock); not locking"),
+            None => {
+                warn!("no screen locker (set GLAZE_LOCKER or install swaylock); not locking");
+                false
+            }
         }
     }
 }

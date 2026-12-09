@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use glaze_wm::{detect_zone, Key, Mods, Rect};
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent, Switch,
+    SwitchState, SwitchToggleEvent,
 };
 use smithay::desktop::{layer_map_for_output, WindowSurfaceType};
 use smithay::input::keyboard::{keysyms, FilterResult, Keycode, Keysym, KeysymHandle};
@@ -193,6 +194,9 @@ pub fn process_input_event<B: InputBackend>(state: &mut State, event: InputEvent
         }
         InputEvent::PointerButton { event } => on_button::<B>(state, event),
         InputEvent::PointerAxis { event } => on_axis::<B>(state, event),
+        InputEvent::SwitchToggle { event } if event.switch() == Some(Switch::Lid) => {
+            state.on_lid(event.state() == SwitchState::On);
+        }
         _ => {}
     }
 }
@@ -310,7 +314,9 @@ fn apply_comp_action(state: &mut State, action: CompAction) {
             state.spawn(&term);
         }
         CompAction::Exit => state.request_exit_animated(),
-        CompAction::Lock => state.start_locker(),
+        CompAction::Lock => {
+            let _ = state.start_locker();
+        }
         CompAction::RestoreLastMinimized => {
             if let Some(id) = state.wm.last_minimized().map(str::to_owned) {
                 state.activate_window(&id);

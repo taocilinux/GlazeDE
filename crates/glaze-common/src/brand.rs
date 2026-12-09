@@ -445,14 +445,15 @@ mod tests {
         let os = OsRelease::parse(KEDI);
         let b = Brand::resolve_with(&os, &auto(), &|_| true);
         let a = art(&b);
+        // Joined paths use `\` on Windows: compare as paths, not strings.
+        let dir = std::path::Path::new("/usr/share/glaze/branding").join("kedi");
         assert_eq!(
-            a.pick(false)
-                .map(|i| (i.path.to_str().unwrap(), i.has_name)),
-            Some(("/usr/share/glaze/branding/kedi/lockup-light.svg", true))
+            a.pick(false).map(|i| (i.path.clone(), i.has_name)),
+            Some((dir.join("lockup-light.svg"), true))
         );
         assert_eq!(
-            a.pick(true).map(|i| i.path.to_str().unwrap()),
-            Some("/usr/share/glaze/branding/kedi/lockup-dark.svg")
+            a.pick(true).map(|i| i.path.clone()),
+            Some(dir.join("lockup-dark.svg"))
         );
         assert_eq!(b.name, "Kedi GNU/Linux");
     }

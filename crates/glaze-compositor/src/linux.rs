@@ -208,8 +208,12 @@ pub fn run() -> io::Result<()> {
     // created before anything points WAYLAND_DISPLAY at us (children get our
     // socket through `State::spawn`).
     match backend {
-        BackendKind::Udev => crate::backend::udev::init(&mut state)
-            .map_err(|e| io::Error::other(format!("session (udev/DRM) backend failed: {e}")))?,
+        BackendKind::Udev => {
+            crate::backend::udev::init(&mut state)
+                .map_err(|e| io::Error::other(format!("session (udev/DRM) backend failed: {e}")))?;
+            // Lid and sleep: only a real session has a lid and logind.
+            state.start_logind();
+        }
         _ => crate::backend::winit::init(&mut state, args.options.size.unwrap_or((1280, 800)))?,
     }
     // The Wayland socket appears only once the backend works, so a session

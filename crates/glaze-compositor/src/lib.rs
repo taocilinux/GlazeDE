@@ -42,6 +42,8 @@ pub mod input;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "linux")]
+pub mod logind;
+#[cfg(target_os = "linux")]
 pub mod render;
 #[cfg(target_os = "linux")]
 pub mod screencopy;

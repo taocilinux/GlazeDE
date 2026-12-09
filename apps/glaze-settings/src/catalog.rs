@@ -844,6 +844,14 @@ pub const STATIC: &[Entry] = &[
         "charge percent ac adapter",
         Info,
     ),
+    e(
+        "power.lid_action",
+        Power,
+        "Lid",
+        "When I close the lid",
+        "laptop lid close sleep suspend hibernate shut down nothing",
+        Imm,
+    ),
     // Default apps
     e(
         "default_apps.browser",

@@ -6,7 +6,10 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 
+use glaze_common::config::LidAction;
+
 use crate::catalog::Page;
+use crate::store::Doc;
 use crate::sysinfo::{self, SoundTool};
 use crate::ui::widgets::{self, Card, PageBuilder};
 use crate::ui::App;
@@ -159,5 +162,37 @@ pub fn power(app: &App) -> gtk::Widget {
         }
     }
     page.add(&card.frame);
+    if has_lid() {
+        let lid = Card::new("Lid", None);
+        let current = app.cfg().power.lid();
+        let (r, _) = widgets::dropdown(
+            app,
+            "power.lid_action",
+            &["Sleep", "Hibernate", "Shut down", "Do nothing"].map(str::to_string),
+            LidAction::ALL
+                .iter()
+                .position(|a| *a == current)
+                .unwrap_or(0),
+            Some("With a monitor connected, closing the lid only turns the laptop screen off."),
+            false,
+            |a, i| {
+                a.set(
+                    Doc::Main,
+                    "power.lid_action",
+                    LidAction::ALL[i].id().into(),
+                    "When I close the lid",
+                )
+            },
+        );
+        lid.add(&r.root);
+        page.add(&lid.frame);
+    }
     page.finish()
+}
+
+/// A laptop lid switch exists (libinput's "Lid Switch" device, or ACPI).
+fn has_lid() -> bool {
+    std::fs::read_to_string("/proc/bus/input/devices")
+        .is_ok_and(|d| d.lines().any(|l| l.contains("Lid Switch")))
+        || std::fs::read_dir("/proc/acpi/button/lid").is_ok_and(|mut d| d.next().is_some())
 }

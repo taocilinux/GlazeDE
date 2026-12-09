@@ -435,7 +435,11 @@ mod tests {
             Some("pcmanfm-qt.desktop")
         );
         let gone = d.join("gone.list");
-        std::fs::write(&gone, "[Default Applications]\ninode/directory=org.kde.dolphin.desktop;\n").unwrap();
+        std::fs::write(
+            &gone,
+            "[Default Applications]\ninode/directory=org.kde.dolphin.desktop;\n",
+        )
+        .unwrap();
         assert_eq!(installed_default(&[gone], "inode/directory", &apps), None);
     }
 

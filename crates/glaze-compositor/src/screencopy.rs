@@ -305,11 +305,13 @@ pub fn serve(
                     [..r.size.w as usize * 4];
                 let out = &mut dst[row * stride..][..r.size.w as usize * 4];
                 // RGBA (Abgr8888 in memory) to BGRX (Xrgb8888 in memory).
-                for (d, s) in out.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-                    d[0] = s[2];
-                    d[1] = s[1];
-                    d[2] = s[0];
-                    d[3] = 0xff;
+                for (d, s) in out
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(src.as_chunks::<4>().0)
+                {
+                    *d = [s[2], s[1], s[0], 0xff];
                 }
             }
             true

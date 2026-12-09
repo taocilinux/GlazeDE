@@ -50,6 +50,9 @@ calloop = { version = "0.14", features = ["signals"] }
 # wlr-foreign-toplevel-management protocol like a taskbar would).
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+# logind on the system bus (DRM session): lid and sleep inhibitors, suspend.
+# Blocking API on its own thread; same major as glaze-service's.
+zbus = "5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

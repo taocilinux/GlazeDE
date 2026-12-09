@@ -695,6 +695,65 @@ impl Default for BrandingConfig {
     }
 }
 
+/// What closing the laptop lid does (Settings > Power, like Windows' "When I
+/// close the lid"). With an external monitor connected the lid never sleeps
+/// the machine: the laptop panel just turns off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LidAction {
+    Sleep,
+    Hibernate,
+    ShutDown,
+    Nothing,
+}
+
+impl LidAction {
+    pub const ALL: [LidAction; 4] = [
+        LidAction::Sleep,
+        LidAction::Hibernate,
+        LidAction::ShutDown,
+        LidAction::Nothing,
+    ];
+
+    /// The config value.
+    pub fn id(self) -> &'static str {
+        match self {
+            LidAction::Sleep => "sleep",
+            LidAction::Hibernate => "hibernate",
+            LidAction::ShutDown => "shutdown",
+            LidAction::Nothing => "nothing",
+        }
+    }
+
+    /// Unknown values fall back to `Sleep`, logind's own default.
+    pub fn from_id(id: &str) -> LidAction {
+        LidAction::ALL
+            .into_iter()
+            .find(|a| a.id() == id.trim())
+            .unwrap_or(LidAction::Sleep)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PowerConfig {
+    /// `sleep` (default), `hibernate`, `shutdown` or `nothing`.
+    pub lid_action: String,
+}
+
+impl Default for PowerConfig {
+    fn default() -> Self {
+        PowerConfig {
+            lid_action: LidAction::Sleep.id().into(),
+        }
+    }
+}
+
+impl PowerConfig {
+    pub fn lid(&self) -> LidAction {
+        LidAction::from_id(&self.lid_action)
+    }
+}
+
 /// An empty layout follows the system keyboard settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -717,6 +776,7 @@ pub struct GlazeConfig {
     pub motion: MotionConfig,
     pub branding: BrandingConfig,
     pub keyboard: KeyboardConfig,
+    pub power: PowerConfig,
 }
 
 impl Default for GlazeConfig {
@@ -732,6 +792,7 @@ impl Default for GlazeConfig {
             motion: MotionConfig::default(),
             branding: BrandingConfig::default(),
             keyboard: KeyboardConfig::default(),
+            power: PowerConfig::default(),
         }
     }
 }
@@ -864,6 +925,17 @@ mod tests {
         assert_eq!(c.appearance.theme, ThemeKind::Clay);
         assert_eq!(c.panel.position, PanelPosition::Bottom);
         assert_eq!(c.session.compositor, CompositorBackend::Auto);
+    }
+
+    #[test]
+    fn lid_action_parses_and_falls_back_to_sleep() {
+        assert_eq!(GlazeConfig::default().power.lid(), LidAction::Sleep);
+        let c = GlazeConfig::from_toml_str("[power]\nlid_action = \"nothing\"\n").unwrap();
+        assert_eq!(c.power.lid(), LidAction::Nothing);
+        for a in LidAction::ALL {
+            assert_eq!(LidAction::from_id(a.id()), a);
+        }
+        assert_eq!(LidAction::from_id("suspend-then-explode"), LidAction::Sleep);
     }
 
     #[test]

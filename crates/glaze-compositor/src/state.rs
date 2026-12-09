@@ -245,6 +245,14 @@ pub struct State {
     pub locked: bool,
     pub lock_surfaces: Vec<(Output, smithay::wayland::session_lock::LockSurface)>,
     pub last_locker_spawn: Option<Instant>,
+    /// logind (DRM session only): lid inhibitor, sleep inhibitor, power calls.
+    pub logind: Option<crate::logind::Logind>,
+    /// The laptop lid is closed (libinput lid switch).
+    pub lid_closed: bool,
+    /// An external monitor was connected at the last lid check.
+    pub lid_docked: bool,
+    /// logind is waiting to sleep until the screen is locked.
+    pub sleep_acks: Vec<std::sync::mpsc::Sender<()>>,
     pub popups: PopupManager,
     pub popup_grab: Option<PopupGrab<Self>>,
 
@@ -487,6 +495,10 @@ impl State {
             locked: false,
             lock_surfaces: Vec::new(),
             last_locker_spawn: None,
+            logind: None,
+            lid_closed: false,
+            lid_docked: false,
+            sleep_acks: Vec::new(),
             popups: PopupManager::default(),
             popup_grab: None,
             seat,

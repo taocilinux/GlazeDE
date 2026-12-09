@@ -241,6 +241,18 @@ supported, and `glaze config get` prints the effective configuration.
 | `restore_apps` | `true`, `false` | `false` | Restore applications on session start. |
 | `debug` | `true`, `false` | `false` | Verbose shell logging. |
 
+### Power — `[power]`
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `lid_action` | `sleep`, `hibernate`, `shutdown`, `nothing` | `sleep` | What closing the laptop lid does (Settings > Power). |
+
+The Glaze compositor handles the lid itself, so logind's `HandleLidSwitch`
+settings do not apply while Glaze runs. With an external monitor connected,
+closing the lid only turns the laptop screen off and moves its windows to the
+monitor. The screen is always locked before the machine sleeps, however the
+sleep started.
+
 ### Example
 
 ```toml
