@@ -4,7 +4,7 @@ Original, project-authored UI artwork for the Glaze desktop environment. Nothing
 here is copied from Windows, Microsoft, GNOME, KDE or any other vendor: Windows
 2000 is a *structural* reference for layout, never an asset library.
 
-- License and provenance: [`LICENSE.md`](LICENSE.md) — `MIT OR Apache-2.0`, same
+- License and provenance: [`LICENSE.md`](LICENSE.md) — `MIT`, same
   as the Glaze code.
 - Visual contract: [`docs/visual-spec.md` §5.5](../docs/visual-spec.md).
 
