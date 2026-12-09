@@ -8,7 +8,7 @@ Glaze is early. Parts of it work well for daily use and parts are still rough, t
 
 ## 1. Starting Glaze
 
-On Taoci, logging in on tty1 starts the Glaze session (`glaze-session`) automatically. On KediLinux, pick the Glaze session in your login manager, or log in on a TTY and run `glaze-start`, which also starts the session D-Bus that OpenRC doesn't provide.
+Pick the Glaze session in your login manager (LightDM on Taoci, with a Glaze greeter theme you can set in Settings > Login screen). On KediLinux you can also log in on a TTY and run `glaze-start`, which starts the session D-Bus that OpenRC doesn't provide. The Taoci dev VM autologins on tty1 and starts the session from `~/.bash_profile`.
 
 A session runs Glaze's own compositor (`glaze-compositor`), the shell (panel, start menu, desktop) and `glaze-service`, with Sway as a fallback compositor. Settings live in the Glaze Settings app, or in the config file described in §6.
 
