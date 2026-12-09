@@ -10,15 +10,11 @@ trademarks.
 The assets are licensed under the **same terms as the Glaze source code**:
 
 ```
-SPDX-License-Identifier: MIT OR Apache-2.0
+SPDX-License-Identifier: MIT
 Copyright (c) Glaze contributors
 ```
 
-That is, you may use them under **either** the MIT License **or** the Apache
-License, Version 2.0, at your option. The canonical texts of both licenses apply
-to these files exactly as they apply to the Glaze codebase; ship them with the
-same license files you ship for the code (see the repository-level license
-declaration in the root `Cargo.toml`: `license = "MIT OR Apache-2.0"`).
+Include the [MIT licence](../LICENSE-MIT) when distributing the artwork.
 
 Same `SPDX-License-Identifier` applies to:
 
@@ -47,7 +43,7 @@ Same `SPDX-License-Identifier` applies to:
 2. Is the file listed in `assets/README.md` with its purpose?
 3. Does it follow the geometry contract (24×24 viewBox, 2px stroke, round caps,
    monochrome-capable)?
-4. Is it original to Glaze? Then the `MIT OR Apache-2.0` header above applies.
+4. Use the `MIT` identifier and retain the copyright notice for original Glaze artwork.
 
 ## Trademark note
 
