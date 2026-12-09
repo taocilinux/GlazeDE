@@ -19,7 +19,7 @@ use crate::{themeio, validate};
 /// Original preset accents (name, hex).
 pub const PRESETS: &[(&str, &str)] = &[
     ("Terracotta", "#d97757"),
-    ("Kiln red", "#b5502c"),
+    ("Taoci red", "#b5502c"),
     ("Ochre", "#c9a227"),
     ("Sage", "#6f8f72"),
     ("Teal", "#2f7f7a"),

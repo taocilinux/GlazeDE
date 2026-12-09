@@ -784,8 +784,8 @@ mod tests {
 
     #[test]
     fn os_release_and_meminfo() {
-        let (n, v) = parse_os_release("NAME=\"Debian GNU/Linux\"\nPRETTY_NAME=\"Kiln GNU/Linux 13 (trixie)\"\nVERSION_ID=\"13\"\n");
-        assert_eq!(n, "Kiln GNU/Linux 13 (trixie)");
+        let (n, v) = parse_os_release("NAME=\"Debian GNU/Linux\"\nPRETTY_NAME=\"Taoci GNU/Linux 13 (trixie)\"\nVERSION_ID=\"13\"\n");
+        assert_eq!(n, "Taoci GNU/Linux 13 (trixie)");
         assert_eq!(v, "13");
         assert_eq!(parse_os_release("NAME=X\n").0, "X");
         assert_eq!(

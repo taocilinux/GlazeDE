@@ -675,12 +675,12 @@ impl Default for SessionConfig {
 }
 
 /// Branding override. Both keys default to `"auto"`: the logo and name
-/// follow `/etc/os-release` (Kiln artwork on Kiln, the neutral Glaze mark
+/// follow `/etc/os-release` (Taoci artwork on Taoci, the neutral Glaze mark
 /// elsewhere). See [`crate::brand`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrandingConfig {
-    /// `auto`, `kiln`, `glaze`, or a path to an SVG/PNG file.
+    /// `auto`, `taoci`, `glaze`, or a path to an SVG/PNG file.
     pub logo: String,
     /// `auto` (os-release `PRETTY_NAME`/`NAME`) or literal text.
     pub name: String,

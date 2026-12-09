@@ -102,7 +102,7 @@ fn cmd_check(args: &[String]) -> ExitCode {
 /// Seconds to wait for glaze-compositor's Wayland socket before falling back
 /// to Sway (`GLAZE_COMPOSITOR_TIMEOUT`, default 20).
 /// PolicyKit authentication agents Glaze can start, most preferred first.
-/// Distributions ship different ones (Kiln: MATE, Kedi: LXQt).
+/// Distributions ship different ones (Taoci: MATE, Kedi: LXQt).
 const POLKIT_AGENTS: &[&str] = &[
     "/usr/libexec/polkit-mate-authentication-agent-1",
     "/usr/lib/mate-polkit/polkit-mate-authentication-agent-1",

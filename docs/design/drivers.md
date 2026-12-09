@@ -1,10 +1,10 @@
-# Kiln GNU/Linux: first-class driver support
+# Taoci GNU/Linux: first-class driver support
 
 Status: design proposal. Nothing here is implemented. Facts marked **(verify)** were not confirmed against a primary source and need a check before work starts. Package versions were read from tracker.debian.org on 2026-11-18.
 
-Scope: proprietary and non-free hardware support on a Debian 13 (trixie) base, with a newer-than-stable software track. Covers Nvidia, AMD/Intel firmware, Wi-Fi, Bluetooth, fingerprint, printers/scanners, webcams, codecs, microcode, an offline payload on the ISO, hardware detection, the Kiln Driver Manager, Calamares integration, live-session boot behaviour, and kernel updates.
+Scope: proprietary and non-free hardware support on a Debian 13 (trixie) base, with a newer-than-stable software track. Covers Nvidia, AMD/Intel firmware, Wi-Fi, Bluetooth, fingerprint, printers/scanners, webcams, codecs, microcode, an offline payload on the ISO, hardware detection, the Taoci Driver Manager, Calamares integration, live-session boot behaviour, and kernel updates.
 
-Primary arch for Kiln is arm64 (phone, VM), but proprietary desktop drivers matter on x86_64. Everything below is x86_64 unless stated. The phone image (TilesDE) ships only per-device firmware, owned by the device port, see section 12.
+Primary arch for Taoci is arm64 (phone, VM), but proprietary desktop drivers matter on x86_64. Everything below is x86_64 unless stated. The phone image (TilesDE) ships only per-device firmware, owned by the device port, see section 12.
 
 ## 0. Ground facts that drive the design
 
@@ -16,18 +16,18 @@ Primary arch for Kiln is arm64 (phone, VM), but proprietary desktop drivers matt
 | Forum reports: backports kernel 6.17 builds the 550 closed flavour but not the open flavour, and 6.16+ needs 580+. | NVIDIA dev forum thread, anecdotal **(verify by CI build)** |
 | Sway 1.10 / wlroots 0.18 need `--unsupported-gpu` on the proprietary driver. 555+ added `linux-drm-syncobj-v1` explicit sync. | Sway docs, Phoronix **(verify exact trixie Sway version)** |
 | Reports of Sway/Hyprland regressions on 580.x with explicit sync (Xid 79 on Pascal, `__NV_DISABLE_EXPLICIT_SYNC` workaround in egl-wayland). | forum reports, anecdotal |
-| `packaging/kilnlinux/image/auto/config` already enables `main contrib non-free non-free-firmware`. | repo |
+| `packaging/taocilinux/image/auto/config` already enables `main contrib non-free non-free-firmware`. | repo |
 
-Consequence: "newer than Debian" and "first-class Nvidia" are the same project. Stock Debian cannot pair its newest kernel with its Nvidia driver. Kiln must own an Nvidia packaging pipeline and a kernel/driver pairing gate.
+Consequence: "newer than Debian" and "first-class Nvidia" are the same project. Stock Debian cannot pair its newest kernel with its Nvidia driver. Taoci must own an Nvidia packaging pipeline and a kernel/driver pairing gate.
 
 ## 1. Policy and decisions summary
 
-1. Kiln ships its own apt repository, component `kiln-nonfree`, built from Debian's source packaging with newer upstream tarballs (Nvidia) and the same package names plus a `+kiln` version suffix, pinned above Debian.
-2. Kiln tracks one Debian kernel, trixie-backports, through a gated metapackage `kiln-kernel`. A new kernel ABI reaches users only after Kiln CI has built and boot-tested the driver modules for it.
-3. Nvidia: open kernel modules for Turing and newer, closed modules for Maxwell/Pascal/Volta, nouveau/NVK for Kepler and older. Prebuilt modules signed by a Kiln module-signing key, DKMS with a per-machine key as fallback.
-4. Secure Boot: keep Debian's signed shim, GRUB and kernel unchanged. Kiln adds one MOK enrolment (Kiln module-signing certificate), done in the installer or at first use of the Driver Manager.
+1. Taoci ships its own apt repository, component `taoci-nonfree`, built from Debian's source packaging with newer upstream tarballs (Nvidia) and the same package names plus a `+taoci` version suffix, pinned above Debian.
+2. Taoci tracks one Debian kernel, trixie-backports, through a gated metapackage `taoci-kernel`. A new kernel ABI reaches users only after Taoci CI has built and boot-tested the driver modules for it.
+3. Nvidia: open kernel modules for Turing and newer, closed modules for Maxwell/Pascal/Volta, nouveau/NVK for Kepler and older. Prebuilt modules signed by a Taoci module-signing key, DKMS with a per-machine key as fallback.
+4. Secure Boot: keep Debian's signed shim, GRUB and kernel unchanged. Taoci adds one MOK enrolment (Taoci module-signing certificate), done in the installer or at first use of the Driver Manager.
 5. The live session defaults to open drivers (nouveau/NVK, amdgpu, i915/xe). Proprietary Nvidia in live is offered only when Secure Boot is off. The installer installs proprietary drivers into the target from an offline payload.
-6. A single hardware-to-package mapping table (`kiln-hwdb`) drives the Driver Manager, the Calamares page, the first-login notifier and CI.
+6. A single hardware-to-package mapping table (`taoci-hwdb`) drives the Driver Manager, the Calamares page, the first-login notifier and CI.
 7. Nothing legally doubtful goes on the ISO (libdvdcss, HPLIP plugin, Epson vendor debs). They are opt-in, user-initiated downloads with a notice.
 
 ## 2. Repository and package layout
@@ -36,15 +36,15 @@ Consequence: "newer than Debian" and "first-class Nvidia" are the same project. 
 
 | Source | Content | Pin |
 |---|---|---|
-| `kiln` (kiln-repo.example) | Kiln-built: `kiln-*` tools, `nvidia-*` newer branches, `kiln-kernel`, per-ABI module packages | 700 |
-| `trixie-backports` | kernel, Mesa, Firefox ESR alternatives, other newer packages if present (see the newer-software design doc) | 100, opt-in per package via `-t` or Kiln pin files; kernel and Mesa pinned to 600 |
+| `taoci` (taoci-repo.example) | Taoci-built: `taoci-*` tools, `nvidia-*` newer branches, `taoci-kernel`, per-ABI module packages | 700 |
+| `trixie-backports` | kernel, Mesa, Firefox ESR alternatives, other newer packages if present (see the newer-software design doc) | 100, opt-in per package via `-t` or Taoci pin files; kernel and Mesa pinned to 600 |
 | `trixie` + `trixie-security` + `trixie-updates` | base | 500 |
 
-Rationale: Debian's backports policy (`NotAutomatic: yes`, `ButAutomaticUpgrades: yes`) already gives security-tracked newer packages. Nvidia is not in backports at a useful version, so Kiln builds it.
+Rationale: Debian's backports policy (`NotAutomatic: yes`, `ButAutomaticUpgrades: yes`) already gives security-tracked newer packages. Nvidia is not in backports at a useful version, so Taoci builds it.
 
-**Nvidia packaging.** Base on Debian's `nvidia-graphics-drivers` source, bump upstream. Binary packages keep Debian names (`nvidia-driver`, `libnvidia-*`, `nvidia-kernel-dkms`, `nvidia-open-kernel-dkms`, `nvidia-vaapi-driver` is separate main package) with versions like `580.x-1+kiln1`, so `apt` upgrades replace Debian's.
+**Nvidia packaging.** Base on Debian's `nvidia-graphics-drivers` source, bump upstream. Binary packages keep Debian names (`nvidia-driver`, `libnvidia-*`, `nvidia-kernel-dkms`, `nvidia-open-kernel-dkms`, `nvidia-vaapi-driver` is separate main package) with versions like `580.x-1+taoci1`, so `apt` upgrades replace Debian's.
 
-New per-ABI prebuilt module packages: `kiln-nvidia-modules-580-open-6.x.y-z-amd64`, `kiln-nvidia-modules-580-closed-...`. Each `Depends: linux-image-<abi>` and the matching `nvidia-*` userspace of the exact same driver version. A virtual package `kiln-nvidia-modules` is provided by whichever is installed; `kiln-kernel` `Recommends` it.
+New per-ABI prebuilt module packages: `taoci-nvidia-modules-580-open-6.x.y-z-amd64`, `taoci-nvidia-modules-580-closed-...`. Each `Depends: linux-image-<abi>` and the matching `nvidia-*` userspace of the exact same driver version. A virtual package `taoci-nvidia-modules` is provided by whichever is installed; `taoci-kernel` `Recommends` it.
 
 Branch policy:
 
@@ -58,9 +58,9 @@ Default branch is the long-lived one. The newest branch is selectable. Only one 
 
 Files and components:
 
-- `/Users/xavi/fedeos/glaze/packaging/kilnlinux/repo/` (new): reprepro or aptly config, signing key, suite `trixie-kiln`.
-- `packaging/kilnlinux/nvidia/` (new): packaging overlay, CI scripts, `supported-gpus.json` import.
-- `/Users/xavi/fedeos/stage-kiln/build` x86 pipeline: add repo to `--archive-areas`/`--apt-source-archives` and `config/archives/kiln.list.chroot` plus key.
+- `/Users/xavi/fedeos/glaze/packaging/taocilinux/repo/` (new): reprepro or aptly config, signing key, suite `trixie-taoci`.
+- `packaging/taocilinux/nvidia/` (new): packaging overlay, CI scripts, `supported-gpus.json` import.
+- `/Users/xavi/fedeos/stage-taoci/build` x86 pipeline: add repo to `--archive-areas`/`--apt-source-archives` and `config/archives/taoci.list.chroot` plus key.
 
 Work breakdown:
 
@@ -69,15 +69,15 @@ Work breakdown:
 | Stand up repo, signing key custody, publish pipeline | M |
 | Nvidia source package bump pipeline (watch upstream, rebuild, lint) | L |
 | Per-ABI prebuilt module build farm (chroot per kernel ABI, sign, publish) | L |
-| `kiln-kernel` gating metapackage and CI gate | M |
-| Pin files, `kiln-archive-keyring`, `kiln-sources` | S |
+| `taoci-kernel` gating metapackage and CI gate | M |
+| Pin files, `taoci-archive-keyring`, `taoci-sources` | S |
 
 Risks: build and key infrastructure is ongoing operational load for a hobby project. Mitigation: start with one driver branch, one kernel, x86_64 only; GitHub Actions or a single self-hosted builder.
 
 Acceptance:
-- Fresh install: `apt policy nvidia-driver` shows the Kiln version as candidate.
-- `apt-get install kiln-kernel` on a machine with both repos never selects a kernel for which `kiln-nvidia-modules-*` is missing (CI test with a deliberately withheld ABI).
-- Repo metadata signature verifies with `kiln-archive-keyring` only.
+- Fresh install: `apt policy nvidia-driver` shows the Taoci version as candidate.
+- `apt-get install taoci-kernel` on a machine with both repos never selects a kernel for which `taoci-nvidia-modules-*` is missing (CI test with a deliberately withheld ABI).
+- Repo metadata signature verifies with `taoci-archive-keyring` only.
 
 ## 3. Nvidia
 
@@ -89,14 +89,14 @@ Acceptance:
 - Kepler and older: nouveau.
 - Distribution: prebuilt signed modules per kernel ABI are the default. DKMS (`nvidia-open-kernel-dkms` / `nvidia-kernel-dkms`) is the fallback for custom or unsupported kernels, selectable in Driver Manager Advanced.
 
-Rationale: prebuilt means no compiler or headers on end-user machines, no 1 to 3 minute DKMS build during kernel update, and a single trust root (one MOK enrolment) for all future modules. DKMS means a per-machine key and a build that can break on any new kernel. Ubuntu uses prebuilt `linux-modules-nvidia-*` and DKMS fallback; Fedora/RPM Fusion uses akmods; Pop!_OS ships prebuilt. Kiln follows the Ubuntu shape.
+Rationale: prebuilt means no compiler or headers on end-user machines, no 1 to 3 minute DKMS build during kernel update, and a single trust root (one MOK enrolment) for all future modules. DKMS means a per-machine key and a build that can break on any new kernel. Ubuntu uses prebuilt `linux-modules-nvidia-*` and DKMS fallback; Fedora/RPM Fusion uses akmods; Pop!_OS ships prebuilt. Taoci follows the Ubuntu shape.
 
-The PCI-ID to flavour decision comes from `supported-gpus.json`, shipped inside each upstream driver release, imported into `kiln-hwdb` by CI. This is the same source `nvidia-detect` uses, so Debian parity is preserved.
+The PCI-ID to flavour decision comes from `supported-gpus.json`, shipped inside each upstream driver release, imported into `taoci-hwdb` by CI. This is the same source `nvidia-detect` uses, so Debian parity is preserved.
 
-Config shipped by `kiln-nvidia-config`:
+Config shipped by `taoci-nvidia-config`:
 
 ```
-# /etc/modprobe.d/kiln-nvidia.conf
+# /etc/modprobe.d/taoci-nvidia.conf
 blacklist nouveau
 options nouveau modeset=0
 options nvidia-drm modeset=1 fbdev=1
@@ -111,26 +111,26 @@ Work:
 
 | Task | Size |
 |---|---|
-| `kiln-nvidia-config` package (modprobe, services, udev runtime PM) | M |
+| `taoci-nvidia-config` package (modprobe, services, udev runtime PM) | M |
 | `supported-gpus.json` to hwdb generator | S |
-| Module-signing pipeline (sign-file with Kiln key, offline key or HSM) | M |
+| Module-signing pipeline (sign-file with Taoci key, offline key or HSM) | M |
 | DKMS fallback tested against each kernel ABI in CI | M |
 
 ### 3.2 Secure Boot and MOK
 
-Constraint: under Secure Boot the Debian kernel enters lockdown and refuses unsigned modules. Debian's shim, GRUB and kernel are signed by Debian and trusted via the Microsoft-signed shim. Kiln cannot sign a bootloader or kernel that boots on stock firmware (that needs a shim-review submission and Microsoft signing, an L-size, out-of-scope item). Kiln therefore keeps Debian's signed `shim-signed`, `grub-efi-amd64-signed`, `linux-image-*-signed` binaries unmodified and trusts its own modules via MOK.
+Constraint: under Secure Boot the Debian kernel enters lockdown and refuses unsigned modules. Debian's shim, GRUB and kernel are signed by Debian and trusted via the Microsoft-signed shim. Taoci cannot sign a bootloader or kernel that boots on stock firmware (that needs a shim-review submission and Microsoft signing, an L-size, out-of-scope item). Taoci therefore keeps Debian's signed `shim-signed`, `grub-efi-amd64-signed`, `linux-image-*-signed` binaries unmodified and trusts its own modules via MOK.
 
 Key design:
-- One Kiln module-signing certificate (`kiln-module-signing.der`), shipped in `kiln-secureboot-keys` at `/usr/share/kiln-drivers/`. Its X.509 extendedKeyUsage is the module-signing OID (1.3.6.1.4.1.2312.16.1.2) only, so the key can sign kernel modules but is not a general code-signing CA.
-- Private key offline or in an HSM, signing on the build farm through a short-lived signing request. Key rotation policy: 2 year validity, new cert enrolled by `kiln-drivers` on update with the user's consent.
-- Risk statement: a compromised Kiln key allows ring-0 code on every user that enrolled it. MOK has no remote revocation. Mitigation is custody, rotation, and the per-machine-key alternative for users who prefer it.
+- One Taoci module-signing certificate (`taoci-module-signing.der`), shipped in `taoci-secureboot-keys` at `/usr/share/taoci-drivers/`. Its X.509 extendedKeyUsage is the module-signing OID (1.3.6.1.4.1.2312.16.1.2) only, so the key can sign kernel modules but is not a general code-signing CA.
+- Private key offline or in an HSM, signing on the build farm through a short-lived signing request. Key rotation policy: 2 year validity, new cert enrolled by `taoci-drivers` on update with the user's consent.
+- Risk statement: a compromised Taoci key allows ring-0 code on every user that enrolled it. MOK has no remote revocation. Mitigation is custody, rotation, and the per-machine-key alternative for users who prefer it.
 
 Installed-system flow (Calamares or Driver Manager):
 
 1. Detect `mokutil --sb-state` is "SecureBoot enabled". If disabled, skip all of this.
-2. If `mokutil --test-key kiln-module-signing.der` says already enrolled, skip.
+2. If `mokutil --test-key taoci-module-signing.der` says already enrolled, skip.
 3. UI asks the user to choose a one-time password (8 to 16 chars) and explains the blue MokManager screen: "Enroll MOK", "Continue", "Yes", enter password, "Reboot". Screenshot-style illustrated steps in the dialog. MokManager shows a US keyboard layout, so the UI warns to avoid non-ASCII.
-4. Run `mokutil --import /usr/share/kiln-drivers/kiln-module-signing.der` (password via stdin to a hash file, not on a command line).
+4. Run `mokutil --import /usr/share/taoci-drivers/taoci-module-signing.der` (password via stdin to a hash file, not on a command line).
 5. UI: "Restart now" button. After reboot the Driver Manager checks `mokutil --list-enrolled` and `modinfo -F sig_id nvidia`, then confirms. If the user skipped MokManager, driver install stays complete but modules do not load; the Driver Manager shows "Secure Boot key not enrolled" with a retry button, and the session falls back to open drivers via the guard in section 8.4.
 6. DKMS fallback key path: `dkms` generates `/var/lib/dkms/mok.key` and `mok.pub` (Debian's dkms does this automatically when Secure Boot is on); the same MOK flow is run with `mokutil --import /var/lib/dkms/mok.pub`.
 
@@ -140,13 +140,13 @@ Work:
 
 | Task | Size |
 |---|---|
-| `kiln-secureboot-keys`, key generation runbook, EKU | S |
-| `kiln-drivers mok {status,enrol}` backend | M |
+| `taoci-secureboot-keys`, key generation runbook, EKU | S |
+| `taoci-drivers mok {status,enrol}` backend | M |
 | Illustrated MokManager guide in UI, translations | M |
 | Enrolment test matrix on 3 firmwares (OVMF, AMI, Insyde) | M |
 | shim-review path as separate future project | L (not scheduled) |
 
-Branding constraint (cross-reference the branding doc): `shim-signed`, `grub-efi-*-signed` and signed kernels keep "Debian" strings (SBAT entries, signed image names). Kiln may set `grub-install --bootloader-id=kiln` (ESP directory `EFI/kiln/`; shim signature is independent of the path) and use its own GRUB theme and menu text, but must not repack or re-sign these binaries. Tests must cover the renamed ESP path booting under Secure Boot.
+Branding constraint (cross-reference the branding doc): `shim-signed`, `grub-efi-*-signed` and signed kernels keep "Debian" strings (SBAT entries, signed image names). Taoci may set `grub-install --bootloader-id=taoci` (ESP directory `EFI/taoci/`; shim signature is independent of the path) and use its own GRUB theme and menu text, but must not repack or re-sign these binaries. Tests must cover the renamed ESP path booting under Secure Boot.
 
 ### 3.3 Wayland, GBM, explicit sync
 
@@ -193,14 +193,14 @@ Acceptance (on real Nvidia hardware, never claimed from the VM):
 | Mode | Behaviour | Implementation |
 |---|---|---|
 | Hybrid (default) | iGPU drives the panel and the compositor; dGPU powers up on demand for offload | `switcheroo-control` (main) D-Bus service; Glaze launcher "Run with dedicated GPU"; `nvidia` runtime PM `NVreg_DynamicPowerManagement=0x02` on Turing+ laptops |
-| Discrete | dGPU primary; iGPU off or unused. Needed for panels or HDMI wired to the dGPU, and MUX laptops | `GLAZE_DRM_DEVICES=/dev/dri/by-path/<dgpu>` set via `kiln-gpu-mode`, plus `options nvidia-drm modeset=1` |
+| Discrete | dGPU primary; iGPU off or unused. Needed for panels or HDMI wired to the dGPU, and MUX laptops | `GLAZE_DRM_DEVICES=/dev/dri/by-path/<dgpu>` set via `taoci-gpu-mode`, plus `options nvidia-drm modeset=1` |
 | Integrated | dGPU powered down, Nvidia modules blacklisted | modprobe blacklist plus udev `power/control=auto` or ACPI off |
 
 Offload env (for non-`switcherooctl` launching): `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json`. For AMD/Intel/nouveau dGPUs: `DRI_PRIME=1`. The launcher reads `.desktop` keys `PrefersNonDefaultGPU=true` and `X-KDE-RunOnDiscreteGraphics=true` (both used by existing apps) and calls `switcherooctl launch`. Mode switching changes the session environment, so the Driver Manager asks to log out, not to reboot (except Integrated, which reboots).
 
-Components: `kiln-gpu-mode` CLI (shell, root helper via polkit), a Glaze launcher integration, Glaze panel indicator showing the active GPU, `kiln-hwdb` flags `hybrid=true`.
+Components: `taoci-gpu-mode` CLI (shell, root helper via polkit), a Glaze launcher integration, Glaze panel indicator showing the active GPU, `taoci-hwdb` flags `hybrid=true`.
 
-Work: `kiln-gpu-mode` M; launcher integration and `.desktop` handling M; panel indicator S; AMD+Nvidia and Intel+Nvidia laptop tests M.
+Work: `taoci-gpu-mode` M; launcher integration and `.desktop` handling M; panel indicator S; AMD+Nvidia and Intel+Nvidia laptop tests M.
 
 Acceptance: on a hybrid laptop, `switcherooctl list` shows both GPUs; `glxinfo -B` inside "Run with dedicated GPU" reports the Nvidia renderer while the plain session reports Intel/AMD; `cat /sys/bus/pci/devices/<dgpu>/power/runtime_status` is `suspended` while idle in Hybrid mode.
 
@@ -208,7 +208,7 @@ Acceptance: on a hybrid laptop, `switcherooctl list` shows both GPUs; `glxinfo -
 
 - Nvidia: `nvidia-vaapi-driver` (Debian main) provides VA-API over NVDEC. Needs `nvidia-drm modeset=1`. It decodes only; encode uses NVENC through ffmpeg directly. Known limits: no VP8 encoding, some browsers need explicit flags, Firefox sandbox needs `MOZ_DISABLE_RDD_SANDBOX=1` on some builds **(verify on current Firefox ESR)**.
 - Intel: `intel-media-va-driver` (main, Broadwell and later), `i965-va-driver` for older. `intel-media-va-driver-non-free` (non-free) enables HuC-dependent low-power encode; offered in Driver Manager as optional, in ISO payload (it is redistributable).
-- AMD: `mesa-va-drivers` (radeonsi VCN). Whether Debian's Mesa includes patent-encumbered H.264/HEVC in VA-API **(verify; Fedora disables them, Debian historically does not)**. If disabled in trixie Mesa, Kiln rebuilds Mesa from backports with them on, which is a legal-review item (section 11).
+- AMD: `mesa-va-drivers` (radeonsi VCN). Whether Debian's Mesa includes patent-encumbered H.264/HEVC in VA-API **(verify; Fedora disables them, Debian historically does not)**. If disabled in trixie Mesa, Taoci rebuilds Mesa from backports with them on, which is a legal-review item (section 11).
 - `vainfo` and `vdpauinfo` shipped in the live image for support.
 
 Acceptance: `vainfo` lists H264/HEVC/AV1 profiles per GPU class; `mpv --hwdec=vaapi` shows `Using hardware decoding (vaapi)`; Firefox `about:support` "Hardware Video Decoding" is "Yes".
@@ -218,7 +218,7 @@ Acceptance: `vainfo` lists H264/HEVC/AV1 profiles per GPU class; `mpv --hwdec=va
 For each new upstream Nvidia release and each new Debian kernel ABI:
 1. Build open and closed prebuilt modules and DKMS in a clean chroot. Fail the gate on any build failure.
 2. Boot test in a VM with GPU passthrough on the Nvidia test rig (a real GPU; VMs without passthrough cannot test this), load module, `nvidia-smi`, start Glaze and Sway, 30 s `vkcube`.
-3. Only if all pass, publish modules and bump `kiln-kernel` and `kiln-nvidia-modules` to the new ABI.
+3. Only if all pass, publish modules and bump `taoci-kernel` and `taoci-nvidia-modules` to the new ABI.
 
 Work: L. Risks: needs real GPUs in CI. Acceptance: the gate blocks a deliberately broken driver/kernel pair.
 
@@ -241,11 +241,11 @@ Packages (trixie names, **verify** each against `apt-cache` on the build host, D
 | Other | `firmware-misc-nonfree`, `firmware-linux-nonfree` meta, `firmware-nvidia-gsp` | |
 | Microcode | `intel-microcode`, `amd64-microcode` | loaded early from initramfs, tracked via `trixie-security` |
 
-All are in `package-lists/` of the image recipe (`packaging/kilnlinux/image/config/package-lists/kiln-firmware.list.chroot`, new). Installed target gets them from the offline payload (section 6). Microcode is installed unconditionally (Intel or AMD per CPU vendor via hwdb) because of security fixes.
+All are in `package-lists/` of the image recipe (`packaging/taocilinux/image/config/package-lists/taoci-firmware.list.chroot`, new). Installed target gets them from the offline payload (section 6). Microcode is installed unconditionally (Intel or AMD per CPU vendor via hwdb) because of security fixes.
 
-Kernel-side: `firmware_class.path` default is fine. `dmesg | grep -i firmware` health check in `kiln-drivers doctor` flags "firmware: failed to load" lines and maps the filename to the package through `apt-file`-style data shipped in hwdb (`firmware-map.json`, generated from Debian `Contents` for the firmware packages).
+Kernel-side: `firmware_class.path` default is fine. `dmesg | grep -i firmware` health check in `taoci-drivers doctor` flags "firmware: failed to load" lines and maps the filename to the package through `apt-file`-style data shipped in hwdb (`firmware-map.json`, generated from Debian `Contents` for the firmware packages).
 
-Work: package list S; `kiln-drivers doctor` firmware map M. Risks: Debian splits firmware packages between releases; mitigate by CI check that every package name in the list resolves. Acceptance: on an Intel+Wi-Fi laptop and an AMD APU, `dmesg --level=err,warn | grep -i "firmware.*failed"` is empty after boot; `grep microcode /proc/cpuinfo` shows the updated revision.
+Work: package list S; `taoci-drivers doctor` firmware map M. Risks: Debian splits firmware packages between releases; mitigate by CI check that every package name in the list resolves. Acceptance: on an Intel+Wi-Fi laptop and an AMD APU, `dmesg --level=err,warn | grep -i "firmware.*failed"` is empty after boot; `grep microcode /proc/cpuinfo` shows the updated revision.
 
 ## 5. Peripheral drivers
 
@@ -255,13 +255,13 @@ Work: package list S; `kiln-drivers doctor` firmware map M. Risks: Debian splits
 |---|---|---|
 | Intel (iwlwifi) | kernel + `firmware-iwlwifi` | none |
 | Realtek RTL88xx (rtw88/rtw89) incl. 8821CE, 8822CE, 8852AE | kernel `rtw88_*` / `rtw89_*` + `firmware-realtek` | `rtl8821ce-dkms` listed only for kernels where in-tree driver is broken for that ID; keep as "experimental" **(verify DKMS package exists in trixie)** |
-| Realtek USB (8812AU, 8821AU, 8811CU...) | in-tree if present for kernel | DKMS from Kiln repo only on explicit user action (out-of-tree, unmaintained quality) |
+| Realtek USB (8812AU, 8821AU, 8811CU...) | in-tree if present for kernel | DKMS from Taoci repo only on explicit user action (out-of-tree, unmaintained quality) |
 | Broadcom FullMAC (brcmfmac, e.g. 43430, 4350) | kernel + `firmware-brcm80211` | none |
 | Broadcom BCM4311/4312/4321/4322/43224/43225/43227/43228/4331/4360/43142 (PCI `14e4:*`) | `broadcom-sta-dkms` (`wl`, non-free) via Driver Manager; `b43` + `firmware-b43-installer` (contrib, downloads) for older chips | table from `broadcom-sta` README.Debian, generated into hwdb **(verify the exact ID list and the 4360 `14e4:43a0` entry)** |
 | Mediatek mt76 | kernel + `firmware-mediatek` | none |
 | Qualcomm Atheros | ath9k/10k/11k + `firmware-atheros` | none |
 
-**Decision.** `broadcom-sta` is shipped as a prebuilt signed module in `kiln-nonfree` for the current kernel ABI as well as DKMS, and appears on the offline payload (Wi-Fi is the one device class needed to get online, so it must work offline). Conflicts (`wl` vs `b43`, `bcma`, `ssb`, `brcmsmac`) are handled by the package's modprobe blacklist, listed in hwdb `conflicts`.
+**Decision.** `broadcom-sta` is shipped as a prebuilt signed module in `taoci-nonfree` for the current kernel ABI as well as DKMS, and appears on the offline payload (Wi-Fi is the one device class needed to get online, so it must work offline). Conflicts (`wl` vs `b43`, `bcma`, `ssb`, `brcmsmac`) are handled by the package's modprobe blacklist, listed in hwdb `conflicts`.
 
 Work: broadcom-sta prebuilt pipeline reuses the Nvidia module farm, S after section 2; hwdb table M; Wi-Fi test on three machines M. Acceptance: BCM4360 or BCM4352 MacBook/PC card connects to a WPA2 network from the installed system after offline driver install, with Secure Boot on and enrolment done.
 
@@ -271,7 +271,7 @@ Work: broadcom-sta prebuilt pipeline reuses the Nvidia module farm, S after sect
 
 ### 5.3 Fingerprint
 
-`fprintd`, `libpam-fprintd` (main). Standard drivers in `libfprint-2-2`. Vendor "TOD" blobs (Goodix, Broadcom, ELAN variants) come as separate non-free packages; availability in Debian trixie is partial **(verify list via `apt-cache search libfprint-2-tod`)**. Not on the ISO if licence prohibits (check per package copyright). hwdb entries by USB ID, for example Goodix `27c6:*`, Validity/Synaptics `06cb:*`, ELAN `04f3:*`, Broadcom `0a5c:5834`. Driver Manager offers "Install fingerprint support" and links to the Settings enrol page. PAM changes (`pam-auth-update`) are done by the package; Kiln never edits PAM files by hand. Work M (UI plus hwdb). Acceptance: enrol, unlock lock screen and `sudo` with a finger on a ThinkPad (Synaptics) and a Goodix laptop; password still works.
+`fprintd`, `libpam-fprintd` (main). Standard drivers in `libfprint-2-2`. Vendor "TOD" blobs (Goodix, Broadcom, ELAN variants) come as separate non-free packages; availability in Debian trixie is partial **(verify list via `apt-cache search libfprint-2-tod`)**. Not on the ISO if licence prohibits (check per package copyright). hwdb entries by USB ID, for example Goodix `27c6:*`, Validity/Synaptics `06cb:*`, ELAN `04f3:*`, Broadcom `0a5c:5834`. Driver Manager offers "Install fingerprint support" and links to the Settings enrol page. PAM changes (`pam-auth-update`) are done by the package; Taoci never edits PAM files by hand. Work M (UI plus hwdb). Acceptance: enrol, unlock lock screen and `sudo` with a finger on a ThinkPad (Synaptics) and a Goodix laptop; password still works.
 
 ### 5.4 Printers and scanners
 
@@ -288,20 +288,20 @@ Glaze Settings Printers page uses `cups` plus `system-config-printer` D-Bus API;
 
 ### 5.5 Webcams
 
-Standard UVC works. Hardware-specific: Intel IPU6 MIPI cameras (Lunar Lake / Alder Lake laptops) need `intel-ipu6` user-space stack and `v4l2-relayd`; not packaged in Debian trixie **(verify)**; track, do not promise. libcamera for Qualcomm/ARM boards belongs to the phone design doc. Driver Manager shows a "Camera not supported yet" row with a link rather than failing silently. Work: detection S; IPU6 packaging L, deferred. Acceptance: UVC webcam works in Kiln Cheese-equivalent app and WebRTC in Firefox.
+Standard UVC works. Hardware-specific: Intel IPU6 MIPI cameras (Lunar Lake / Alder Lake laptops) need `intel-ipu6` user-space stack and `v4l2-relayd`; not packaged in Debian trixie **(verify)**; track, do not promise. libcamera for Qualcomm/ARM boards belongs to the phone design doc. Driver Manager shows a "Camera not supported yet" row with a link rather than failing silently. Work: detection S; IPU6 packaging L, deferred. Acceptance: UVC webcam works in Taoci Cheese-equivalent app and WebRTC in Firefox.
 
 ### 5.6 Codecs and media
 
-**Decision.** Debian's `ffmpeg`, `libavcodec`, `gstreamer1.0-libav`, `gstreamer1.0-plugins-{good,bad,ugly}` (main) cover MP3, AAC, H.264, HEVC, AV1 decode and encode in software, so there is no separate "codec pack" step, unlike Ubuntu's restricted-extras and Mint's multimedia codecs. Kiln installs these by default, same as Debian does. Patent exposure is the same as Debian's and is recorded in section 11 for legal review before a public release.
-- `libdvdcss2` (needed for encrypted DVDs): never on the ISO or in Kiln's repo. Debian carries `libdvd-pkg` (contrib), whose installer downloads and builds libdvdcss from VideoLAN on the user's machine. Driver Manager offers "DVD playback" as an explicit action with a notice. Disabled entirely in the build variant for jurisdictions where distribution is a problem, via `kiln-hwdb` regional override file.
+**Decision.** Debian's `ffmpeg`, `libavcodec`, `gstreamer1.0-libav`, `gstreamer1.0-plugins-{good,bad,ugly}` (main) cover MP3, AAC, H.264, HEVC, AV1 decode and encode in software, so there is no separate "codec pack" step, unlike Ubuntu's restricted-extras and Mint's multimedia codecs. Taoci installs these by default, same as Debian does. Patent exposure is the same as Debian's and is recorded in section 11 for legal review before a public release.
+- `libdvdcss2` (needed for encrypted DVDs): never on the ISO or in Taoci's repo. Debian carries `libdvd-pkg` (contrib), whose installer downloads and builds libdvdcss from VideoLAN on the user's machine. Driver Manager offers "DVD playback" as an explicit action with a notice. Disabled entirely in the build variant for jurisdictions where distribution is a problem, via `taoci-hwdb` regional override file.
 - Hardware decoding (VA-API/NVDEC): section 3.5.
-- Fraunhofer AAC, Widevine (DRM in browsers): Widevine is a proprietary blob downloaded by the browser itself, so Kiln does nothing special beyond not blocking it.
+- Fraunhofer AAC, Widevine (DRM in browsers): Widevine is a proprietary blob downloaded by the browser itself, so Taoci does nothing special beyond not blocking it.
 
 Work: default package list S; DVD action S. Acceptance: play H.264/HEVC/AV1 files and a DVD with the opt-in action; fresh live session plays MP3, AAC and H.264 with no extra step.
 
 ## 6. Offline driver payload on the ISO
 
-**Decision.** The ISO carries a local apt repository at `/kiln-drivers/` on the medium (visible at `/run/live/medium/kiln-drivers/` in live and mounted for Calamares). It contains every package the installer may need to install proprietary drivers without network. A flat repo with `Packages.gz`, `Release`, `Release.gpg` (Kiln key), generated at image build time by the `stage-kiln` pipeline from the real hwdb package set.
+**Decision.** The ISO carries a local apt repository at `/taoci-drivers/` on the medium (visible at `/run/live/medium/taoci-drivers/` in live and mounted for Calamares). It contains every package the installer may need to install proprietary drivers without network. A flat repo with `Packages.gz`, `Release`, `Release.gpg` (Taoci key), generated at image build time by the `stage-taoci` pipeline from the real hwdb package set.
 
 Contents (x86_64, sizes are estimates **(verify at first build)**):
 
@@ -315,20 +315,20 @@ Contents (x86_64, sizes are estimates **(verify at first build)**):
 | Printing/scan free | `printer-driver-escpr`, `hplip` (not plugin), `sane-airscan` | 60 MB |
 | Total | | about 1.0 to 1.3 GB extra |
 
-ISO size policy: Kiln has two images. `kiln-<ver>-amd64.iso` (default, full payload, about 4 to 5 GB, USB only) and `kiln-<ver>-amd64-lite.iso` (open drivers and firmware only, no Nvidia/Broadcom payload; fetches the rest online). The payload can also be shipped as a separate downloadable `kiln-drivers-<ver>.sqfs` that the Driver Manager can use from a USB stick, for network-less machines installed from the lite image.
+ISO size policy: Taoci has two images. `taoci-<ver>-amd64.iso` (default, full payload, about 4 to 5 GB, USB only) and `taoci-<ver>-amd64-lite.iso` (open drivers and firmware only, no Nvidia/Broadcom payload; fetches the rest online). The payload can also be shipped as a separate downloadable `taoci-drivers-<ver>.sqfs` that the Driver Manager can use from a USB stick, for network-less machines installed from the lite image.
 
 Rules:
 - Payload is rebuilt every image build from the hwdb so that ISO and Driver Manager never disagree.
 - Payload kernel ABI must equal the ISO kernel ABI. After the first `apt upgrade` the target uses the online repo or DKMS; stale prebuilt modules are not installed over a different kernel.
-- Payload repo is used as `deb [signed-by=/usr/share/keyrings/kiln-archive-keyring.gpg trusted=no] file:/run/live/medium/kiln-drivers ./`; removed from target apt sources at the end of install by the Calamares job.
+- Payload repo is used as `deb [signed-by=/usr/share/keyrings/taoci-archive-keyring.gpg trusted=no] file:/run/live/medium/taoci-drivers ./`; removed from target apt sources at the end of install by the Calamares job.
 
-Files: `packaging/kilnlinux/image/config/hooks/live/` (payload step, new), `stage-kiln/build/build-all.sh` (add payload build and ISO layout), `kiln-drivers payload build` subcommand.
+Files: `packaging/taocilinux/image/config/hooks/live/` (payload step, new), `stage-taoci/build/build-all.sh` (add payload build and ISO layout), `taoci-drivers payload build` subcommand.
 
 Work: payload builder M; ISO layout + lite variant M; size budgeting S; CI check that the payload satisfies `apt-get -s install` for each hwdb row offline in a clean chroot M. Risks: ISO size and licence compliance (section 11). Acceptance: install in a VM with the NIC removed, tick "Install proprietary drivers", reboot, `dpkg -l | grep nvidia` shows the expected packages on a machine with an Nvidia card (hardware test) and firmware packages on a VM (VM test).
 
 ## 7. Hardware detection and the mapping table
 
-**Decision.** One data format, one Rust crate (`kiln-hwdb`), three consumers: the daemon, the Calamares module, CI. Debian already offers `isenkram` (AppStream `<provides><modalias>` matched against `/sys/**/modalias`) and `nvidia-detect`; Ubuntu `ubuntu-drivers` matches `Modaliases:` fields in package metadata. Kiln adopts the same primitive (modalias globs) so that it can interoperate with and import from those sources, but keeps its own TOML table because it needs more fields (licence class, preference, conflicts, kernel range, Secure Boot behaviour, test status).
+**Decision.** One data format, one Rust crate (`taoci-hwdb`), three consumers: the daemon, the Calamares module, CI. Debian already offers `isenkram` (AppStream `<provides><modalias>` matched against `/sys/**/modalias`) and `nvidia-detect`; Ubuntu `ubuntu-drivers` matches `Modaliases:` fields in package metadata. Taoci adopts the same primitive (modalias globs) so that it can interoperate with and import from those sources, but keeps its own TOML table because it needs more fields (licence class, preference, conflicts, kernel range, Secure Boot behaviour, test status).
 
 Detection inputs, in order:
 1. `/sys/bus/*/devices/*/modalias`: `pci:v000010DEd00002504sv*sd*bc03sc00i*`, `usb:v27C6p*`, `acpi:`, `of:` (arm).
@@ -337,7 +337,7 @@ Detection inputs, in order:
 4. CPU vendor and family from `/proc/cpuinfo` for microcode.
 5. `mokutil --sb-state`, `systemd-detect-virt`, installed packages, loaded modules, `modinfo`.
 
-Table format (`/usr/share/kiln-drivers/hwdb.d/*.toml`, signed with the rest of the data package `kiln-hwdb`):
+Table format (`/usr/share/taoci-drivers/hwdb.d/*.toml`, signed with the rest of the data package `taoci-hwdb`):
 
 ```toml
 [[driver]]
@@ -345,7 +345,7 @@ id = "nvidia-580-open"
 class = "graphics"
 match.modalias = ["pci:v000010DEd0000*sv*sd*bc03sc0*i*"]   # refined by id list below
 match.pci_ids_file = "nvidia-580-open.ids"               # generated from supported-gpus.json
-packages = ["nvidia-driver", "kiln-nvidia-modules-open", "firmware-nvidia-gsp", "nvidia-vaapi-driver", "kiln-nvidia-config"]
+packages = ["nvidia-driver", "taoci-nvidia-modules-open", "firmware-nvidia-gsp", "nvidia-vaapi-driver", "taoci-nvidia-config"]
 licence = "proprietary"          # free | firmware | proprietary | restricted
 preference = "recommended"       # recommended | optional | experimental | legacy
 alternative = "nouveau"          # free option shown next to it
@@ -360,43 +360,43 @@ Other rows follow the same schema: `firmware-*` by modalias, `broadcom-sta` by P
 
 Seeding the table:
 - Nvidia PCI ID lists from `supported-gpus.json` per driver branch (CI).
-- Firmware modalias to package from Debian `firmware-*` `Contents` and `modinfo` `firmware:` lines (CI, `kiln-drivers hwdb generate`).
+- Firmware modalias to package from Debian `firmware-*` `Contents` and `modinfo` `firmware:` lines (CI, `taoci-drivers hwdb generate`).
 - Broadcom from `broadcom-sta` README.Debian, manual review.
 - AppStream modaliases collected from `isenkram` data where available.
 
 CLI (also the machine interface for the UI and Calamares):
 
 ```
-kiln-drivers detect [--json]       # devices, current driver, candidate rows
-kiln-drivers plan [--json]         # what Install would do, size, reboot, MOK need
-kiln-drivers apply <row-id>... [--offline] [--yes]
-kiln-drivers remove <row-id>
-kiln-drivers mok status|enrol
-kiln-drivers doctor                # firmware errors, module signing, GPU mode
-kiln-drivers hwdb generate|verify  # CI only
+taoci-drivers detect [--json]       # devices, current driver, candidate rows
+taoci-drivers plan [--json]         # what Install would do, size, reboot, MOK need
+taoci-drivers apply <row-id>... [--offline] [--yes]
+taoci-drivers remove <row-id>
+taoci-drivers mok status|enrol
+taoci-drivers doctor                # firmware errors, module signing, GPU mode
+taoci-drivers hwdb generate|verify  # CI only
 ```
 
-Daemon `kiln-driversd` on the system bus (polkit action `org.kiln.drivers.apply`) performs privileged work. It calls `PackageKit` for installs so the Software app and the update tooling share locks and progress. In the live and installer environment (no dbus-polkit session) the CLI calls `apt-get` directly.
+Daemon `taoci-driversd` on the system bus (polkit action `org.taoci.drivers.apply`) performs privileged work. It calls `PackageKit` for installs so the Software app and the update tooling share locks and progress. In the live and installer environment (no dbus-polkit session) the CLI calls `apt-get` directly.
 
 Work:
 
 | Task | Size |
 |---|---|
-| `kiln-hwdb` crate, TOML schema, matcher, unit tests with recorded sysfs fixtures | M |
+| `taoci-hwdb` crate, TOML schema, matcher, unit tests with recorded sysfs fixtures | M |
 | Generators (Nvidia ids, firmware map) | M |
-| `kiln-drivers` CLI | M |
-| `kiln-driversd` D-Bus daemon plus polkit | M |
+| `taoci-drivers` CLI | M |
+| `taoci-driversd` D-Bus daemon plus polkit | M |
 | Fixture collection from real machines (sysfs tarballs) | S, ongoing |
 
-Risks: stale or wrong IDs install the wrong driver. Mitigation: CI replays fixtures for every tested hardware class and every row has a `tested` list; rows without tests are `experimental` and never preselected. Acceptance: for each fixture in `tests/fixtures/<machine>/`, `kiln-drivers detect --json` output equals the golden file; unknown devices produce no install suggestion.
+Risks: stale or wrong IDs install the wrong driver. Mitigation: CI replays fixtures for every tested hardware class and every row has a `tested` list; rows without tests are `experimental` and never preselected. Acceptance: for each fixture in `tests/fixtures/<machine>/`, `taoci-drivers detect --json` output equals the golden file; unknown devices produce no install suggestion.
 
-## 8. Kiln Driver Manager
+## 8. Taoci Driver Manager
 
 ### 8.1 Behaviour
 
-- Native Glaze/GTK app in `/Users/xavi/fedeos/kiln-apps/kiln-drivers/` (GUI), running as the user and talking to `kiln-driversd`. Launched from the Start-equivalent menu "System > Driver Manager" and from Settings > Hardware.
+- Native Glaze/GTK app in `/Users/xavi/fedeos/taoci-apps/taoci-drivers/` (GUI), running as the user and talking to `taoci-driversd`. Launched from the Start-equivalent menu "System > Driver Manager" and from Settings > Hardware.
 - Modeled on the Mint Driver Manager (a front end over the Ubuntu driver tooling, with one section per device and a radio choice) and Windows Device Manager grouping, to suit the Windows-switcher goal: grouped device list, status icons, details pane, no jargon in the default view.
-- Works offline from the payload (section 6) when no network. Shows the source being used ("Local drivers (USB)", "Kiln repository").
+- Works offline from the payload (section 6) when no network. Shows the source being used ("Local drivers (USB)", "Taoci repository").
 - Never installs anything automatically except microcode and free firmware. Proprietary drivers always need a visible user action or the installer checkbox.
 
 ### 8.2 UI
@@ -415,30 +415,30 @@ Single window, 760 x 540 minimum; mobile layout not needed (desktop tool). Phone
 5. "Details" button opens a side sheet: packages, download size, installed size, licence text, kernel compatibility, source repository, Secure Boot behaviour.
 6. Footer: "Apply Changes" (disabled until a choice differs), "Revert to open drivers", progress, log viewer.
 7. Secure Boot flow dialog (section 3.2) appears on Apply when needed.
-8. Advanced tab: GPU mode (Hybrid, Discrete, Integrated), kernel list with the one gated by driver status, DKMS status, "Rebuild modules", "Export diagnostics" (writes `kiln-drivers doctor` output to a file; does not upload).
+8. Advanced tab: GPU mode (Hybrid, Discrete, Integrated), kernel list with the one gated by driver status, DKMS status, "Rebuild modules", "Export diagnostics" (writes `taoci-drivers doctor` output to a file; does not upload).
 9. Reboot-required state is shown as a persistent footer with "Restart now" and "Later".
 
 ### 8.3 First-run and hardware change notifier
 
-`kiln-drivers-notify` (user service, runs at login, no root): compares the hash of the detected hardware set with `/var/lib/kiln-drivers/seen`. On change shows one Glaze notification "New hardware needs a driver: Wi-Fi adapter". Click opens the Driver Manager at that row. Nothing popup-spams on a machine with nothing to offer. Also hooks into the Kiln Welcome app (separate design) as the "Drivers" step. Respects a "Don't ask again for this device" entry in `~/.config/kiln/drivers.toml`.
+`taoci-drivers-notify` (user service, runs at login, no root): compares the hash of the detected hardware set with `/var/lib/taoci-drivers/seen`. On change shows one Glaze notification "New hardware needs a driver: Wi-Fi adapter". Click opens the Driver Manager at that row. Nothing popup-spams on a machine with nothing to offer. Also hooks into the Taoci Welcome app (separate design) as the "Drivers" step. Respects a "Don't ask again for this device" entry in `~/.config/taoci/drivers.toml`.
 
 ### 8.4 Safety net
 
-- `kiln-gpu-guard.service` (system): the Glaze session writes `/run/kiln/session-ok` after the first frame; the guard counts failed boots (no marker within 60 s after `graphical.target`) in `/var/lib/kiln-drivers/boot-count`. After 2 consecutive failures the next boot sets `kiln.gpu=open` (blacklists `nvidia*`, forces nouveau/modesetting) and a notification explains "Proprietary graphics driver was disabled automatically", opening Driver Manager on Graphics.
-- GRUB menu (installed): "Kiln", "Kiln (open drivers only)" with `modprobe.blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm`, "Kiln (safe graphics)" with `nomodeset`, and the usual recovery entry. Entries are written by `/etc/grub.d/42_kiln_gpu` which is part of `kiln-gpu-guard`.
-- Every Apply creates a transaction log `/var/log/kiln-drivers/<ts>.json` with previous package versions, so "Revert" can restore. For graphics changes it also snapshots `/etc/modprobe.d/kiln-*` and the initramfs.
-- Removal path: `kiln-drivers remove nvidia` purges Nvidia packages, removes blacklist, runs `update-initramfs -u`, switches to nouveau.
+- `taoci-gpu-guard.service` (system): the Glaze session writes `/run/taoci/session-ok` after the first frame; the guard counts failed boots (no marker within 60 s after `graphical.target`) in `/var/lib/taoci-drivers/boot-count`. After 2 consecutive failures the next boot sets `taoci.gpu=open` (blacklists `nvidia*`, forces nouveau/modesetting) and a notification explains "Proprietary graphics driver was disabled automatically", opening Driver Manager on Graphics.
+- GRUB menu (installed): "Taoci", "Taoci (open drivers only)" with `modprobe.blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm`, "Taoci (safe graphics)" with `nomodeset`, and the usual recovery entry. Entries are written by `/etc/grub.d/42_taoci_gpu` which is part of `taoci-gpu-guard`.
+- Every Apply creates a transaction log `/var/log/taoci-drivers/<ts>.json` with previous package versions, so "Revert" can restore. For graphics changes it also snapshots `/etc/modprobe.d/taoci-*` and the initramfs.
+- Removal path: `taoci-drivers remove nvidia` purges Nvidia packages, removes blacklist, runs `update-initramfs -u`, switches to nouveau.
 
 ### 8.5 Work
 
 | Task | Size |
 |---|---|
 | UI shell, device list, details sheet | L |
-| Apply/progress/log through `kiln-driversd` | M |
+| Apply/progress/log through `taoci-driversd` | M |
 | Secure Boot enrol dialog | M |
 | GPU mode page | M |
 | First-run notifier | S |
-| `kiln-gpu-guard`, GRUB entries | M |
+| `taoci-gpu-guard`, GRUB entries | M |
 | Strings and a11y pass | S |
 
 Risks: UI promises "recommended" for a combination we haven't tested. Mitigation: only `tested` rows may be `recommended`.
@@ -447,24 +447,24 @@ Acceptance: on a machine with an Nvidia GPU, a user switches from nouveau to Nvi
 
 ## 9. Calamares integration
 
-**Decision.** Add a "Drivers" step between Partition and Users in the Calamares sequence, plus install-time jobs, as a custom module `kilndrivers` (QML view + Python job).
+**Decision.** Add a "Drivers" step between Partition and Users in the Calamares sequence, plus install-time jobs, as a custom module `taocidrivers` (QML view + Python job).
 
 Page (QML, same look as Glaze):
 - Title: "Hardware support". Text: "Install proprietary drivers and firmware found for this computer".
 - Checkbox "Install proprietary drivers and firmware", default checked when the plan contains any row with `preference=recommended` and `licence` proprietary or firmware, unchecked when only free items, always unchecked and hidden for virtual machines with nothing to install.
-- Below the checkbox, live list from `kiln-drivers plan --json` for this machine, for example: "NVIDIA GeForce RTX 4060 Laptop: NVIDIA 580 (open modules), 410 MB", "Broadcom BCM4360 Wi-Fi: broadcom-sta, 3 MB", "Intel microcode". Each item has its own checkbox; Nvidia row has an alternative "Use open-source driver (nouveau/NVK)".
+- Below the checkbox, live list from `taoci-drivers plan --json` for this machine, for example: "NVIDIA GeForce RTX 4060 Laptop: NVIDIA 580 (open modules), 410 MB", "Broadcom BCM4360 Wi-Fi: broadcom-sta, 3 MB", "Intel microcode". Each item has its own checkbox; Nvidia row has an alternative "Use open-source driver (nouveau/NVK)".
 - Secure Boot info panel when `mokutil --sb-state` says enabled and the plan contains a module that needs MOK: "Your computer uses Secure Boot. You must enrol a key on the first restart" and fields for a one-time password (confirm field). The password is stored only in Calamares globalstorage, written to a temp file in the target with mode 0600, and removed after `mokutil --import`.
-- A short notice and licence links: "These drivers are proprietary and are licensed by their vendors. Kiln only redistributes them under those licences."
+- A short notice and licence links: "These drivers are proprietary and are licensed by their vendors. Taoci only redistributes them under those licences."
 - If no network and the plan item is not in the offline payload, show it greyed with "Needs network".
 
 Jobs (exec order, all after `unpackfs` and before `bootloader`/`grubcfg`):
-1. `kilndrivers-prepare`: bind-mount `/run/live/medium/kiln-drivers` into the target at `/run/kiln-payload`, write `/etc/apt/sources.list.d/kiln-payload.list`; bind `/sys/firmware/efi/efivars` if EFI.
-2. `kilndrivers-install` (in chroot): `kiln-drivers apply <plan> --offline --yes` using `apt-get install` with the payload as the only source. The job reuses the Calamares `packages` module semantics for progress and error reporting but with its own runner since it needs hwdb logic.
-3. `kilndrivers-mok` (chroot): `mokutil --import` using the password file.
-4. `kilndrivers-finish`: remove payload source and mount, run `update-initramfs -u -k all`, enable services; ensure `kiln-gpu-guard` is enabled. Failure in any step is non-fatal to the install: the job logs, the installer shows "Some drivers could not be installed; you can retry from Driver Manager" and the system boots with open drivers.
-5. Bootloader step must run after drivers so that `grub-mkconfig` sees Nvidia kernel parameters and the extra GRUB entries (`42_kiln_gpu`).
+1. `taocidrivers-prepare`: bind-mount `/run/live/medium/taoci-drivers` into the target at `/run/taoci-payload`, write `/etc/apt/sources.list.d/taoci-payload.list`; bind `/sys/firmware/efi/efivars` if EFI.
+2. `taocidrivers-install` (in chroot): `taoci-drivers apply <plan> --offline --yes` using `apt-get install` with the payload as the only source. The job reuses the Calamares `packages` module semantics for progress and error reporting but with its own runner since it needs hwdb logic.
+3. `taocidrivers-mok` (chroot): `mokutil --import` using the password file.
+4. `taocidrivers-finish`: remove payload source and mount, run `update-initramfs -u -k all`, enable services; ensure `taoci-gpu-guard` is enabled. Failure in any step is non-fatal to the install: the job logs, the installer shows "Some drivers could not be installed; you can retry from Driver Manager" and the system boots with open drivers.
+5. Bootloader step must run after drivers so that `grub-mkconfig` sees Nvidia kernel parameters and the extra GRUB entries (`42_taoci_gpu`).
 
-Files: `packaging/kilnlinux/installer/modules/kilndrivers/{module.desc,kilndrivers.conf,main.qml,kilndrivers_job.py}` (new, next to the Calamares config being added), `settings.conf` sequence updated.
+Files: `packaging/taocilinux/installer/modules/taocidrivers/{module.desc,taocidrivers.conf,main.qml,taocidrivers_job.py}` (new, next to the Calamares config being added), `settings.conf` sequence updated.
 
 Work:
 
@@ -472,57 +472,57 @@ Work:
 |---|---|
 | QML page + hwdb plan binding | M |
 | Python jobs (prepare, install, MOK, finish) | M |
-| Error handling, retry, log capture to `/var/log/kiln-install-drivers.log` | S |
+| Error handling, retry, log capture to `/var/log/taoci-install-drivers.log` | S |
 | VM test with a fake `nvidia` row (tiny stub package) so CI can run without a real GPU | M |
 | Test on real EFI Secure Boot machine | M |
 
 Risks: Calamares QML module API differs by version (Debian trixie Calamares 3.3.x **(verify)**); efivarfs not mounted in chroot; `mokutil` import failing on firmware without MOK support. Mitigation: skip MOK on error and show retry in Driver Manager.
 
-Acceptance: install in QEMU/OVMF with Secure Boot on and a stub driver row: checkbox on, installation completes offline, first boot shows MokManager, after enrolment the stub module loads (`modinfo` signer is Kiln); checkbox off: no payload packages installed except microcode and free firmware. Real hardware: Nvidia RTX laptop installs and boots into Glaze on Nvidia.
+Acceptance: install in QEMU/OVMF with Secure Boot on and a stub driver row: checkbox on, installation completes offline, first boot shows MokManager, after enrolment the stub module loads (`modinfo` signer is Taoci); checkbox off: no payload packages installed except microcode and free firmware. Real hardware: Nvidia RTX laptop installs and boots into Glaze on Nvidia.
 
 ## 10. Live-session handling
 
 **Decision.** Live defaults to open drivers everywhere. Rationale: the live image must boot on everything with zero risk, MOK enrolment from a live session persists in the firmware of a machine the user has not committed to, and prebuilt proprietary modules cannot load under Secure Boot without enrolment. Nvidia Turing+ with nouveau uses GSP firmware (`firmware-nvidia-gsp`) and NVK in Mesa, which is adequate for installing.
 
-Boot menu (BIOS syslinux and UEFI GRUB, from `live-build` `binary_*` templates in `packaging/kilnlinux/image/config/bootloaders/`):
+Boot menu (BIOS syslinux and UEFI GRUB, from `live-build` `binary_*` templates in `packaging/taocilinux/image/config/bootloaders/`):
 
 | Entry | Kernel parameters |
 |---|---|
-| Kiln Live (default) | `boot=live quiet splash` |
-| Kiln Live (proprietary Nvidia graphics) | `... kiln.nvidia=1 modprobe.blacklist=nouveau nvidia-drm.modeset=1`. Shown always, but `kiln-live-gpu.service` refuses and shows a message if Secure Boot is on (module cannot load) or no Nvidia GPU exists |
-| Kiln Live (safe graphics) | `... nomodeset kiln.renderer=pixman`: Glaze/Sway with software renderer (`WLR_RENDERER=pixman`, `LIBGL_ALWAYS_SOFTWARE=1`) |
-| Kiln Live (open drivers, no firmware) | `... firmware=never`-style param handled by Kiln, for machines where firmware loading hangs; also helps testing |
-| Install Kiln | same as default, auto-launches the installer |
+| Taoci Live (default) | `boot=live quiet splash` |
+| Taoci Live (proprietary Nvidia graphics) | `... taoci.nvidia=1 modprobe.blacklist=nouveau nvidia-drm.modeset=1`. Shown always, but `taoci-live-gpu.service` refuses and shows a message if Secure Boot is on (module cannot load) or no Nvidia GPU exists |
+| Taoci Live (safe graphics) | `... nomodeset taoci.renderer=pixman`: Glaze/Sway with software renderer (`WLR_RENDERER=pixman`, `LIBGL_ALWAYS_SOFTWARE=1`) |
+| Taoci Live (open drivers, no firmware) | `... firmware=never`-style param handled by Taoci, for machines where firmware loading hangs; also helps testing |
+| Install Taoci | same as default, auto-launches the installer |
 | Memory test, firmware setup | UEFI only |
 
 Runtime behaviour:
-- `kiln-live-gpu.service` (early, before the display session): runs `kiln-drivers detect`; if `kiln.nvidia=1` and `mokutil --sb-state` is disabled, runs `modprobe nvidia-drm` from the signed prebuilt module in the payload kernel ABI; on failure leaves nouveau.
-- Auto fallback: `glaze-session` is supervised; if the compositor exits within 15 s twice, the session retries with `renderer=pixman`, writes `/run/kiln/gpu-fallback`, and shows a notice "Using safe graphics" on the second try. Same guard path as 8.4 so the code is shared.
+- `taoci-live-gpu.service` (early, before the display session): runs `taoci-drivers detect`; if `taoci.nvidia=1` and `mokutil --sb-state` is disabled, runs `modprobe nvidia-drm` from the signed prebuilt module in the payload kernel ABI; on failure leaves nouveau.
+- Auto fallback: `glaze-session` is supervised; if the compositor exits within 15 s twice, the session retries with `renderer=pixman`, writes `/run/taoci/gpu-fallback`, and shows a notice "Using safe graphics" on the second try. Same guard path as 8.4 so the code is shared.
 - The default boot parameters never contain `nomodeset` (it disables KMS and makes Wayland unusable); it exists only in the safe entry.
 - Persistence: none; the live session runs entirely from squashfs and the overlay.
 
-Files: `packaging/kilnlinux/image/config/bootloaders/`, `config/includes.chroot/etc/systemd/system/kiln-live-gpu.service`, `glaze-session` supervisor change.
+Files: `packaging/taocilinux/image/config/bootloaders/`, `config/includes.chroot/etc/systemd/system/taoci-live-gpu.service`, `glaze-session` supervisor change.
 
-Work: boot entries M; `kiln-live-gpu.service` S; supervisor fallback M; tests across GPU classes M. Risks: some machines hang at KMS handoff with nouveau on very new Nvidia; mitigated by the safe entry and an on-screen hint in the boot menu. Acceptance: on the test rig (section 13), each entry boots to the live desktop; with `nvidia` GPU and Secure Boot off, the proprietary entry shows `nvidia-smi` working; with Secure Boot on it prints the explanation and still boots open drivers.
+Work: boot entries M; `taoci-live-gpu.service` S; supervisor fallback M; tests across GPU classes M. Risks: some machines hang at KMS handoff with nouveau on very new Nvidia; mitigated by the safe entry and an on-screen hint in the boot menu. Acceptance: on the test rig (section 13), each entry boots to the live desktop; with `nvidia` GPU and Secure Boot off, the proprietary entry shows `nvidia-smi` working; with Secure Boot on it prints the explanation and still boots open drivers.
 
 ## 11. Kernel updates
 
 **Decision.**
-- Kiln tracks trixie-backports kernel via `kiln-kernel`. Plain `linux-image-amd64` is not installed by default so Debian's meta does not race past Kiln's gate.
-- `kiln-kernel` depends on `linux-image-<abi>` and `kiln-nvidia-modules-*` of the same ABI. CI (section 3.6) publishes a new `kiln-kernel` version only when drivers are ready for that ABI. The Update Manager (separate design) shows the kernel as an update only when `kiln-kernel` moves.
+- Taoci tracks trixie-backports kernel via `taoci-kernel`. Plain `linux-image-amd64` is not installed by default so Debian's meta does not race past Taoci's gate.
+- `taoci-kernel` depends on `linux-image-<abi>` and `taoci-nvidia-modules-*` of the same ABI. CI (section 3.6) publishes a new `taoci-kernel` version only when drivers are ready for that ABI. The Update Manager (separate design) shows the kernel as an update only when `taoci-kernel` moves.
 - Security-only kernel bumps on the same ABI (`linux-image-<abi>` with a new Debian revision) flow through immediately, because module packages `Depends: linux-image-<abi>` and ABI is constant across revisions in the same upstream version.
-- The previous two kernel ABIs stay installed (Debian's default `apt` autoremove retains the running and previous kernel; Kiln config forces `APT::Install-Recommends` and `APT::NeverAutoRemove` for the running plus one previous).
-- DKMS fallback rebuilds in `postinst` of the kernel via the standard `/etc/kernel/postinst.d/dkms`. Failed DKMS builds make `kiln-kernel` upgrade fail early with a clear message (`dkms` `autoinstall` return code check in `kiln-kernel` `preinst`), leaving the old kernel in place, instead of a boot with no graphics.
-- Secure Boot: the modules' signatures are independent of the kernel revision; the Kiln cert stays valid until rotation; rotation is announced in the Update Manager and requires another MOK enrolment dialog, optional and not forced until expiry.
+- The previous two kernel ABIs stay installed (Debian's default `apt` autoremove retains the running and previous kernel; Taoci config forces `APT::Install-Recommends` and `APT::NeverAutoRemove` for the running plus one previous).
+- DKMS fallback rebuilds in `postinst` of the kernel via the standard `/etc/kernel/postinst.d/dkms`. Failed DKMS builds make `taoci-kernel` upgrade fail early with a clear message (`dkms` `autoinstall` return code check in `taoci-kernel` `preinst`), leaving the old kernel in place, instead of a boot with no graphics.
+- Secure Boot: the modules' signatures are independent of the kernel revision; the Taoci cert stays valid until rotation; rotation is announced in the Update Manager and requires another MOK enrolment dialog, optional and not forced until expiry.
 - Kernel rollbacks: GRUB lists previous kernels; modules for them stay installed.
-- Initramfs: `nvidia` modules are not added to the initramfs (not needed for KMS handoff with simpledrm fallback). `nouveau` blacklisting requires the initramfs rebuild, which `kiln-nvidia-config` does in `postinst`.
+- Initramfs: `nvidia` modules are not added to the initramfs (not needed for KMS handoff with simpledrm fallback). `nouveau` blacklisting requires the initramfs rebuild, which `taoci-nvidia-config` does in `postinst`.
 
-Work: `kiln-kernel` metapackage and CI gate M (shared with 3.6); preinst DKMS check S; Update Manager integration S. Risks: Debian backports kernel ABI moves frequently (7.x series bumps), each needing a module rebuild; the CI gate may delay kernel updates, which are security fixes. Mitigation: lag target documented (24 hours for rebuilds), and a one-click "install latest kernel anyway (open drivers only)" in Advanced. Acceptance: a simulated new ABI with missing modules is not offered by apt; on publication it installs and `uname -r` plus `modinfo nvidia` match after reboot; with a failing DKMS build, the old kernel remains the default.
+Work: `taoci-kernel` metapackage and CI gate M (shared with 3.6); preinst DKMS check S; Update Manager integration S. Risks: Debian backports kernel ABI moves frequently (7.x series bumps), each needing a module rebuild; the CI gate may delay kernel updates, which are security fixes. Mitigation: lag target documented (24 hours for rebuilds), and a one-click "install latest kernel anyway (open drivers only)" in Advanced. Acceptance: a simulated new ABI with missing modules is not offered by apt; on publication it installs and `uname -r` plus `modinfo nvidia` match after reboot; with a failing DKMS build, the old kernel remains the default.
 
 ## 12. Phone (TilesDE) and convergence notes
 
-- The phone image carries no proprietary GPU driver stack. Per-device firmware (Wi-Fi, modem, GPU microcode, DSP) lives in device packages owned by the device port (postmarketOS/Mobian practice: a `firmware-<device>` package, often sourced from the device's vendor partition). It is outside this document except for these requirements: the Driver Manager shows firmware status read-only on TilesDE and `kiln-hwdb` supports `of:` modaliases.
-- Docking to a monitor and starting Glaze on a phone SoC uses open GPU drivers (Mesa freedreno, panfrost, etc.), so no driver switching happens on dock. If a particular SoC needs a vendor blob, it is a device-port item, not generic Kiln.
+- The phone image carries no proprietary GPU driver stack. Per-device firmware (Wi-Fi, modem, GPU microcode, DSP) lives in device packages owned by the device port (postmarketOS/Mobian practice: a `firmware-<device>` package, often sourced from the device's vendor partition). It is outside this document except for these requirements: the Driver Manager shows firmware status read-only on TilesDE and `taoci-hwdb` supports `of:` modaliases.
+- Docking to a monitor and starting Glaze on a phone SoC uses open GPU drivers (Mesa freedreno, panfrost, etc.), so no driver switching happens on dock. If a particular SoC needs a vendor blob, it is a device-port item, not generic Taoci.
 - Hybrid GPU modes (section 3.4) never appear on the phone.
 
 ## 13. Legal and redistribution constraints
@@ -531,25 +531,25 @@ This is engineering guidance, not legal advice. A lawyer should review items mar
 
 | Item | Position | ISO allowed |
 |---|---|---|
-| Debian `non-free-firmware` packages | Debian's installer and live images include them since Debian 12 under the 2022 vote; each package carries its licence text under `/usr/share/doc/<pkg>/copyright`. Firmware blobs may be redistributed unmodified; Kiln must keep copyright files and `WHENCE`, and must not repack or patch binaries | Yes, with licence texts, and a "Licences" screen in the installer/Welcome |
-| `non-free` packages (nvidia-driver, broadcom-sta) | Redistributable under their vendor licences in Debian's archive; terms differ per package (NVIDIA licence requires the licence file to travel with the software, no reverse engineering). Kiln rebuilds NVIDIA from upstream tarballs and must read the current NVIDIA licence (L) | Yes after review; keep licence files in packages and in `kiln-licences` |
+| Debian `non-free-firmware` packages | Debian's installer and live images include them since Debian 12 under the 2022 vote; each package carries its licence text under `/usr/share/doc/<pkg>/copyright`. Firmware blobs may be redistributed unmodified; Taoci must keep copyright files and `WHENCE`, and must not repack or patch binaries | Yes, with licence texts, and a "Licences" screen in the installer/Welcome |
+| `non-free` packages (nvidia-driver, broadcom-sta) | Redistributable under their vendor licences in Debian's archive; terms differ per package (NVIDIA licence requires the licence file to travel with the software, no reverse engineering). Taoci rebuilds NVIDIA from upstream tarballs and must read the current NVIDIA licence (L) | Yes after review; keep licence files in packages and in `taoci-licences` |
 | NVIDIA open kernel modules | Dual MIT/GPL, free; GSP firmware is separate non-free | Yes |
-| Kiln-signed modules | Signed with Kiln's key. Signing someone else's closed-source module is a repackaging step to review (L); we do not modify binaries other than adding a signature | Yes |
+| Taoci-signed modules | Signed with Taoci's key. Signing someone else's closed-source module is a repackaging step to review (L); we do not modify binaries other than adding a signature | Yes |
 | `libdvdcss` | CSS circumvention. US DMCA section 1201, EU InfoSoc Art. 6 implementations. Debian does not host it; `libdvd-pkg` downloads from VideoLAN at user request | No. Opt-in only, user-initiated, with notice. Region switch to disable |
-| Patent-encumbered codecs (H.264, HEVC, AAC, AC-3...) | Debian's ffmpeg ships them in main; patent licensing is a risk in some countries. Fedora withholds, Mint and Ubuntu ship them behind an installer checkbox | Matches Debian; Kiln owner must accept this risk or switch to a "codecs on demand" flow (L). hwdb marks them `restricted` so the behaviour can be flipped without code changes |
+| Patent-encumbered codecs (H.264, HEVC, AAC, AC-3...) | Debian's ffmpeg ships them in main; patent licensing is a risk in some countries. Fedora withholds, Mint and Ubuntu ship them behind an installer checkbox | Matches Debian; Taoci owner must accept this risk or switch to a "codecs on demand" flow (L). hwdb marks them `restricted` so the behaviour can be flipped without code changes |
 | HPLIP plugin | Proprietary HP licence, user must accept at download | No; downloaded by user action |
 | Epson Scan 2 / iscan, other vendor debs | Vendor terms, not redistributable without agreement | No; link only |
-| Widevine | Browser downloads it | Not Kiln's concern |
-| Trademarks | "NVIDIA", "Broadcom", etc. are used nominatively in UI. Debian trademark: Kiln must not imply it is Debian, but "based on Debian" is fine. Debian's signed binaries keep Debian names | n/a |
-| Secure Boot | Kiln does not hold a Microsoft-signed shim; it depends on Debian's | n/a |
+| Widevine | Browser downloads it | Not Taoci's concern |
+| Trademarks | "NVIDIA", "Broadcom", etc. are used nominatively in UI. Debian trademark: Taoci must not imply it is Debian, but "based on Debian" is fine. Debian's signed binaries keep Debian names | n/a |
+| Secure Boot | Taoci does not hold a Microsoft-signed shim; it depends on Debian's | n/a |
 
-ISO notice requirements: bundle `/usr/share/doc` copyright files (already present), add a top-level `LICENSES/` on the medium listing every non-free component, version and source URL, and publish corresponding source for GPL parts (Debian source packages, plus Kiln's rebuilt sources for the `kiln-nonfree` component) with a written offer or hosted sources.
+ISO notice requirements: bundle `/usr/share/doc` copyright files (already present), add a top-level `LICENSES/` on the medium listing every non-free component, version and source URL, and publish corresponding source for GPL parts (Debian source packages, plus Taoci's rebuilt sources for the `taoci-nonfree` component) with a written offer or hosted sources.
 
 Work: `LICENSES/` generator from `dpkg-query` and the payload M; legal review S for the owner (external); region override file S. Acceptance: for every file in the payload, `LICENSES/index.md` has a licence and source link (CI fails otherwise).
 
 ## 14. Driver matrix
 
-Legend: OK = in tree or Debian main works; PB = Kiln prebuilt signed module; DK = DKMS fallback; FW = firmware package; ? = unknown until tested on hardware.
+Legend: OK = in tree or Debian main works; PB = Taoci prebuilt signed module; DK = DKMS fallback; FW = firmware package; ? = unknown until tested on hardware.
 
 | Device class | Examples | Default driver | Proprietary option | Packages | Secure Boot | Notes |
 |---|---|---|---|---|---|---|
@@ -576,7 +576,7 @@ Legend: OK = in tree or Debian main works; PB = Kiln prebuilt signed module; DK 
 
 ## 15. Test plan: real hardware classes
 
-Rule from repo: never claim validation without running on real hardware. Each class below needs a machine, an owner and a log directory `docs/hw-tests/<date>-<machine>.md` containing `kiln-drivers detect --json`, `dmesg`, `glaze status`, `swaymsg -t get_outputs` or `wlr-randr`, screenshots (`grim`), Secure Boot state.
+Rule from repo: never claim validation without running on real hardware. Each class below needs a machine, an owner and a log directory `docs/hw-tests/<date>-<machine>.md` containing `taoci-drivers detect --json`, `dmesg`, `glaze status`, `swaymsg -t get_outputs` or `wlr-randr`, screenshots (`grim`), Secure Boot state.
 
 | Class | Representative machines to acquire or borrow | Tests |
 |---|---|---|
@@ -604,9 +604,9 @@ Automated tests (CI, no GPU): hwdb fixture replays; payload completeness (`apt-g
 | Phase | Deliverable | Size |
 |---|---|---|
 | P0 | Firmware and microcode in image package list; `non-free-firmware` hygiene; broadcom-sta DKMS available in live image; licence index skeleton | S |
-| P1 | `kiln-hwdb` + `kiln-drivers detect/plan/apply` CLI; Driver Manager read-only view | M |
-| P2 | Kiln repo + Nvidia 580 packaging + one-kernel prebuilt modules, signed; MOK flow; Driver Manager apply | L |
-| P3 | Offline payload on ISO, Calamares `kilndrivers` module, boot menu entries, guard | L |
+| P1 | `taoci-hwdb` + `taoci-drivers detect/plan/apply` CLI; Driver Manager read-only view | M |
+| P2 | Taoci repo + Nvidia 580 packaging + one-kernel prebuilt modules, signed; MOK flow; Driver Manager apply | L |
+| P3 | Offline payload on ISO, Calamares `taocidrivers` module, boot menu entries, guard | L |
 | P4 | Glaze compositor Nvidia work (primary GPU, modifiers, explicit sync, PRIME), GPU mode page | L |
 | P5 | Kernel gate, CI on real GPUs, newest-branch option, hplip/fingerprint/printer rows | L |
 | P6 | Legal review, region override, release gate | S (owner work) |
@@ -616,7 +616,7 @@ Ordering rationale: P0 to P3 deliver "install works offline with drivers" which 
 ## 17. Open questions for the owner
 
 1. Accept Debian-parity patent risk for codecs (section 13), or a codecs-on-demand flow?
-2. Single Kiln MOK key (convenient, central risk) versus per-machine DKMS keys only (safer, slower)? This document picks single key with DKMS option.
-3. Who hosts the Kiln repo and the signing key, and where does the offline key live?
+2. Single Taoci MOK key (convenient, central risk) versus per-machine DKMS keys only (safer, slower)? This document picks single key with DKMS option.
+3. Who hosts the Taoci repo and the signing key, and where does the offline key live?
 4. Can hardware (an Nvidia desktop card and a hybrid laptop) be provided for CI? Without it, section 3 is unverifiable.
 5. x86_64 first for drivers while arm64 stays the primary target elsewhere: confirm.

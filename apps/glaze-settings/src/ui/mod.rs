@@ -96,7 +96,7 @@ pub fn run(opts: Options) -> ExitCode {
     // Initialise GTK explicitly first: without a display GApplication would
     // otherwise exit 0 silently. Every CssProvider is created later, inside
     // `activate`, never before this point.
-    // Kiln runs on software rendering (llvmpipe) for now: GTK's cairo
+    // Taoci runs on software rendering (llvmpipe) for now: GTK's cairo
     // renderer maps the window ~40 % sooner than GL there (measured in the
     // VM: 0.7-1.0 s vs 1.3-1.5 s). An explicit GSK_RENDERER still wins.
     if std::env::var_os("GSK_RENDERER").is_none() {

@@ -1,4 +1,4 @@
-//! About: distro logo (Kiln only on Kiln), system and Glaze versions, hardware summary,
+//! About: distro logo (Taoci only on Taoci), system and Glaze versions, hardware summary,
 //! licences and the configuration files (with "reset all").
 
 use gtk4 as gtk;
@@ -50,7 +50,7 @@ pub fn build(app: &App) -> gtk::Widget {
     let page = PageBuilder::new(app, Page::About);
 
     // Logo ---------------------------------------------------------------------
-    // Kiln artwork only on Kiln (or when chosen); otherwise the neutral Glaze
+    // Taoci artwork only on Taoci (or when chosen); otherwise the neutral Glaze
     // symbol with the distro name as text.
     let cfg = app.cfg();
     let brand = Brand::detect(&cfg.branding);
@@ -60,15 +60,15 @@ pub fn build(app: &App) -> gtk::Widget {
     let pic = gtk::Picture::new();
     let mut show_name = true;
     match &brand.logo {
-        Logo::Kiln => {
+        Logo::Taoci => {
             let svg = if dark {
-                crate::assets::KILN_LOCKUP_FULL_ON_DARK
+                crate::assets::TAOCI_LOCKUP_FULL_ON_DARK
             } else {
-                crate::assets::KILN_LOCKUP_FULL
+                crate::assets::TAOCI_LOCKUP_FULL
             };
             let sized = svg.replacen(
-                "width=\"1207\" height=\"256\"",
-                "width=\"905\" height=\"192\"",
+                "width=\"1385\" height=\"256\"",
+                "width=\"1039\" height=\"192\"",
                 1,
             );
             if let Ok(t) = gdk::Texture::from_bytes(&glib::Bytes::from_owned(sized.into_bytes())) {
@@ -194,7 +194,7 @@ pub fn build(app: &App) -> gtk::Widget {
     let r = widgets::info_row("Glaze", env!("CARGO_PKG_LICENSE"));
     app.register("about.licences", &r, &r);
     lic.add(&r);
-    lic.add(&widgets::info_row("Artwork", "Wallpapers, ink icons, paper textures, the Glaze mark and the Kiln logo are original Glaze artwork under the same licence."));
+    lic.add(&widgets::info_row("Artwork", "Wallpapers, ink icons, paper textures, the Glaze mark and the Taoci logo are original Glaze artwork under the same licence."));
     lic.add(&widgets::info_row(
         "Fonts",
         "System fonts (Noto: SIL Open Font Licence 1.1)",
@@ -203,7 +203,7 @@ pub fn build(app: &App) -> gtk::Widget {
         "Base system",
         &format!(
             "{}; each package keeps its own licence (/usr/share/doc/*/copyright).",
-            if brand.is_kiln {
+            if brand.is_taoci {
                 "Debian 13 (trixie)"
             } else {
                 info.os_name.as_str()
@@ -272,16 +272,16 @@ pub fn build(app: &App) -> gtk::Widget {
         "branding.logo",
         &cfg.branding.logo,
         "auto",
-        Some("auto, kiln, glaze, or the path of an image file."),
+        Some("auto, taoci, glaze, or the path of an image file."),
         |t| {
             let t = t.trim();
             let ok = t.is_empty()
-                || ["auto", "kiln", "glaze"].contains(&t.to_ascii_lowercase().as_str())
+                || ["auto", "taoci", "glaze"].contains(&t.to_ascii_lowercase().as_str())
                 || std::path::Path::new(t).is_file();
             if ok {
                 Ok(())
             } else {
-                Err("Use auto, kiln, glaze or the path of an existing image.".into())
+                Err("Use auto, taoci, glaze or the path of an existing image.".into())
             }
         },
         |a, t| set_branding(a, "branding.logo", t, "Logo"),

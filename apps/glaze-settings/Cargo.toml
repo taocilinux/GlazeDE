@@ -7,7 +7,7 @@
 # portable core (config store, catalog, search, validation, keybindings, theme
 # import/export, system-tool parsers) without GTK.
 #
-#     cd apps/glaze-settings && cargo build --release      # Kiln VM (Linux)
+#     cd apps/glaze-settings && cargo build --release      # Taoci VM (Linux)
 #     cd apps/glaze-settings && cargo test                 # any host
 #
 [workspace]
@@ -36,7 +36,7 @@ toml_edit = "0.22"
 [target.'cfg(target_os = "linux")'.dependencies]
 glaze-common = { path = "../../crates/glaze-common", features = ["keyboard-validation"] }
 # gtk4 0.11.5 (MSRV 1.92) depends on glib 0.22. `v4_14` raises the runtime
-# floor to GTK 4.14 (Kiln/Debian 13 ships 4.18): FileDialog, ColorDialogButton,
+# floor to GTK 4.14 (Taoci/Debian 13 ships 4.18): FileDialog, ColorDialogButton,
 # AlertDialog and CssProvider::load_from_string.
 gtk4 = { version = "0.11", features = ["v4_14"] }
 

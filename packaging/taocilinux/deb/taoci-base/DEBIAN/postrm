@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove|abort-install|disappear)
+        dpkg-divert --package taoci-base --rename --divert /usr/lib/os-release.debian --remove /usr/lib/os-release
+        ;;
+esac
+case "$1" in
+    remove|purge)
+        rm -f /etc/systemd/system/timers.target.wants/taoci-flatpak-update.timer
+        ;;
+esac

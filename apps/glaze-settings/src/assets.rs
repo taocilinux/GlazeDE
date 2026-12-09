@@ -1,5 +1,5 @@
 //! Embedded artwork: ink glyphs (Glaze ink set plus settings-only glyphs in
-//! the same 24 px / 1.5 px style), the Kiln logo and paper texture tiles.
+//! the same 24 px / 1.5 px style), the Taoci logo and paper texture tiles.
 //! Embedding keeps the binary self-contained when it is copied to
 //! `~/.local/bin`.
 //!
@@ -149,12 +149,12 @@ pub fn colored(svg: &str, hex: &str) -> String {
     svg.replace("currentColor", hex)
 }
 
-/// Kiln logo variants (copied from the approved brand kit, concept C).
-pub const KILN_LOCKUP_FULL: &str = include_str!("../resources/brand/kiln-lockup-full.svg");
-pub const KILN_LOCKUP_FULL_ON_DARK: &str =
-    include_str!("../resources/brand/kiln-lockup-full-on-dark.svg");
+/// Taoci logo variants (copied from the approved brand kit, concept C).
+pub const TAOCI_LOCKUP_FULL: &str = include_str!("../resources/brand/taoci-lockup-full.svg");
+pub const TAOCI_LOCKUP_FULL_ON_DARK: &str =
+    include_str!("../resources/brand/taoci-lockup-full-on-dark.svg");
 
-/// Neutral Glaze symbol (24 px grid, full colour) for non-Kiln systems.
+/// Neutral Glaze symbol (24 px grid, full colour) for non-Taoci systems.
 pub const GLAZE_SYMBOL: &str = include_str!("../resources/brand/glaze-symbol.svg");
 pub const GLAZE_SYMBOL_ON_DARK: &str = include_str!("../resources/brand/glaze-symbol-on-dark.svg");
 
@@ -211,6 +211,10 @@ mod tests {
                 );
             }
         }
-        assert!(KILN_LOCKUP_FULL.contains("Kiln GNU/Linux"));
+        assert!(TAOCI_LOCKUP_FULL.contains("Taoci GNU/Linux"));
+        // about.rs rescales the lockup by replacing this exact size.
+        for svg in [TAOCI_LOCKUP_FULL, TAOCI_LOCKUP_FULL_ON_DARK] {
+            assert!(svg.contains("width=\"1385\" height=\"256\""));
+        }
     }
 }

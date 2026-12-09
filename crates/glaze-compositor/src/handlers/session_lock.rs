@@ -1,5 +1,5 @@
 //! `ext_session_lock_v1`: the screen locker (swaylock today, the future
-//! kiln-lock UI later) locks the session. While locked Glaze draws only the
+//! taoci-lock UI later) locks the session. While locked Glaze draws only the
 //! lock surfaces over a flat paper background, sends input only to them and
 //! ignores every shortcut except VT switching, so no client and no shortcut
 //! can bypass it. If the locker dies the session stays locked (paper
@@ -84,8 +84,8 @@ impl State {
     }
 
     /// Super+L / the shell's Lock: start the configured screen locker.
-    /// `GLAZE_LOCKER` (a shell command) wins; else `kiln-lock-ui` when
-    /// installed (the shared Kiln lock service, future); else swaylock in
+    /// `GLAZE_LOCKER` (a shell command) wins; else `taoci-lock-ui` when
+    /// installed (the shared Taoci lock service, future); else swaylock in
     /// Glaze paper colours. False when there is no locker to start.
     pub fn start_locker(&mut self) -> bool {
         if self.locked && self.lock_surfaces.iter().any(|(_, s)| s.alive()) {
@@ -94,7 +94,7 @@ impl State {
         let cmd = std::env::var("GLAZE_LOCKER")
             .ok()
             .filter(|c| !c.trim().is_empty())
-            .or_else(|| program_on_path("kiln-lock-ui").then(|| "kiln-lock-ui".to_owned()))
+            .or_else(|| program_on_path("taoci-lock-ui").then(|| "taoci-lock-ui".to_owned()))
             .or_else(|| {
                 program_on_path("swaylock").then(|| {
                     let dark = self.palette.title_bg.luma() < 0.4;

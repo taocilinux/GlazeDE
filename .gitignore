@@ -11,15 +11,15 @@ __pycache__/
 /out/
 # Local runtime state produced by developer mode
 /.glaze-dev/
-# Kiln ISO: staged build output and live-build artefacts (see packaging/kilnlinux/image/stage.sh)
-/packaging/kilnlinux/image/config/includes.chroot/usr/local/*
-/packaging/kilnlinux/image/config/includes.chroot/usr/share/plymouth
-/packaging/kilnlinux/image/config/includes.chroot/usr/share/kiln/kiln-base.deb
-/packaging/kilnlinux/image/config/includes.chroot/etc/skel/.config
-/packaging/kilnlinux/image/chroot
-/packaging/kilnlinux/image/binary
-/packaging/kilnlinux/image/cache
-/packaging/kilnlinux/image/.build
+# Taoci ISO: staged build output and live-build artefacts (see packaging/taocilinux/image/stage.sh)
+/packaging/taocilinux/image/config/includes.chroot/usr/local/*
+/packaging/taocilinux/image/config/includes.chroot/usr/share/plymouth
+/packaging/taocilinux/image/config/includes.chroot/usr/share/taoci/taoci-base.deb
+/packaging/taocilinux/image/config/includes.chroot/etc/skel/.config
+/packaging/taocilinux/image/chroot
+/packaging/taocilinux/image/binary
+/packaging/taocilinux/image/cache
+/packaging/taocilinux/image/.build
 *.iso
 *.iso.sha256
 *.qcow2

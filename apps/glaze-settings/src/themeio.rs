@@ -300,11 +300,11 @@ mod tests {
     #[test]
     fn check_reports_bad_keys_and_names() {
         let c = check(
-            "[meta]\nname = \"Night Kiln\"\n[palette]\naccent = \"#zz\"\nnope = 1\n",
+            "[meta]\nname = \"Night Taoci\"\n[palette]\naccent = \"#zz\"\nnope = 1\n",
             "file",
         );
         assert!(c.parses);
-        assert_eq!(c.name, "Night Kiln");
+        assert_eq!(c.name, "Night Taoci");
         assert!(c.errors() >= 1, "{:?}", c.issues);
         assert!(c.issues.iter().any(|i| i.path.contains("accent")));
         let bad = check("not toml [", "fallback");

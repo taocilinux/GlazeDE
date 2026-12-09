@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Taoci GNU/Linux (light)
+Description=Paper arches settling into place, with an ember while booting. Light variant.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/taoci-light
+ScriptFile=/usr/share/plymouth/themes/taoci-light/taoci-light.script

@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(parse_value("8"), toml::Value::Integer(8));
         assert_eq!(parse_value("true"), toml::Value::Boolean(true));
         assert_eq!(parse_value("\"dark\""), toml::Value::String("dark".into()));
-        assert_eq!(parse_value("kiln"), toml::Value::String("kiln".into()));
+        assert_eq!(parse_value("taoci"), toml::Value::String("taoci".into()));
         assert_eq!(parse_value("1.5"), toml::Value::Float(1.5));
     }
 

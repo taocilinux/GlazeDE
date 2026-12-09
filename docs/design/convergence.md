@@ -1,7 +1,7 @@
-# Kiln convergence: one OS, phone shell and desktop shell (design)
+# Taoci convergence: one OS, phone shell and desktop shell (design)
 
 Status: design, not implemented. Written 2026-11-18. Scope: the DeX-style
-convergence for Kiln GNU/Linux. One Kiln image runs TilesDE on the phone
+convergence for Taoci GNU/Linux. One Taoci image runs TilesDE on the phone
 screen. Plugging the phone into a monitor, keyboard and mouse switches to the
 Glaze desktop. Apps, files, settings and running sessions survive the switch.
 
@@ -28,7 +28,7 @@ without changes.
 | D2 | Dock detection lives **inside the compositor**, which already owns udev, DRM and libinput. The policy is a pure Rust crate `glaze-dock` (state machine, no Smithay types) that is unit-tested on macOS, like the TilesDE gesture recogniser. | 1 |
 | D3 | Default docked layout = **external display shows the desktop; the phone screen becomes a touchpad plus keyboard pad**. When a physical mouse is present the phone screen turns off (external-only mode, which Phosh lacks). Mirroring is a manual option only. | 2, 5 |
 | D4 | Apps are **re-configured, never restarted**. On a switch every `xdg_toplevel` gets a new configure (size, states, `configure_bounds`) and a new output with its scale. Apps with a minimum size larger than the phone get compositor-side compat scaling. | 3 |
-| D5 | Form-factor hints come from data that already exists: the desktop-entry key `X-Purism-FormFactor` (used by Phosh), AppStream `<requires>/<recommends>` `display_length` and `control`, then a Kiln override file. | 3 |
+| D5 | Form-factor hints come from data that already exists: the desktop-entry key `X-Purism-FormFactor` (used by Phosh), AppStream `<requires>/<recommends>` `display_length` and `control`, then a Taoci override file. | 3 |
 | D6 | Phone-as-touchpad is **implemented in the compositor**. Touches on the internal output that hit no client input region become relative pointer motion. The pad visuals and buttons are a TilesDE layer-shell page. | 4 |
 | D7 | On-screen keyboard = **squeekboard** (packaged in Debian; uses `input-method-v2` + `virtual-keyboard-v1`). The compositor adds `text-input-v3`, `input-method-v2`, `virtual-keyboard-v1`; Smithay 0.7 has all three. | 4 |
 | D8 | `tilesde/compositor` stops being a separate compositor. Its gesture recogniser and JSON protocol move into a crate `glaze-touch` used by `glaze-compositor`. | 6 |
@@ -50,7 +50,7 @@ Facts and where they come from:
 |---|---|---|
 | `DisplayConnected{connector, edid_id}` / `DisplayGone` | udev `drm` subsystem `change` event with `HOTPLUG=1` (and `CONNECTOR=` on kernels that send it), then a connector rescan | `glaze-compositor/src/backend/udev.rs` already handles `UdevEvent::Changed` with `scan_connectors()`. The rescan must now emit a fact instead of only laying outputs out left to right. |
 | `DpAltMode{port, active}` | udev `typec` subsystem: `/sys/class/typec/portN-partner/` and its altmode with SVID `0xff01` (DisplayPort) | Hint only. Used to show "Display detected, waiting for signal" early. The DRM connector is the ground truth. |
-| `KeyboardAdded/Removed{id}` | libinput `DeviceAdded`/`DeviceRemoved` with keyboard capability | Ignore built-in keys: devices whose udev parent is not USB/Bluetooth, or names matching `gpio-keys`, `pm8941_pwrkey`, `*-resin`, `Power Button`. Built-in list is per device in `/usr/share/kiln/devices/<compatible>.toml`. |
+| `KeyboardAdded/Removed{id}` | libinput `DeviceAdded`/`DeviceRemoved` with keyboard capability | Ignore built-in keys: devices whose udev parent is not USB/Bluetooth, or names matching `gpio-keys`, `pm8941_pwrkey`, `*-resin`, `Power Button`. Built-in list is per device in `/usr/share/taoci/devices/<compatible>.toml`. |
 | `PointerAdded/Removed{id, kind}` | libinput pointer capability (`ID_INPUT_MOUSE`, `ID_INPUT_TOUCHPAD`) | |
 | `TabletModeSwitch(on/off)` | libinput switch event `SW_TABLET_MODE` | Convertibles (stage H1). Tablet mode on means Handheld policy on the internal panel. |
 | `DockSwitch(on/off)` | evdev `SW_DOCK` via libinput where present | Rare on phones; supported because it is free. |
@@ -78,11 +78,11 @@ Docked + no mouse         ──▶ Docked, internal panel = touchpad pad
   flap), disconnect 1500 ms. Phosh's reported spurious docked mode is the
   lesson here.
 - The choice per display is remembered by a hash of EDID manufacturer,
-  product and serial in `~/.config/kiln/dock.toml`. Unknown displays prompt
+  product and serial in `~/.config/taoci/dock.toml`. Unknown displays prompt
   once (like DeX's "Start DeX?").
 - A manual override (quick-settings toggle in both shells, plus
   `glaze dock set handheld|docked|auto`) always exists. Phosh users report the
-  docked toggle greyed out with no override; Kiln must not repeat that.
+  docked toggle greyed out with no override; Taoci must not repeat that.
 
 ### Components / files
 
@@ -90,7 +90,7 @@ Docked + no mouse         ──▶ Docked, internal panel = touchpad pad
 - `glaze-compositor/src/backend/udev.rs`: emit facts from connector rescans; add a `typec` udev monitor.
 - `glaze-compositor/src/input.rs`: emit facts from libinput device add/remove and switch events.
 - `glaze-compositor/src/control.rs`: `dock-state`, `dock-set`, and a push event `{"event":"dock","state":...}`.
-- `/usr/share/kiln/devices/*.toml`: built-in input names, internal connector name, touch device to output mapping.
+- `/usr/share/taoci/devices/*.toml`: built-in input names, internal connector name, touch device to output mapping.
 
 ### Work breakdown
 
@@ -235,7 +235,7 @@ On Desktop → Handheld:
 
 Form-factor hints, in priority order:
 
-1. Kiln override `/usr/share/kiln/form-factor.d/*.toml` and `~/.config/kiln/form-factor.toml` (`[org.gnome.Nautilus] handheld = "adaptive"`).
+1. Taoci override `/usr/share/taoci/form-factor.d/*.toml` and `~/.config/taoci/form-factor.toml` (`[org.gnome.Nautilus] handheld = "adaptive"`).
 2. Desktop entry `X-Purism-FormFactor=Workstation;Mobile;` (the key Phosh already uses, present in many GNOME and Mobian-patched apps).
 3. AppStream metainfo `<requires>`/`<recommends>` `<display_length>` and `<control>touch</control>`.
 4. Default: GTK4/libadwaita and Qt Quick apps adaptive; X11 (XWayland) apps desktop-only with compat scaling.
@@ -398,14 +398,14 @@ or touches land on the external display after docking.
 | TilesDE shell (Qt 6.8 / QML) | launcher tiles, All Apps, lock, Action Centre, switcher, nav bar, status bar; control socket; mocked services | Is an xdg fullscreen toplevel, not layer-shell (LayerShellQt not installed); mocked services; no pad page; no real app launching or window list from the compositor. |
 | Glaze shell (GTK4 + gtk4-layer-shell) | Desktop panels, start, settings; `glaze-shell-core::FormFactor {Desktop, Mobile}` and unseen `mobile_ui.rs` | Shell must handle appearing and disappearing outputs and being started lazily. The GTK mobile UI is superseded by TilesDE: `FormFactor::Mobile` should mean "TilesDE owns the screen". |
 | FlowDE mobile shell | Ancestor of TilesDE (same code), backed up | Nothing to take beyond what TilesDE has. |
-| Settings | Glaze config schema (`glaze-common/src/config.rs`), TilesDE `Theme.qml` tokens | One shared appearance source (accent, dark mode, wallpaper, text scale) read by both shells. Use the XDG settings portal keys `org.freedesktop.appearance` `color-scheme` and `accent-color` as the shared surface, backed by one Kiln file. Form-factor-specific state (tile layout vs taskbar pins) stays separate. |
+| Settings | Glaze config schema (`glaze-common/src/config.rs`), TilesDE `Theme.qml` tokens | One shared appearance source (accent, dark mode, wallpaper, text scale) read by both shells. Use the XDG settings portal keys `org.freedesktop.appearance` `color-scheme` and `accent-color` as the shared surface, backed by one Taoci file. Form-factor-specific state (tile layout vs taskbar pins) stays separate. |
 | Files | Same `$HOME`, same user | Nothing needed: one session, one user. |
 
 ### Work breakdown (shared settings)
 
 | Task | Size |
 |---|---|
-| Kiln appearance store + portal settings backend values | M |
+| Taoci appearance store + portal settings backend values | M |
 | TilesDE reads accent/dark mode/text scale from it instead of `Theme.qml` defaults | S |
 
 ### Acceptance tests
@@ -421,9 +421,9 @@ or touches land on the external display after docking.
 | Stage | Hardware | Why | Kernel / base |
 |---|---|---|---|
 | V (now) | aarch64 QEMU VM on the Mac (`fedeos/run.sh`, HVF) | Already the dev runtime; dual-head and touch are emulable | Debian 13 kernel 6.12 |
-| H1 | Any x86_64 2-in-1 or touch laptop with HDMI and an `SW_TABLET_MODE` switch | Real DRM hotplug, real touch, real GPU, uses the existing x86 pipeline (`stage-kiln/build`); cheapest real test of the whole switch | Debian 13 stock kernel |
+| H1 | Any x86_64 2-in-1 or touch laptop with HDMI and an `SW_TABLET_MODE` switch | Real DRM hotplug, real touch, real GPU, uses the existing x86 pipeline (`stage-taoci/build`); cheapest real test of the whole switch | Debian 13 stock kernel |
 | H2a | **OnePlus 6/6T** (SDM845), used | Best-supported Mobian device with fully working stable image; cheap; good for Handheld profile, touch, OSK, power, rotation | Mobian Trixie kernel (6.12 LTS) and device packages |
-| H2b | **Fairphone 5** (QCM6490) | DisplayPort over USB-C has mainline patches (Feb–Mar 2025, Luca Weiss) and DP audio patches merged in 2025; Mobian Trixie ships an image with limited support | Mobian/postmarketOS mainline kernel **(verify)** DP alt mode in the kernel Kiln ships |
+| H2b | **Fairphone 5** (QCM6490) | DisplayPort over USB-C has mainline patches (Feb–Mar 2025, Luca Weiss) and DP audio patches merged in 2025; Mobian Trixie ships an image with limited support | Mobian/postmarketOS mainline kernel **(verify)** DP alt mode in the kernel Taoci ships |
 
 Notes:
 - OnePlus 6/6T reportedly lack DisplayPort alt mode in hardware (community
@@ -433,10 +433,10 @@ Notes:
 - Other Mobian Trixie devices (PinePhone, PinePhone Pro, PineTab, Librem 5,
   Pixel 3a, Pocophone F1) are possible later targets. SHIFT6mq has DP alt mode
   in hardware but limited Mobian support.
-- Kiln reuses Mobian's device packages (kernel, firmware, tweaks) from its apt
+- Taoci reuses Mobian's device packages (kernel, firmware, tweaks) from its apt
   repository rather than porting kernels. This is a supply-chain dependency;
-  pin and mirror it like the other Kiln repositories.
-- Droidian (Halium, Android vendor kernel) is rejected: it ties Kiln to
+  pin and mirror it like the other Taoci repositories.
+- Droidian (Halium, Android vendor kernel) is rejected: it ties Taoci to
   Android BSP kernels and hwcomposer, and gains nothing for DP alt mode.
 
 Lessons from existing projects:
@@ -448,7 +448,7 @@ Lessons from existing projects:
   unplug soak test before any device build; lock screen on all outputs.
 - **Phosh form factor key** `X-Purism-FormFactor` already tags many apps. → reuse it.
 - **DeX**: non-resizable Android apps must restart or be letterboxed. Wayland
-  toplevels are resizable by protocol, so Kiln letterboxes only by min size.
+  toplevels are resizable by protocol, so Taoci letterboxes only by min size.
 
 ### Work breakdown
 

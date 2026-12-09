@@ -15,7 +15,7 @@ import re
 import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
-DEFAULT = ["assets/wallpapers", "assets/icons/ink", "packaging/kilnlinux/plymouth"]
+DEFAULT = ["assets/wallpapers", "assets/icons/ink", "packaging/taocilinux/plymouth"]
 LEGACY = {"paper-hills-light-desktop.svg", "paper-hills-light-mobile.svg", "paper-hills-dark-desktop.svg",
           "paper-hills-dark-mobile.svg", "terracotta-waves-light-desktop.svg", "terracotta-waves-light-mobile.svg",
           "terracotta-waves-dark-desktop.svg", "terracotta-waves-dark-mobile.svg"}

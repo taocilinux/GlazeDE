@@ -1,9 +1,9 @@
 # GLAZE — PRODUCT, DESIGN & ENGINEERING SPECIFICATION
 
-> **Project:** Glaze, the desktop environment of KilnLinux  
+> **Project:** Glaze, the desktop environment of TaociLinux  
 > **Purpose:** A real, native Linux desktop environment inspired by the layout and usability of Windows 2000, evolved into a modern flat cut-paper interface with ink accents (`docs/decisions.md`).  
 > **Status:** Greenfield specification — this document is the product source of truth.  
-> **Primary target:** KilnLinux (Debian 13 "trixie" based), Wayland, `aarch64` (ARM64) first, `x86_64` (AMD64) second. See `docs/adr/ADR-0006-debian-kilnlinux-target.md`.  
+> **Primary target:** TaociLinux (Debian 13 "trixie" based), Wayland, `aarch64` (ARM64) first, `x86_64` (AMD64) second. See `docs/adr/ADR-0006-debian-taocilinux-target.md`.  
 > **Implementation mandate:** Working native code, reproducible builds, honest validation, incremental releases.
 
 ## 0. Agent reading order and authority
@@ -16,11 +16,11 @@ Read `AGENTS.md` (project working rules), `docs/decisions.md` (the user's decisi
 
 Imagine a continuous evolution of the Windows 2000 desktop, not a replica: a clear taskbar, familiar applications menu, window buttons, desktop shortcuts, dense but intelligible system affordances, keyboard efficiency, stable behavior and low friction. Preserve that mental model, then rebuild every surface as a native modern design with gentle volume, controlled rounding, thoughtful materials, consistent typography and superb animation timing.
 
-Glaze must be something a KilnLinux user can eventually log into as a **real desktop session**, launch Linux applications from, manage windows on, configure, and use daily. The first milestones may be incomplete, but they must be real executable milestones in that direction.
+Glaze must be something a TaociLinux user can eventually log into as a **real desktop session**, launch Linux applications from, manage windows on, configure, and use daily. The first milestones may be incomplete, but they must be real executable milestones in that direction.
 
 ### 1.1 Brand
 
-- **Name:** Glaze (written "Glaze" in older text). Pronounced like “fed-ee”. The OS around it is **KilnLinux**.
+- **Name:** Glaze (written "Glaze" in older text). Pronounced like “fed-ee”. The OS around it is **TaociLinux**.
 - **Display name:** Glaze Desktop.
 - **Package and binary prefix:** `glaze-` (e.g., `glaze-shell`, `glaze-session`, `glaze-settings`, `glaze-compositor` when implemented).
 - **Identifier / desktop entry:** choose stable reverse-DNS identifiers documented in an ADR; do not impersonate Debian, Fedora, Microsoft, Anthropic or another project's trademarks.
@@ -29,12 +29,12 @@ Glaze must be something a KilnLinux user can eventually log into as a **real des
 
 ## 2. Platforms and deployment
 
-- **Required:** KilnLinux (Debian 13 based) on `aarch64`, using a Wayland session. Debian 13 `x86_64` is a secondary target. The reference machine is a QEMU VM (HVF, `virtio-gpu-pci` without virgl, so software rendering) on an Apple Silicon Mac.
+- **Required:** TaociLinux (Debian 13 based) on `aarch64`, using a Wayland session. Debian 13 `x86_64` is a secondary target. The reference machine is a QEMU VM (HVF, `virtio-gpu-pci` without virgl, so software rendering) on an Apple Silicon Mac.
 - **Wayland first:** functional native XDG applications, focus, input, window management and multi-output semantics. XWayland for X11 apps is a desirable subsequent milestone.
 - **Development:** must build and launch on Debian 13 with packages from its archive (GTK 4.18, gtk4-layer-shell 1.0.4, sway 1.10 at the time of writing). Check currently available packages with `apt-cache policy` and document version limitations; do not assume package names blindly.
 - **ARM64:** first-class, not an afterthought. No x86-only intrinsics, binaries, or architecture-coded paths. Test on real AArch64 where available; cross-compilation alone is not equivalent to runtime validation.
-- **Authoring host:** agents run on macOS. The portable crates are built and tested there; GTK, Wayland and session claims require a run in the KilnLinux VM (`scripts/vm/sync-build.sh`, `scripts/vm/shot.sh`). Do not claim runtime results from macOS-only checks.
-- **Install safety:** support developer-mode nested launch first. No automatic replacement of GNOME, SDDM/GDM configuration, default session or other system desktop; never modify the bootloader or remove desktop packages. Session installation is an explicit opt-in using a `.deb` (later) or the documented local install (`scripts/install-session.sh`). On the KilnLinux dev VM the tty1 autologin profile is versioned in `packaging/kilnlinux/` (ADR-0006).
+- **Authoring host:** agents run on macOS. The portable crates are built and tested there; GTK, Wayland and session claims require a run in the TaociLinux VM (`scripts/vm/sync-build.sh`, `scripts/vm/shot.sh`). Do not claim runtime results from macOS-only checks.
+- **Install safety:** support developer-mode nested launch first. No automatic replacement of GNOME, SDDM/GDM configuration, default session or other system desktop; never modify the bootloader or remove desktop packages. Session installation is an explicit opt-in using a `.deb` (later) or the documented local install (`scripts/install-session.sh`). On the TaociLinux dev VM the tty1 autologin profile is versioned in `packaging/taocilinux/` (ADR-0006).
 
 ## 3. The design: Windows 2000 DNA → modern Glaze
 
@@ -111,7 +111,7 @@ A workable path is:
 - **IPC:** versioned local protocol (Unix socket or D-Bus, as appropriate), with well-scoped actions and no arbitrary code execution.
 - **Portals and services:** integrate with `xdg-desktop-portal`, `systemd --user`, D-Bus, NetworkManager, UPower, PipeWire/WirePlumber and notification standards where appropriate. Do not reimplement OS services unnecessarily.
 - **Application registry:** parse installed `.desktop` entries with standards-compliant libraries or robust parsing; honor Exec, TryExec, icon resolution, categories and XDG app conventions; prevent shell injection.
-- **Packaging:** developer-friendly scripts, then reproducible `.deb` packages or a KilnLinux image recipe, and an optional Wayland session desktop entry. (`packaging/fedora/` is legacy, kept for reference.)
+- **Packaging:** developer-friendly scripts, then reproducible `.deb` packages or a TaociLinux image recipe, and an optional Wayland session desktop entry. (`packaging/fedora/` is legacy, kept for reference.)
 
 The UI and compositor must be replaceable independently. Do not embed all UI business logic inside the compositor. If the agent discovers a better proven architecture, document the tradeoff before changing it.
 
@@ -137,7 +137,7 @@ glaze/
 ├── assets/                      # original/licensed assets
 ├── themes/                      # Glaze Clay / Glaze Classic tokens
 ├── packaging/
-│   ├── kilnlinux/                # tty1 session profile for the dev VM (ADR-0006)
+│   ├── taocilinux/                # tty1 session profile for the dev VM (ADR-0006)
 │   ├── sway/                     # Glaze-owned sway config (fallback compositor)
 │   └── fedora/                   # legacy RPM spec, reference only
 ├── scripts/                     # bootstrap, build, nested run, checks
@@ -168,7 +168,7 @@ Priority labels: **P0** core runnable shell; **P1** usable personal session; **P
 
 ### P0 — first verifiable runnable milestone
 
-- Launchable shell on KilnLinux under a compatible Wayland compositor, including safe nested test mode.
+- Launchable shell on TaociLinux under a compatible Wayland compositor, including safe nested test mode.
 - Glaze Clay bottom panel; a distinct start button; real `.desktop` app launcher with typed search.
 - Clock; visible application/taskbar integration where backend supports it; real pinned launcher items.
 - Open/close behavior, keyboard navigation, Escape dismiss, outside click dismiss, focus return.
@@ -259,7 +259,7 @@ Meaningful focus ring and accessible names; logical tab order; keyboard-first fl
 - App menu/search from actual installed application entries.
 - Glaze Clay default, Glaze Classic alternate; usable keyboard interactions.
 - Clock and pinned/running tasks backed by real state when backend available.
-- Run from a documented script, log failures and gather a real screenshot from the KilnLinux VM.
+- Run from a documented script, log failures and gather a real screenshot from the TaociLinux VM.
 
 **Pass:** starting the shell shows panel; opening launcher and launching an installed app works; closing/reopening launcher, mouse and keyboard navigation work; no fake app registry.
 
@@ -274,7 +274,7 @@ Meaningful focus ring and accessible names; logical tab order; keyboard-first fl
 ### Phase 3 — native complete session
 
 - Implement and exercise the chosen first-class compositor strategy (Smithay or documented alternative) with xdg-shell, outputs, input and window management.
-- Provide installable KilnLinux Wayland session alongside existing desktop, not replacing it.
+- Provide installable TaociLinux Wayland session alongside existing desktop, not replacing it.
 - Verify portals, systemd environment, start/stop, XWayland or explicit limitations.
 
 **Pass:** user can opt into a Glaze login session, run typical applications and exit back to their display manager; workspaces and focus work.
@@ -299,7 +299,7 @@ Record each test with environment, architecture, command, result and date.
 | Taskbar | state corresponds to real windows; focus switching, close/move behavior where supported |
 | Input | mouse, keyboard, tab focus, Escape, rapid menu toggles, pointer outside-click |
 | Appearance | clay/classic, light/dark, reduced motion, scaling, long labels |
-| KilnLinux aarch64 | real run in the KilnLinux QEMU VM (primary) |
+| TaociLinux aarch64 | real run in the TaociLinux QEMU VM (primary) |
 | Debian 13 x86_64 | real run on an x86_64 Debian 13 machine/VM, if available |
 | Security | no shell injection through .desktop data; input/bus errors handled; safe session startup |
 
@@ -326,7 +326,7 @@ Before concluding any iteration, update status and README when commands/features
 
 ## 12. Definition of done
 
-**Do not label Glaze finished** until it is actually installable as an optional Wayland desktop session on KilnLinux, has a working application launcher, real task switching/window management, settings persistence, desktop surface, taskbar, a functional exit/login workflow, compatible application launching, acceptable stability, consistent modern cut-paper (Clay) and classic themes, and verified testing on both x86_64 and aarch64 (or the remaining architecture limitation is prominently disclosed).
+**Do not label Glaze finished** until it is actually installable as an optional Wayland desktop session on TaociLinux, has a working application launcher, real task switching/window management, settings persistence, desktop surface, taskbar, a functional exit/login workflow, compatible application launching, acceptable stability, consistent modern cut-paper (Clay) and classic themes, and verified testing on both x86_64 and aarch64 (or the remaining architecture limitation is prominently disclosed).
 
 A good early release is *Glaze Alpha*: visibly polished native panel plus real launcher and desktop-session integration in progress. That is an honest milestone, **not** completion of the whole DE.
 

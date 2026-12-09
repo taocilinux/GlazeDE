@@ -23,7 +23,7 @@ fi
   done
   mkdir -p ~/.config/glaze && echo glaze > ~/.config/glaze/session-backend
   cat > ~/README-glaze-session.txt <<TXT
-Glaze session (Kiln GNU/Linux dev VM)
+Glaze session (Taoci GNU/Linux dev VM)
 ====================================
 
 tty1 now logs in to the Glaze compositor (glaze-compositor) instead of Sway.

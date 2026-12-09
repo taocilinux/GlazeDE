@@ -27,7 +27,7 @@ background knowledge I did not check here, to be confirmed before relying on it.
 | `git log` [host] | One commit, `68a631c Initial import`. Everything since is uncommitted. |
 | `git status` [host] | 9 modified files, 6 untracked (theme palette, form factor/mobile, wallpapers, session fixes, install fix). These are unreviewed edits from a previous agent. |
 | `cargo test --workspace` on macOS with those edits [host] | **619 passed, 0 failed.** |
-| VM OS [vm] | `/etc/os-release` says `PRETTY_NAME="KilnLinux (Debian 13)"`, hostname `kilnlinux`, kernel 6.12 arm64, 4 vCPU, 6 GB RAM. The name already in use is neither MorphLinux nor ClayOS. |
+| VM OS [vm] | `/etc/os-release` says `PRETTY_NAME="TaociLinux (Debian 13)"`, hostname `taocilinux`, kernel 6.12 arm64, 4 vCPU, 6 GB RAM. The name already in use is neither MorphLinux nor ClayOS. |
 | VM GPU [vm] | `virtio-gpu-pci` without virgl. Sway logs `DRI2: failed to create screen` and falls back to `kms_swrast`, so all rendering is software (llvmpipe). `qemu-system-aarch64 -device help` [host] lists no `virtio-gpu-gl` device for this build. |
 | VM input [vm] | USB keyboard and USB tablet only. **No touch device.** QEMU 11.0.3 on the host does provide `virtio-multitouch-pci` [host]. |
 | Running session [vm] | `glaze-session run --backend sway` runs `sway --unsupported-gpu`, `swaybg`, `swaybar -b bar-0`, `glaze-service --serve` and `glaze-shell`. Launched from `~/.profile` via `dbus-run-session`, with no sway config of its own: `~/.config/sway` is missing, so sway uses `/etc/sway/config`, and its `bar {}` block (line 219) is the stray bar. `~/.config/glaze/sway-session.conf` exists but nothing passes it to sway with `-c`. |
@@ -394,7 +394,7 @@ outputs are kept side by side, not overwritten, until then.
 | Hand-authored SVG | Allowed for one or two hero pieces (for example an ink illustration wallpaper). Must follow the same rules (no filters, palette tokens), checked by the same lint. |
 
 - Sets (proposal): **Paper Hills** (evolved baseline), **Terracotta Waves**
-  (evolved baseline, with terracotta in dark), **Kiln** (circles and arches on a
+  (evolved baseline, with terracotta in dark), **Taoci** (circles and arches on a
   terracotta field), **Cut-outs** (squares, blobs and odd shapes on cream),
   **Night Paper** (dark field, cream pieces, terracotta disc). Plus **Classic**:
   an original flat heritage colour with grain, for the Classic theme.
@@ -495,7 +495,7 @@ same stroke rules as the wallpapers.
 - B. Drop Classic until after M5: less QA; loses the heritage story for now.
 - C. Classic only as a layout preset (Win2K structure with paper paint): one look to polish; no real heritage visual.
 
-**Q8. OS name (VM `/etc/os-release` currently says "KilnLinux")?**
-- ★ A. KilnLinux: already deployed, and a kiln fires clay, which fits the terracotta/paper theme.
+**Q8. OS name (VM `/etc/os-release` currently says "TaociLinux")?**
+- ★ A. TaociLinux: already deployed, and a taoci fires clay, which fits the terracotta/paper theme.
 - B. ClayOS: matches the theme directly; "clay" now means paper and ink, not 3D clay.
 - C. MorphLinux: neutral and flexible; no tie to the visual identity.

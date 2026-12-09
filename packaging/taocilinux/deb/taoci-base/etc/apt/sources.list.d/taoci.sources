@@ -1,0 +1,6 @@
+# Taoci GNU/Linux packages (taoci-base and future Taoci packages). Debian's own sources stay in debian.sources.
+Types: deb
+URIs: https://repo.taocilinux.org/apt
+Suites: trixie
+Components: main
+Signed-By: /usr/share/keyrings/taoci-archive-keyring.gpg

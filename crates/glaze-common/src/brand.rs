@@ -1,4 +1,4 @@
-//! Distro-aware branding. Kiln artwork shows on Kiln. Other distributions
+//! Distro-aware branding. Taoci artwork shows on Taoci. Other distributions
 //! get their own artwork when the system ships it (a known per-distro path or
 //! the os-release `LOGO` icon), else the neutral Glaze mark plus their name.
 
@@ -85,8 +85,8 @@ impl OsRelease {
         OsRelease::default()
     }
 
-    pub fn is_kiln(&self) -> bool {
-        self.id == "kiln" || self.id_like.iter().any(|i| i == "kiln")
+    pub fn is_taoci(&self) -> bool {
+        self.id == "taoci" || self.id_like.iter().any(|i| i == "taoci")
     }
 
     /// `PRETTY_NAME`, else `NAME`, else empty.
@@ -102,7 +102,7 @@ impl OsRelease {
 /// Which artwork to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Logo {
-    Kiln,
+    Taoci,
     Glaze,
     /// Image file chosen in `[branding] logo`.
     File(PathBuf),
@@ -263,9 +263,9 @@ pub struct Brand {
     /// Text shown next to or instead of the logo.
     pub name: String,
     /// Icon-theme name from os-release `LOGO`, preferred on the Start button
-    /// when `logo = auto` and the machine is not Kiln.
+    /// when `logo = auto` and the machine is not Taoci.
     pub os_icon: Option<String>,
-    pub is_kiln: bool,
+    pub is_taoci: bool,
 }
 
 impl Brand {
@@ -281,19 +281,19 @@ impl Brand {
         cfg: &BrandingConfig,
         exists: &dyn Fn(&std::path::Path) -> bool,
     ) -> Brand {
-        let is_kiln = os.is_kiln();
+        let is_taoci = os.is_taoci();
         let choice = cfg.logo.trim();
         let auto = choice.is_empty() || choice.eq_ignore_ascii_case("auto");
         let logo = if auto {
-            if is_kiln {
-                Logo::Kiln
+            if is_taoci {
+                Logo::Taoci
             } else if let Some(art) = find_distro_art(os, exists) {
                 Logo::Distro(art)
             } else {
                 Logo::Glaze
             }
-        } else if choice.eq_ignore_ascii_case("kiln") {
-            Logo::Kiln
+        } else if choice.eq_ignore_ascii_case("taoci") {
+            Logo::Taoci
         } else if choice.eq_ignore_ascii_case("glaze") {
             Logo::Glaze
         } else {
@@ -302,19 +302,19 @@ impl Brand {
         let cname = cfg.name.trim();
         let name = if !cname.is_empty() && !cname.eq_ignore_ascii_case("auto") {
             cname.to_string()
-        } else if is_kiln {
-            "Kiln GNU/Linux".to_string()
+        } else if is_taoci {
+            "Taoci GNU/Linux".to_string()
         } else if !os.display_name().is_empty() {
             os.display_name().to_string()
         } else {
             "Linux".to_string()
         };
-        let os_icon = (auto && !is_kiln && !os.logo.is_empty()).then(|| os.logo.clone());
+        let os_icon = (auto && !is_taoci && !os.logo.is_empty()).then(|| os.logo.clone());
         Brand {
             logo,
             name,
             os_icon,
-            is_kiln,
+            is_taoci,
         }
     }
 
@@ -323,7 +323,7 @@ impl Brand {
         Brand::resolve_with(&OsRelease::load(), cfg, &|p| p.is_file())
     }
 
-    /// Short name for headers: "Kiln GNU/Linux" -> "Kiln",
+    /// Short name for headers: "Taoci GNU/Linux" -> "Taoci",
     /// "Debian GNU/Linux 13 (trixie)" -> "Debian".
     pub fn short_name(&self) -> String {
         let n = self.name.trim();
@@ -336,39 +336,39 @@ impl Brand {
 mod tests {
     use super::*;
 
-    const KILN: &str = "PRETTY_NAME=\"Kiln GNU/Linux 13 (trixie)\"\nNAME=\"Kiln GNU/Linux\"\nID=kiln\nID_LIKE=debian\nVERSION_ID=\"13\"\n";
+    const TAOCI: &str = "PRETTY_NAME=\"Taoci GNU/Linux 13 (trixie)\"\nNAME=\"Taoci GNU/Linux\"\nID=taoci\nID_LIKE=debian\nVERSION_ID=\"13\"\n";
     const VOID: &str = "NAME=\"Void\"\nID=\"void\"\nPRETTY_NAME=\"Void Linux\"\nLOGO=void-logo\n";
     const DEBIAN: &str = "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n";
     const FEDORA: &str = "NAME='Fedora Linux'\nVERSION_ID=41\nID=fedora\nPRETTY_NAME=\"Fedora Linux 41 (Workstation Edition)\"\nLOGO=fedora-logo-icon\n# comment\n";
-    const DERIVED: &str = "NAME=\"Spin\"\nID=spin\nID_LIKE=\"debian kiln\"\n";
+    const DERIVED: &str = "NAME=\"Spin\"\nID=spin\nID_LIKE=\"debian taoci\"\n";
 
     fn auto() -> BrandingConfig {
         BrandingConfig::default()
     }
 
     #[test]
-    fn kiln_uses_kiln_brand() {
-        let os = OsRelease::parse(KILN);
-        assert!(os.is_kiln());
+    fn taoci_uses_taoci_brand() {
+        let os = OsRelease::parse(TAOCI);
+        assert!(os.is_taoci());
         assert_eq!(os.version_id, "13");
         let b = Brand::resolve(&os, &auto());
-        assert_eq!(b.logo, Logo::Kiln);
-        assert_eq!(b.name, "Kiln GNU/Linux");
-        assert_eq!(b.short_name(), "Kiln");
+        assert_eq!(b.logo, Logo::Taoci);
+        assert_eq!(b.name, "Taoci GNU/Linux");
+        assert_eq!(b.short_name(), "Taoci");
         assert!(b.os_icon.is_none());
     }
 
     #[test]
-    fn id_like_kiln_counts() {
+    fn id_like_taoci_counts() {
         let os = OsRelease::parse(DERIVED);
-        assert_eq!(os.id_like, ["debian", "kiln"]);
-        assert_eq!(Brand::resolve(&os, &auto()).logo, Logo::Kiln);
+        assert_eq!(os.id_like, ["debian", "taoci"]);
+        assert_eq!(Brand::resolve(&os, &auto()).logo, Logo::Taoci);
     }
 
     #[test]
     fn void_is_neutral_with_logo_icon() {
         let os = OsRelease::parse(VOID);
-        assert!(!os.is_kiln());
+        assert!(!os.is_taoci());
         let b = Brand::resolve(&os, &auto());
         assert_eq!(b.logo, Logo::Glaze);
         assert_eq!(b.name, "Void Linux");
@@ -407,26 +407,26 @@ mod tests {
     fn overrides_win() {
         let os = OsRelease::parse(DEBIAN);
         let cfg = BrandingConfig {
-            logo: "kiln".into(),
+            logo: "taoci".into(),
             name: "My Box".into(),
         };
         let b = Brand::resolve(&os, &cfg);
-        assert_eq!(b.logo, Logo::Kiln);
+        assert_eq!(b.logo, Logo::Taoci);
         assert_eq!(b.name, "My Box");
         assert!(b.os_icon.is_none());
         let cfg = BrandingConfig {
             logo: "/opt/x.svg".into(),
             name: "AUTO".into(),
         };
-        let b = Brand::resolve(&OsRelease::parse(KILN), &cfg);
+        let b = Brand::resolve(&OsRelease::parse(TAOCI), &cfg);
         assert_eq!(b.logo, Logo::File("/opt/x.svg".into()));
-        assert_eq!(b.name, "Kiln GNU/Linux");
+        assert_eq!(b.name, "Taoci GNU/Linux");
         let k = BrandingConfig {
             logo: "glaze".into(),
             name: "auto".into(),
         };
         assert_eq!(
-            Brand::resolve(&OsRelease::parse(KILN), &k).logo,
+            Brand::resolve(&OsRelease::parse(TAOCI), &k).logo,
             Logo::Glaze
         );
     }

@@ -4,9 +4,9 @@
 # session, without touching the tty1 Sway session.
 #
 #   * /etc/systemd/system/getty@tty2.service.d/autologin.conf (from
-#     packaging/kilnlinux/systemd/getty@tty2-autologin.conf): autologin glaze
+#     packaging/taocilinux/systemd/getty@tty2-autologin.conf): autologin glaze
 #     on tty2, like tty1;
-#   * ~/.bash_profile from packaging/kilnlinux/bash_profile (tty1 branch
+#   * ~/.bash_profile from packaging/taocilinux/bash_profile (tty1 branch
 #     unchanged; the tty2 branch waits until tty2 is the active VT, then runs
 #     `dbus-run-session glaze-session run --backend glaze` with a private
 #     XDG_RUNTIME_DIR); backup in ~/.bash_profile.glaze-bak (first run only);
@@ -31,7 +31,7 @@ fi
 
 "$ROOT/scripts/vm/install-login.sh"
 "$VM" 'sudo mkdir -p /etc/systemd/system/getty@tty2.service.d && sudo tee /etc/systemd/system/getty@tty2.service.d/autologin.conf >/dev/null' \
-    <"$ROOT/packaging/kilnlinux/systemd/getty@tty2-autologin.conf"
+    <"$ROOT/packaging/taocilinux/systemd/getty@tty2-autologin.conf"
 "$VM" 'mkdir -p ~/.config/glaze && touch ~/.config/glaze/tty2-session
        sudo systemctl daemon-reload && sudo systemctl enable getty@tty2.service && sudo systemctl restart getty@tty2.service
        systemctl is-active getty@tty2.service'

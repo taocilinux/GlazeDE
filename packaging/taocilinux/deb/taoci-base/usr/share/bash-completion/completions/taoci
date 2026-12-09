@@ -1,0 +1,3 @@
+# bash completion for taoci
+_taoci() { [ "$COMP_CWORD" -eq 1 ] && COMPREPLY=($(compgen -W "info version update swap logs firmware clean doctor help" -- "${COMP_WORDS[1]}")); }
+complete -F _taoci taoci

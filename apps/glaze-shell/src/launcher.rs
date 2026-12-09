@@ -1,6 +1,6 @@
 //! The start menu: a paper card anchored to the Start button.
 //!
-//! Layout (top to bottom): Kiln header, search field, then either the home
+//! Layout (top to bottom): Taoci header, search field, then either the home
 //! view (pinned grid, recent apps, all apps by category) or search results,
 //! and a footer with the user name and the power row (lock, sleep, log out,
 //! restart, shut down; the last three ask for confirmation inline).
@@ -138,7 +138,7 @@ pub fn attach(
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
     card.set_size_request(width, height);
 
-    // Header: brand symbol + name (Kiln only on Kiln).
+    // Header: brand symbol + name (Taoci only on Taoci).
     let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     header.set_margin_start(4);
     header.set_margin_top(2);
@@ -150,7 +150,7 @@ pub fn attach(
     let title = gtk4::Label::new(Some(&brand.short_name()));
     title.add_css_class("glaze-menu-title");
     header.append(&title);
-    if brand.is_kiln && brand.name == "Kiln GNU/Linux" {
+    if brand.is_taoci && brand.name == "Taoci GNU/Linux" {
         let subtitle = gtk4::Label::new(Some("GNU/Linux"));
         subtitle.add_css_class("glaze-card-sub");
         subtitle.set_valign(gtk4::Align::Center);

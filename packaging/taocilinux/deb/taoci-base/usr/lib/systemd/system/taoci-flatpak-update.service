@@ -1,0 +1,13 @@
+[Unit]
+Description=Update system Flatpak apps (Taoci)
+Documentation=man:flatpak-update(1)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/usr/bin/flatpak
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flatpak update --system --noninteractive --assumeyes
+ExecStartPost=-/usr/bin/flatpak uninstall --system --unused --noninteractive --assumeyes
+Nice=19
+IOSchedulingClass=idle

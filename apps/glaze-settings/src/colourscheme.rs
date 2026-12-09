@@ -1,8 +1,8 @@
-//! Bridge to `glaze-colour-scheme` (packaging/kilnlinux/bin), which switches
+//! Bridge to `glaze-colour-scheme` (packaging/taocilinux/bin), which switches
 //! the light/dark preference for every toolkit: GTK 3/4 and libadwaita
 //! (gsettings `color-scheme` plus settings.ini), portal-aware apps, Sway
 //! frame colours, and Qt (through `~/.config/glaze/colour-scheme`, read by
-//! `/etc/profile.d/kiln-theme.sh` when a Qt app starts).
+//! `/etc/profile.d/taoci-theme.sh` when a Qt app starts).
 //!
 //! Glaze's own scheme lives in `config.toml` (`appearance.scheme`,
 //! `appearance.scheme_mode`). Settings calls the tool whenever the effective
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use glaze_design::ColorScheme;
 
-/// Where the tool is installed (PATH first, then the Kiln default).
+/// Where the tool is installed (PATH first, then the Taoci default).
 pub fn tool() -> Option<PathBuf> {
     let from_path = std::env::var_os("PATH").and_then(|p| {
         std::env::split_paths(&p)
@@ -66,15 +66,15 @@ pub fn apply(s: ColorScheme) -> Result<(), String> {
 
 /// One line for the About and Appearance pages on how Qt apps follow.
 pub fn qt_status() -> String {
-    let profile = std::path::Path::new("/etc/profile.d/kiln-theme.sh").is_file();
+    let profile = std::path::Path::new("/etc/profile.d/taoci-theme.sh").is_file();
     let env = std::env::var("QT_QPA_PLATFORMTHEME").unwrap_or_default();
     match (profile, env.as_str()) {
         (true, "gtk3") | (true, "gtk2") => {
             "Qt apps follow the GTK theme (QT_QPA_PLATFORMTHEME=gtk3); a scheme change reaches them when they next start."
                 .into()
         }
-        (true, _) => "Qt apps follow the scheme after the next login (/etc/profile.d/kiln-theme.sh).".into(),
-        (false, "") => "Qt apps use their own style (no Kiln Qt theme bridge installed).".into(),
+        (true, _) => "Qt apps follow the scheme after the next login (/etc/profile.d/taoci-theme.sh).".into(),
+        (false, "") => "Qt apps use their own style (no Taoci Qt theme bridge installed).".into(),
         (false, e) => format!("Qt apps use QT_QPA_PLATFORMTHEME={e}."),
     }
 }

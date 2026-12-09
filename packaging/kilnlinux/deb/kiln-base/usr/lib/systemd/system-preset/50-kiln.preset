@@ -1,6 +1,0 @@
-# Kiln: a desktop does not need to block boot until the network is up.
-disable NetworkManager-wait-online.service
-enable fstrim.timer
-enable kiln-flatpak-update.timer
-# D-Bus starts it on first use; no need to spend a second at boot.
-disable blueman-mechanism.service

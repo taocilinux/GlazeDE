@@ -1,0 +1,13 @@
+[Plymouth Theme]
+Name=Taoci GNU/Linux (light) (frames)
+Description=Frame-sequence fallback for the Taoci splash (no script plugin needed).
+ModuleName=two-step
+
+[two-step]
+ImageDir=/usr/share/plymouth/themes/taoci-frames-light
+HorizontalAlignment=.5
+VerticalAlignment=.42
+Transition=none
+TransitionDuration=0.0
+BackgroundStartColor=0xFAF9F5
+BackgroundEndColor=0xFAF9F5

@@ -1,4 +1,4 @@
-//! Classic start menu: the Windows 2000 structure, modernised in the Kiln
+//! Classic start menu: the Windows 2000 structure, modernised in the Taoci
 //! paper style (`launcher.style = "classic"`, the default).
 //!
 //! ```text
@@ -16,7 +16,7 @@
 //! +--+-----------------------------+
 //! ```
 //!
-//! The vertical strip carries an original arches mark and a "Kiln GNU/Linux"
+//! The vertical strip carries an original arches mark and a "Taoci GNU/Linux"
 //! wordmark. Submenus cascade on hover after a short delay and fade in.
 //! Keyboard: typing filters apps in the search field (type-ahead), Up/Down
 //! move, Right/Enter open a submenu, Left closes it, Enter activates, Esc
@@ -271,7 +271,7 @@ pub fn attach(button: &gtk4::Button, ctx: &Ctx, position: PanelPosition) -> Box<
     })
 }
 
-/// Vertical brand strip: arches mark and a rotated "Kiln GNU/Linux"
+/// Vertical brand strip: arches mark and a rotated "Taoci GNU/Linux"
 /// wordmark, rendered from an SVG with the token colours.
 fn brand_strip(ctx: &Ctx) -> gtk4::Widget {
     let strip = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -294,7 +294,7 @@ fn brand_strip(ctx: &Ctx) -> gtk4::Widget {
         .short_name()
         .replace('&', "&amp;")
         .replace('<', "&lt;");
-    let rest = if brand.is_kiln && brand.name == "Kiln GNU/Linux" {
+    let rest = if brand.is_taoci && brand.name == "Taoci GNU/Linux" {
         r#"<tspan font-size="11.5" dx="5" opacity="0.85">GNU/Linux</tspan>"#
     } else {
         ""

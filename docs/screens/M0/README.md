@@ -1,4 +1,4 @@
-# M0 screenshots (Kiln GNU/Linux VM, 1280x800, 2026-11-11)
+# M0 screenshots (Taoci GNU/Linux VM, 1280x800, 2026-11-11)
 
 Captured with `scripts/vm/shot.sh NAME` (QMP `screendump`) unless noted.
 

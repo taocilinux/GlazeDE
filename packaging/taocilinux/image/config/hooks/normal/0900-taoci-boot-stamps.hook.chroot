@@ -1,0 +1,8 @@
+#!/bin/sh
+# Build the linker cache now and mark /etc and /var up to date, so ldconfig.service and the other
+# ConditionNeedsUpdate= units don't rerun on every live boot (about 3 s).
+set -e
+ldconfig
+touch /etc/.updated /var/.updated
+# live-build restores its saved /etc/os-release after the hooks; taoci-base's tmpfiles rule relinks it at boot.
+systemctl disable blueman-mechanism.service >/dev/null 2>&1 || true

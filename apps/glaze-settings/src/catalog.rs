@@ -407,7 +407,7 @@ pub const STATIC: &[Entry] = &[
         Wallpaper,
         "Picture",
         "Wallpaper",
-        "background picture image set kiln hills paper",
+        "background picture image set taoci hills paper",
         Shell,
     ),
     e(
@@ -635,7 +635,7 @@ pub const STATIC: &[Entry] = &[
         StartMenu,
         "Style",
         "Brand strip",
-        "kiln vertical banner sidebar strip",
+        "taoci vertical banner sidebar strip",
         Shell,
     ),
     e(
@@ -923,7 +923,7 @@ pub const STATIC: &[Entry] = &[
         About,
         "Branding",
         "Logo",
-        "brand logo distro kiln glaze mark symbol icon",
+        "brand logo distro taoci glaze mark symbol icon",
         Shell,
     ),
     e(

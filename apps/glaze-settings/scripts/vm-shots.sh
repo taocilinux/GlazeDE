@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Screenshot every glaze-settings page in a throwaway headless Sway (INSIDE the
-# Kiln VM; never touches the live session). Uses its own XDG_CONFIG_HOME, so
+# Taoci VM; never touches the live session). Uses its own XDG_CONFIG_HOME, so
 # the user's settings are not read or written.
 #
 # Usage: apps/glaze-settings/scripts/vm-shots.sh OUTDIR [VARIANT...]

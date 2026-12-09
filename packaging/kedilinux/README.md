@@ -28,9 +28,9 @@ cd packaging/kedilinux/glazede && sudo pisi build pspec.xml
 sudo pisi it glazede-0.1.0-1-*.pisi
 ```
 
-The recipe builds the `v0.1.0` tag of `kilnorg/GlazeDE`. For a new release,
+The recipe builds the `v0.1.0` tag of `taocilinux/GlazeDE`. For a new release,
 push a tag `vX.Y.Z`, then in `pspec.xml` point the source `<Archive>` at
-`https://github.com/kilnorg/GlazeDE/archive/refs/tags/vX.Y.Z.tar.gz`, set its
+`https://github.com/taocilinux/GlazeDE/archive/refs/tags/vX.Y.Z.tar.gz`, set its
 `sha1sum` (`curl -fsSL <url> | sha1sum`) and add a `<History>` entry with
 version `X.Y.Z`. `WorkDir` follows the version by itself.
 

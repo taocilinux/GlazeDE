@@ -33,7 +33,7 @@ What glaze-settings guarantees (code: `apps/glaze-settings/src/store.rs`):
   `appearance.radius` / `stroke_weight` / `shadow_strength`, taskbar =
   `panel.*`, start menu = `launcher.*`, motion = `motion.*`.
 - Scriptable equivalent (same validation, backup and atomic write):
-  `glaze-settings --set desktop.wallpaper_set kiln`,
+  `glaze-settings --set desktop.wallpaper_set taoci`,
   `glaze-settings --set appearance.scheme dark`, `glaze-settings --get KEY`.
 - glaze-settings sends **no** extra notification: the file is the contract.
   There is no `config reload` request on the control socket for the shell
@@ -106,7 +106,7 @@ Original request:
 wallpaper_fit = "fill"          # fill | fit | center | tile | stretch (default fill)
 wallpaper_variant = "follow"    # follow | light | dark (default follow = scheme)
 [desktop.monitors."HDMI-A-1"]
-wallpaper_set = "kiln"          # overrides desktop.wallpaper_set on that output
+wallpaper_set = "taoci"          # overrides desktop.wallpaper_set on that output
 wallpaper = "/path/img.png"     # optional, wins like desktop.wallpaper
 ```
 Sidecar today: `[wallpaper] fit`, `variant`, `[wallpaper.monitors] <connector> = "<set id>"`.
@@ -196,7 +196,7 @@ With no `mimeapps.list` default, Settings > Default apps shows what GIO picks
 from Debian's `mimeinfo.cache` (verified in the VM on 2026-11-12, as
 "(system choice)"): folders open in **Disk Usage Analyzer**
 (`org.gnome.baobab`), text in **LibreOffice Writer**, and PNG images in
-**Firefox ESR**. Request: `packaging/kilnlinux/provision/` ships an
+**Firefox ESR**. Request: `packaging/taocilinux/provision/` ships an
 `/etc/xdg/mimeapps.list` (or `glaze-mimeapps.list`) with Thunar
 (`inode/directory`), GNOME Text Editor (`text/plain`), Loupe (images), Evince
 (PDF), Firefox (http/https/html) and Thunderbird (mailto). The user's

@@ -345,7 +345,7 @@ mod tests {
     #[test]
     fn taskbar_entries_keep_running_windows_next_to_pins() {
         let f = fixture();
-        let windows = [window("7", "foot", "fede@kilnlinux: ~", true)];
+        let windows = [window("7", "foot", "fede@taocilinux: ~", true)];
         let strip = taskbar_entries(&f.cfg, &f.apps, &windows, RunningPolicy::Merge, 1200);
         let ids: Vec<&str> = strip.iter().map(|t| t.app_id.as_str()).collect();
         assert_eq!(ids, ["org.mozilla.firefox", "glaze-settings", "foot"]);

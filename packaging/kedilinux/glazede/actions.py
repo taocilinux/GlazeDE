@@ -36,7 +36,7 @@ def install():
         pisitools.dobin("apps/%s/target/release/%s" % (app, app))
     # Shell helpers (colour scheme, AMOLED, window snapping); the shell calls them by name.
     for helper in ("glaze-colour-scheme", "glaze-amoled", "glaze-snap"):
-        pisitools.dobin("packaging/kilnlinux/bin/%s" % helper)
+        pisitools.dobin("packaging/taocilinux/bin/%s" % helper)
     # Session launcher: starts a session D-Bus when the system has none (OpenRC).
     pisitools.dobin("packaging/kedilinux/glazede/files/glaze-start")
     pisitools.insinto("/usr/share/glaze/dconf", "packaging/kedilinux/glazede/files/dconf/profile")
@@ -53,7 +53,7 @@ def install():
         pisitools.insinto("/usr/share/glaze/login", "data/login/%s" % f)
     pisitools.insinto("/usr/libexec/glaze", "data/login/glaze-login-theme")
     shelltools.chmod("%s/usr/libexec/glaze/glaze-login-theme" % get.installDIR(), 0o755)
-    pisitools.insinto("/usr/share/polkit-1/actions", "data/login/io.github.kilnorg.glaze.login-theme.policy")
+    pisitools.insinto("/usr/share/polkit-1/actions", "data/login/io.github.taocilinux.glaze.login-theme.policy")
     pisitools.insinto("/usr/share/glaze", "themes")
     # Icons and textures stay under assets/; wallpapers go where Glaze looks
     # for them (glaze_common::wallpaper::search_dirs): /usr/share/glaze/wallpapers.

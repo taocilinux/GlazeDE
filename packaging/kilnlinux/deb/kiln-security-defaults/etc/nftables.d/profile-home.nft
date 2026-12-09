@@ -1,5 +1,0 @@
-# home: LAN-only discovery (mDNS 5353) and kiln-link / KDE-Connect-like ports 1714-1764 from local subnets.
-add rule inet kiln profile ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } udp dport 5353 accept
-add rule inet kiln profile ip6 saddr { fe80::/10, fc00::/7 } udp dport 5353 accept
-add rule inet kiln profile ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } tcp dport 1714-1764 accept
-add rule inet kiln profile ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } udp dport 1714-1764 accept

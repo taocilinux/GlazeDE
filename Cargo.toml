@@ -21,7 +21,7 @@ members = [
     "crates/glaze-wm",
     "crates/glaze-power",
     "crates/glaze-design",
-    "crates/kiln-care",
+    "crates/taoci-care",
 ]
 exclude = ["apps/glaze-shell", "apps/glaze-settings"]
 

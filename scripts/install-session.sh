@@ -173,7 +173,7 @@ for name in "${BINARIES[@]}"; do
 done
 
 # Bundled wallpapers (found via $XDG_DATA_HOME/glaze/wallpapers).
-# Recursive: v2 sets live in subfolders (kiln/, draft/, ...). Sources (src/)
+# Recursive: v2 sets live in subfolders (taoci/, draft/, ...). Sources (src/)
 # and generator tools are not needed at runtime.
 while IFS= read -r -d '' f; do
     rel="${f#"$ROOT"/assets/wallpapers/}"

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Glaze — install the tty1 autologin profile into the KilnLinux VM.
+# Glaze — install the tty1 autologin profile into the TaociLinux VM.
 #
-# Copies packaging/kilnlinux/bash_profile to the VM user's ~/.bash_profile,
+# Copies packaging/taocilinux/bash_profile to the VM user's ~/.bash_profile,
 # keeping the previous file as ~/.bash_profile.glaze-bak (first run only).
 # Takes effect at the next tty1 login (reboot the VM, or restart getty@tty1).
 #
@@ -19,5 +19,5 @@ SSH_OPTS=(-i "$KEY" -p "$PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile
 
 ssh "${SSH_OPTS[@]}" "$USER_AT" \
     '[ -f ~/.bash_profile.glaze-bak ] || cp -p ~/.bash_profile ~/.bash_profile.glaze-bak 2>/dev/null || true; cat > ~/.bash_profile' \
-    <"$ROOT/packaging/kilnlinux/bash_profile"
+    <"$ROOT/packaging/taocilinux/bash_profile"
 echo "[vm] installed ~/.bash_profile (backup: ~/.bash_profile.glaze-bak)"

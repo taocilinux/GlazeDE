@@ -1,3 +1,0 @@
-# bash completion for kiln
-_kiln() { [ "$COMP_CWORD" -eq 1 ] && COMPREPLY=($(compgen -W "info version update swap logs firmware clean doctor help" -- "${COMP_WORDS[1]}")); }
-complete -F _kiln kiln

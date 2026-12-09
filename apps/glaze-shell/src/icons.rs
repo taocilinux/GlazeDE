@@ -131,17 +131,17 @@ fn picture(tex: &gdk::Texture, size: i32) -> gtk4::Widget {
     img.upcast()
 }
 
-/// The Kiln brand symbol (small cut) for the start menu header.
-pub fn kiln_symbol(size: i32, dark: bool) -> Option<gtk4::Widget> {
+/// The Taoci brand symbol (small cut) for the start menu header.
+pub fn taoci_symbol(size: i32, dark: bool) -> Option<gtk4::Widget> {
     let svg = if dark {
-        include_str!("../resources/kiln-symbol-small-on-dark.svg")
+        include_str!("../resources/taoci-symbol-small-on-dark.svg")
     } else {
-        include_str!("../resources/kiln-symbol-small.svg")
+        include_str!("../resources/taoci-symbol-small.svg")
     };
     render_svg(svg, size).map(|t| picture(&t, size))
 }
 
-/// The neutral Glaze symbol (full colour) for distros other than Kiln.
+/// The neutral Glaze symbol (full colour) for distros other than Taoci.
 pub fn glaze_symbol(size: i32, dark: bool) -> Option<gtk4::Widget> {
     let svg = if dark {
         include_str!("../resources/glaze-symbol-on-dark.svg")
@@ -283,12 +283,12 @@ fn file_logo(path: &std::path::Path, size: i32) -> Option<gtk4::Widget> {
     Some(picture(&gdk::Texture::for_pixbuf(&pb), size))
 }
 
-/// Full-colour brand symbol for headers (start menu): Kiln symbol, neutral
+/// Full-colour brand symbol for headers (start menu): Taoci symbol, neutral
 /// Glaze symbol, or the configured file. Falls back to the Glaze symbol when
 /// a file cannot be read.
 pub fn brand_symbol(brand: &Brand, size: i32, dark: bool) -> Option<gtk4::Widget> {
     match &brand.logo {
-        Logo::Kiln => kiln_symbol(size, dark),
+        Logo::Taoci => taoci_symbol(size, dark),
         Logo::Glaze => glaze_symbol(size, dark),
         Logo::File(p) => file_logo(p, size).or_else(|| glaze_symbol(size, dark)),
         // Lockups with the name are too wide for a header: use the mark-only
@@ -324,13 +324,13 @@ fn theme_icon(name: &str, size: i32) -> Option<gtk4::Widget> {
     Some(img.upcast())
 }
 
-/// Monochrome Start-button icon. Kiln keeps the ink "start" glyph; other
+/// Monochrome Start-button icon. Taoci keeps the ink "start" glyph; other
 /// distros get the os-release `LOGO` theme icon when installed, else the
 /// neutral Glaze mark. An explicit `[branding] logo` file or `glaze` wins.
 pub fn start_icon(brand: &Brand, size: i32, color: Color, stroke: f64) -> gtk4::Widget {
     let dots = || icons_start(size, color, stroke);
     match &brand.logo {
-        Logo::Kiln => dots(),
+        Logo::Taoci => dots(),
         Logo::File(p) => file_logo(p, size).unwrap_or_else(dots),
         Logo::Glaze | Logo::Distro(_) => {
             if let Some(w) = brand.os_icon.as_deref().and_then(|n| theme_icon(n, size)) {

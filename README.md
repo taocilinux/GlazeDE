@@ -1,8 +1,8 @@
 # Glaze
 
-Development happens in [kilnorg/GlazeDE](https://github.com/kilnorg/GlazeDE).
+Development happens in [taocilinux/GlazeDE](https://github.com/taocilinux/GlazeDE).
 
-A native Wayland desktop environment for **Kiln GNU/Linux** (Debian 13, `aarch64` primary, `x86_64` secondary).
+A native Wayland desktop environment for **Taoci GNU/Linux** (Debian 13, `aarch64` primary, `x86_64` secondary).
 Windows 2000 desktop structure, evolved into a flat cut-paper look with ink accents (`Glaze Clay` default, `Glaze Classic` heritage variant).
 
 Rust core, GTK4 shell (`gtk4-layer-shell`), staged compositor (Sway fallback -> native Smithay `glaze-compositor`).
@@ -30,7 +30,7 @@ apps/glaze-shell/          panel, start menu, menus, desktop surface (own worksp
 apps/glaze-settings/       native GTK4 settings app (own workspace)
 themes/                    bundled theme token files
 assets/                    original wallpapers, ink icons, brand SVGs
-packaging/kilnlinux/       KilnLinux session profile, Sway/helper bins, live-build ISO recipe
+packaging/taocilinux/       TaociLinux session profile, Sway/helper bins, live-build ISO recipe
 packaging/sway/            Glaze-owned Sway config (fallback compositor)
 packaging/fedora/          legacy RPM spec (reference only)
 scripts/                   build, test, install-session, run-nested, VM harness
@@ -50,18 +50,18 @@ cargo run -p glaze-a11y --bin glaze-a11y-report
 ./tests/smoke.sh
 ```
 
-Full Linux/VM workflow (builds GTK4 apps and runs inside the KilnLinux QEMU VM):
+Full Linux/VM workflow (builds GTK4 apps and runs inside the TaociLinux QEMU VM):
 
 ```bash
 ./scripts/build.sh              # workspace + GTK4 apps (on Linux with GTK4 dev libs)
 ./scripts/test.sh               # fmt, clippy, tests, a11y audit, cross-target & GTK checks
-./scripts/vm/sync-build.sh      # sync and build inside the KilnLinux VM
+./scripts/vm/sync-build.sh      # sync and build inside the TaociLinux VM
 ./scripts/run-nested.sh         # panel + launcher in a nested window
 ```
 
 ## Current desktop
 
-The default desktop uses the full-width Glaze taskbar and two-pane launcher. Default launcher tiles and taskbar pins prefer installed Kiln apps. Custom app pins and tile groups are stored in the user's Glaze configuration and state.
+The default desktop uses the full-width Glaze taskbar and two-pane launcher. Default launcher tiles and taskbar pins prefer installed Taoci apps. Custom app pins and tile groups are stored in the user's Glaze configuration and state.
 
 On the Debian ARM64 development VM, `scripts/vm/sync-build.sh` uses `~/glaze`. Run `scripts/vm/m4-build.sh --release` to build and deploy that same checkout for the separate tty2 compositor session. The VM has been used to exercise the shell on Sway and Glaze's DRM compositor. See `PROJECT_STATUS.md` for test details.
 

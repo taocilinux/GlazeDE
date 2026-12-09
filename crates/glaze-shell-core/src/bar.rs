@@ -95,8 +95,8 @@ pub fn find_app<'a>(app_id: &str, apps: &'a [AppEntry]) -> Option<&'a AppEntry> 
         })
         .or_else(|| {
             // Reverse-DNS app ids against dashed desktop ids:
-            // `org.glaze.Settings` ~ `glaze-settings`, `org.kiln.Terminal` ~
-            // `kiln-terminal` (compare the last two segments, letters only).
+            // `org.glaze.Settings` ~ `glaze-settings`, `org.taoci.Terminal` ~
+            // `taoci-terminal` (compare the last two segments, letters only).
             let squash = |s: &str| -> String {
                 s.chars()
                     .filter(|c| c.is_ascii_alphanumeric())
@@ -391,7 +391,7 @@ const DEFAULT_PIN_CATEGORIES: &[(&str, &[&str])] = &[
     (
         "FileManager",
         &[
-            "org.kiln.Files",
+            "org.taoci.Files",
             "thunar",
             "org.gnome.Nautilus",
             "pcmanfm",
@@ -401,7 +401,7 @@ const DEFAULT_PIN_CATEGORIES: &[(&str, &[&str])] = &[
     (
         "TerminalEmulator",
         &[
-            "org.kiln.Terminal",
+            "org.taoci.Terminal",
             "foot",
             "org.gnome.Console",
             "kitty",
@@ -690,18 +690,18 @@ mod tests {
                 "glaze-settings"
             ]
         );
-        with_settings.push(app("org.kiln.Files", "Kiln Files", &["FileManager"]));
+        with_settings.push(app("org.taoci.Files", "Taoci Files", &["FileManager"]));
         with_settings.push(app(
-            "org.kiln.Terminal",
-            "Kiln Terminal",
+            "org.taoci.Terminal",
+            "Taoci Terminal",
             &["TerminalEmulator"],
         ));
         assert_eq!(
             effective_pins(&[], true, &with_settings),
             vec![
                 "firefox-esr",
-                "org.kiln.Files",
-                "org.kiln.Terminal",
+                "org.taoci.Files",
+                "org.taoci.Terminal",
                 "glaze-settings"
             ]
         );

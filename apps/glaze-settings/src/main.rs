@@ -1,4 +1,4 @@
-//! `glaze-settings`: the Glaze settings application (Kiln GNU/Linux).
+//! `glaze-settings`: the Glaze settings application (Taoci GNU/Linux).
 //!
 //! A Windows 2000 Control-Panel structure in the flat cut-paper Glaze style:
 //! a sidebar of categories with a search box that finds settings on every

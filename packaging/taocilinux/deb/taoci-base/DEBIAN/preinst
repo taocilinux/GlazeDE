@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    install|upgrade)
+        # Up to 26.11-7 taoci-base diverted /etc/os-release, which clashes with live-build's own diversion.
+        if dpkg-divert --listpackage /etc/os-release 2>/dev/null | grep -qx taoci-base; then
+            [ -L /etc/os-release ] || rm -f /etc/os-release
+            dpkg-divert --package taoci-base --rename --remove /etc/os-release
+        fi
+        dpkg-divert --package taoci-base --rename --divert /usr/lib/os-release.debian --add /usr/lib/os-release
+        ;;
+esac

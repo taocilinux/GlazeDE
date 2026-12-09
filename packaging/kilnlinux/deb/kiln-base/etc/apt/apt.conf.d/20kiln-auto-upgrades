@@ -1,4 +1,0 @@
-// Kiln: install Debian security updates automatically (unattended-upgrades, security origin only by default).
-APT::Periodic::Update-Package-Lists "1";
-APT::Periodic::Unattended-Upgrade "1";
-APT::Periodic::AutocleanInterval "7";

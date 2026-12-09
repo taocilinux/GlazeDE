@@ -1,0 +1,10 @@
+[package]
+name = "taoci-care"
+description = "Taoci self-heal and hygiene: dpkg repair, held packages, disk space, journald cap."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }

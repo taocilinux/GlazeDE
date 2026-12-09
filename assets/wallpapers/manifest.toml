@@ -122,49 +122,49 @@ source = "hills-hard-edge/src/hills-hard-edge-dark-portrait-1080x2340.svg"
 renders = ["hills-hard-edge/hills-hard-edge-dark-portrait-1080x2340.png"]
 
 [[set]]
-id = "kiln"
-title = "Kiln"
+id = "taoci"
+title = "Taoci"
 description = "Stacked cream sheets and an ink sun on a terracotta field."
 
 [[set.variant]]
 scheme = "light"
 orientation = "landscape"
-file = "kiln/kiln-light-landscape-1920x1080.png"
+file = "taoci/taoci-light-landscape-1920x1080.png"
 width = 1920
 height = 1080
 seed = 1
-source = "kiln/src/kiln-light-landscape-1920x1080.svg"
-renders = ["kiln/kiln-light-landscape-1280x800.png", "kiln/kiln-light-landscape-1920x1080.png", "kiln/kiln-light-landscape-2560x1440.png"]
+source = "taoci/src/taoci-light-landscape-1920x1080.svg"
+renders = ["taoci/taoci-light-landscape-1280x800.png", "taoci/taoci-light-landscape-1920x1080.png", "taoci/taoci-light-landscape-2560x1440.png"]
 
 [[set.variant]]
 scheme = "light"
 orientation = "portrait"
-file = "kiln/kiln-light-portrait-1080x2340.png"
+file = "taoci/taoci-light-portrait-1080x2340.png"
 width = 1080
 height = 2340
 seed = 1
-source = "kiln/src/kiln-light-portrait-1080x2340.svg"
-renders = ["kiln/kiln-light-portrait-1080x2340.png"]
+source = "taoci/src/taoci-light-portrait-1080x2340.svg"
+renders = ["taoci/taoci-light-portrait-1080x2340.png"]
 
 [[set.variant]]
 scheme = "dark"
 orientation = "landscape"
-file = "kiln/kiln-dark-landscape-1920x1080.png"
+file = "taoci/taoci-dark-landscape-1920x1080.png"
 width = 1920
 height = 1080
 seed = 1
-source = "kiln/src/kiln-dark-landscape-1920x1080.svg"
-renders = ["kiln/kiln-dark-landscape-1280x800.png", "kiln/kiln-dark-landscape-1920x1080.png", "kiln/kiln-dark-landscape-2560x1440.png"]
+source = "taoci/src/taoci-dark-landscape-1920x1080.svg"
+renders = ["taoci/taoci-dark-landscape-1280x800.png", "taoci/taoci-dark-landscape-1920x1080.png", "taoci/taoci-dark-landscape-2560x1440.png"]
 
 [[set.variant]]
 scheme = "dark"
 orientation = "portrait"
-file = "kiln/kiln-dark-portrait-1080x2340.png"
+file = "taoci/taoci-dark-portrait-1080x2340.png"
 width = 1080
 height = 2340
 seed = 1
-source = "kiln/src/kiln-dark-portrait-1080x2340.svg"
-renders = ["kiln/kiln-dark-portrait-1080x2340.png"]
+source = "taoci/src/taoci-dark-portrait-1080x2340.svg"
+renders = ["taoci/taoci-dark-portrait-1080x2340.png"]
 
 [[set]]
 id = "draft"

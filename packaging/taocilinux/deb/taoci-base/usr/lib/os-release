@@ -1,0 +1,6 @@
+NAME="Taoci GNU/Linux"
+PRETTY_NAME="Taoci GNU/Linux 26.11"
+ID=taoci
+ID_LIKE=debian
+VERSION_ID=26.11
+VERSION=26.11

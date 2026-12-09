@@ -6,7 +6,7 @@ Deterministic and seeded, Python 3 stdlib only. Run from anywhere:
     python3 scripts/gen-wallpapers.py              # SVG sources + PNG renders + manifest + contact sheet
     python3 scripts/gen-wallpapers.py --svg-only   # skip rsvg-convert (no PNGs, no contact sheet)
     python3 scripts/gen-wallpapers.py --no-grain   # PNGs without the baked paper grain
-    python3 scripts/gen-wallpapers.py --set kiln --seed 3   # one set, another composition
+    python3 scripts/gen-wallpapers.py --set taoci --seed 3   # one set, another composition
 
 Writes, for each set in SETS:
     assets/wallpapers/<set>/src/<set>-<scheme>-<orientation>-<W>x<H>.svg   (source, lint-clean)
@@ -103,7 +103,7 @@ def sh_arch(w, h):
 
 
 def sh_arch_ring(w, h, band):
-    """Arch with an arch-shaped hole sharing the bottom edge (the Kiln motif). evenodd."""
+    """Arch with an arch-shaped hole sharing the bottom edge (the Taoci motif). evenodd."""
     r = (w - 2 * band) / 2
     hi = h - band
     dy = band / 2
@@ -289,7 +289,7 @@ class Canvas:
 # Landscape keeps the top-left ~45 % x 60 % empty for desktop icons; portrait
 # keeps the middle band empty for the app grid.
 
-def compose_kiln(c, portrait):
+def compose_taoci(c, portrait):
     dark = c.scheme == "dark"
     field = mix(CHAR, TERRA, 0.10) if dark else TERRA
     tone = mix(field, "#FFFFFF", 0.06) if dark else mix(field, INK, 0.07)  # tone-on-tone
@@ -463,8 +463,8 @@ def compose_teal(c, portrait):
 SETS = [
     ("hills-hard-edge", "Hills (hard edge)", "Paper Hills with crisp hard-offset paper shadows instead of soft ones.",
      "legacy-hills", ("light", "dark"), 1, 1.0),
-    ("kiln", "Kiln", "Stacked cream sheets and an ink sun on a terracotta field.",
-     compose_kiln, ("light", "dark"), 1, 1.0),
+    ("taoci", "Taoci", "Stacked cream sheets and an ink sun on a terracotta field.",
+     compose_taoci, ("light", "dark"), 1, 1.0),
     ("draft", "Draft", "Cream drafting paper with contour-lined paper hills and a clay sun.",
      compose_draft, ("light", "dark"), 1, 1.0),
     ("margin", "Margin", "Almost nothing: a hand-ruled terracotta margin and one paper arch.",

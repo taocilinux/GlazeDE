@@ -1,6 +1,0 @@
-#!/bin/sh
-# Drop docs installed before kiln-base's dpkg path-exclude took effect (keeps copyright files).
-set -e
-find /usr/share/doc -mindepth 1 -type f ! -name copyright -delete
-find /usr/share/doc -mindepth 1 -type d -empty -delete
-rm -rf /usr/share/man/* /usr/share/info/* /usr/share/groff/* /usr/share/lintian/* /usr/share/linda/*

@@ -1,6 +1,0 @@
-# Kiln GNU/Linux packages (kiln-base and future Kiln packages). Debian's own sources stay in debian.sources.
-Types: deb
-URIs: https://kiln.mandrusia.tech/kiln-apt
-Suites: trixie
-Components: main
-Signed-By: /usr/share/keyrings/kiln-archive-keyring.gpg

@@ -96,8 +96,8 @@ fn default_groups(apps: &[AppEntry]) -> Vec<Group> {
     let productivity = [
         t(
             &[
-                "org.kiln.Files",
-                "kiln-files",
+                "org.taoci.Files",
+                "taoci-files",
                 "thunar",
                 "org.gnome.Nautilus",
             ],
@@ -106,19 +106,19 @@ fn default_groups(apps: &[AppEntry]) -> Vec<Group> {
         ),
         t(&["firefox", "firefox-esr"], "WebBrowser", TileSize::Wide),
         t(
-            &["org.kiln.Terminal", "kiln-terminal", "foot"],
+            &["org.taoci.Terminal", "taoci-terminal", "foot"],
             "TerminalEmulator",
             TileSize::Small,
         ),
         t(
-            &["org.kiln.Text", "kiln-text", "org.gnome.TextEditor"],
+            &["org.taoci.Text", "taoci-text", "org.gnome.TextEditor"],
             "TextEditor",
             TileSize::Small,
         ),
         t(
             &[
-                "org.kiln.Calculator",
-                "kiln-calculator",
+                "org.taoci.Calculator",
+                "taoci-calculator",
                 "org.gnome.Calculator",
             ],
             "Calculator",
@@ -127,20 +127,20 @@ fn default_groups(apps: &[AppEntry]) -> Vec<Group> {
     ];
     let explore = [
         t(
-            &["org.kiln.Store", "kiln-store"],
+            &["org.taoci.Store", "taoci-store"],
             "PackageManager",
             TileSize::Wide,
         ),
         t(&["org.glaze.Settings", "glaze-settings"], "Settings", TileSize::Small),
         t(
-            &["org.kiln.Viewer", "org.gnome.Loupe", "org.gnome.Evince"],
+            &["org.taoci.Viewer", "org.gnome.Loupe", "org.gnome.Evince"],
             "Viewer",
             TileSize::Small,
         ),
         t(
             &[
-                "org.kiln.Monitor",
-                "kiln-monitor",
+                "org.taoci.Monitor",
+                "taoci-monitor",
                 "org.gnome.SystemMonitor",
             ],
             "Monitor",

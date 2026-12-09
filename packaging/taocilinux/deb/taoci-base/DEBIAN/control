@@ -1,0 +1,17 @@
+Package: taoci-base
+Version: 26.11-11
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: Taoci GNU/Linux
+Depends: base-files, ca-certificates
+Conflicts: kiln-base
+Replaces: kiln-base
+Recommends: systemd-zram-generator, unattended-upgrades, flatpak, fastfetch, earlyoom, fwupd, command-not-found, plocate, rsyslog
+Description: Taoci GNU/Linux release identity and desktop defaults
+ Records the Taoci distribution identity and selects the portal backends
+ for the Glaze desktop. Adds zram swap, automatic Debian security
+ updates, the Flathub remote, early out-of-memory handling, a capped
+ journal plus plain-text logs in /var/log, private Wi-Fi MAC addresses,
+ daily Flatpak app updates, faster boot and shutdown, no man pages or
+ docs, the Taoci APT repository and the taoci helper command.

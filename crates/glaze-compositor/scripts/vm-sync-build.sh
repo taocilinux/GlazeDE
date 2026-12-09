@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# glaze-compositor: rsync the repo into the KilnLinux VM's ~/glaze-comp (NOT ~/glaze,
+# glaze-compositor: rsync the repo into the TaociLinux VM's ~/glaze-comp (NOT ~/glaze,
 # which belongs to the live session builds) and build the compositor there.
 #
 # Usage: crates/glaze-compositor/scripts/vm-sync-build.sh [--release] [--shell]

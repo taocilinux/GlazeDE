@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# glaze-compositor M3 runtime checks in the KilnLinux VM.
+# glaze-compositor M3 runtime checks in the TaociLinux VM.
 #
 # Everything runs under a PRIVATE runtime dir (/tmp/xdg-comp) with a throwaway
 # headless Sway as the parent, so the live tty1 session (/run/user/1000) is
@@ -27,7 +27,7 @@ mkdir -p "$OUT"
 R=/tmp/xdg-comp
 BIN='~/glaze-comp/target/debug'
 ENV="export XDG_RUNTIME_DIR=$R WAYLAND_DISPLAY=wayland-1;"
-WALL='~/glaze-comp/assets/wallpapers/kiln/kiln-light-landscape-1920x1080.png'
+WALL='~/glaze-comp/assets/wallpapers/taoci/taoci-light-landscape-1920x1080.png'
 
 vm() { "$VM" "$@"; }
 shot() { # name

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Glaze — one-shot redeploy into the live KilnLinux VM session:
+# Glaze — one-shot redeploy into the live TaociLinux VM session:
 #   rsync tree -> build (shell-side crates + GTK apps) -> install -> restart
 #   glaze-service and glaze-shell inside the running tty1 session.
 #

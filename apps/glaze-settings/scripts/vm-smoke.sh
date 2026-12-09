@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# glaze-settings smoke test, run INSIDE the Kiln VM (never touches the live
+# glaze-settings smoke test, run INSIDE the Taoci VM (never touches the live
 # tty1 session): start a throwaway headless Sway, launch glaze-settings in it,
 # wait, assert the process is still alive and that Sway reports a window with
 # app_id org.glaze.Settings, optionally take screenshots, then tear down.

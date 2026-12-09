@@ -1,6 +1,6 @@
 # Glaze Settings (`apps/glaze-settings`)
 
-The settings application for Glaze on Kiln GNU/Linux. It is native GTK4 with no
+The settings application for Glaze on Taoci GNU/Linux. It is native GTK4 with no
 libadwaita. Its structure follows the Windows 2000 Control Panel: categories in a
 sidebar and one page per area. It uses the flat cut-paper look: paper cards,
 1 px warm hairlines, small radii, terracotta accent, serif headings and Inter
@@ -91,7 +91,7 @@ Ordinary typing keeps the selected layout. Sway manages its own layout.
 
 Appearance > Colour scheme (Light, Dark, Automatic) writes `config.toml`, so
 Glaze itself switches live. Settings then runs `glaze-colour-scheme light|dark`
-(`packaging/kilnlinux/bin/`) whenever the effective scheme changes, including
+(`packaging/taocilinux/bin/`) whenever the effective scheme changes, including
 on undo, reset, external edits and the 07:00/19:00 switch while Settings is
 open. Results checked in the VM (`docs/screens/settings/colour-scheme/`):
 
@@ -100,7 +100,7 @@ open. Results checked in the VM (`docs/screens/settings/colour-scheme/`):
 | GTK 4 / libadwaita (Calculator) | Switches live |
 | Glaze shell, wallpaper, Sway frames | Switch live |
 | GTK 3 (Thunar), already open | Keeps the old scheme until it is restarted |
-| Qt (VLC) | Follows `~/.config/glaze/colour-scheme` from the next login (`/etc/profile.d/kiln-theme.sh`) |
+| Qt (VLC) | Follows `~/.config/glaze/colour-scheme` from the next login (`/etc/profile.d/taoci-theme.sh`) |
 
 About > This computer shows the "Other apps" and "Qt apps" status.
 
@@ -128,7 +128,7 @@ About > This computer shows the "Other apps" and "Qt apps" status.
 
 ```
 glaze-settings --get desktop.wallpaper_set
-glaze-settings --set desktop.wallpaper_set kiln      # VALUE is TOML or a bare string
+glaze-settings --set desktop.wallpaper_set taoci      # VALUE is TOML or a bare string
 glaze-settings --set appearance.scheme dark
 glaze-settings --unset appearance.accent
 glaze-settings --set motion.intensity low

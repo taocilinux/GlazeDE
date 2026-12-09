@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Glaze — screenshot the KilnLinux VM into docs/screens/<milestone>/NAME.png.
+# Glaze — screenshot the TaociLinux VM into docs/screens/<milestone>/NAME.png.
 #
 # 1. QEMU QMP `screendump` on the host (works with any compositor, needs
 #    `-qmp unix:<sock>,server,nowait` in $HOME/fedeos/run.sh).

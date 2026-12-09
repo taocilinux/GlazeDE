@@ -1,0 +1,62 @@
+#!/bin/sh
+# taoci: small helper for Taoci GNU/Linux.
+set -e
+. /etc/os-release
+case "${1:-help}" in
+  info)    exec fastfetch --logo /usr/share/taoci/logo.txt --logo-color-1 '38;5;173' ;;
+  version) echo "$PRETTY_NAME (Debian $(cat /etc/debian_version 2>/dev/null), kernel $(uname -r))" ;;
+  update)
+    sudo apt-get update && sudo apt-get -y full-upgrade && sudo apt-get -y autoremove
+    command -v flatpak >/dev/null && flatpak update -y --noninteractive || true ;;
+  swap)    swapon --show; command -v zramctl >/dev/null && zramctl || true ;;
+  logs)
+    n=${2:-50}
+    if [ -r /var/log/syslog ]; then tail -n "$n" /var/log/syslog
+    elif [ -f /var/log/syslog ]; then sudo tail -n "$n" /var/log/syslog
+    else journalctl -b -n "$n" --no-pager; fi ;;
+  firmware)
+    command -v fwupdmgr >/dev/null || { echo "taoci: fwupd is not installed" >&2; exit 1; }
+    fwupdmgr refresh --force >/dev/null 2>&1 || true
+    fwupdmgr get-updates || true
+    printf 'Install available firmware updates? [y/N] '; read -r a
+    case "$a" in y|Y) fwupdmgr update ;; esac ;;
+  clean)
+    sudo apt-get -y autoremove --purge && sudo apt-get clean
+    command -v flatpak >/dev/null && flatpak uninstall -y --unused --noninteractive || true
+    sudo journalctl --vacuum-time=2weeks 2>/dev/null || true
+    echo "free on /: $(df -h / | awk 'NR==2{print $4}')" ;;
+  doctor)
+    ok() { printf '  \033[32mok\033[0m    %s\n' "$1"; }
+    bad() { printf '  \033[33mcheck\033[0m %s\n' "$1"; warn=$((warn+1)); }
+    warn=0
+    echo "$PRETTY_NAME"
+    use=$(df --output=pcent / | tail -1 | tr -dc 0-9)
+    [ "$use" -lt 90 ] && ok "disk / ${use}% used" || bad "disk / ${use}% used (try: taoci clean)"
+    if [ -d /run/systemd/system ]; then
+      f=$(systemctl --failed --no-legend 2>/dev/null | wc -l)
+      [ "$f" -eq 0 ] && ok "no failed services" || bad "$f failed service(s): systemctl --failed"
+      systemctl is-active -q earlyoom 2>/dev/null && ok "earlyoom running" || bad "earlyoom not running"
+    else bad "systemd not running (container?): service checks skipped"; fi
+    grep -q zram /proc/swaps 2>/dev/null && ok "zram swap active" || bad "zram swap not active"
+    up=$(apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null | grep -c '^Inst ' || true)
+    [ "$up" -eq 0 ] && ok "no pending APT upgrades" || bad "$up APT upgrade(s) pending (taoci update)"
+    if command -v flatpak >/dev/null; then
+      flatpak remotes --columns=name 2>/dev/null | grep -qx flathub && ok "Flathub remote" || bad "Flathub remote missing"
+    fi
+    [ "$warn" -eq 0 ] && echo "all good" || echo "$warn thing(s) to check"
+    [ "$warn" -eq 0 ] ;;
+  help|-h|--help)
+    cat <<H
+usage: taoci <command>
+  info     system summary with the Taoci logo
+  version  Taoci, Debian and kernel versions
+  update   upgrade APT and Flatpak packages (asks for your password)
+  swap     show zram/compressed swap
+  logs [n] last n lines of the plain-text system log (default 50)
+  firmware check and install device firmware updates (fwupd)
+  clean    remove unused packages, caches and old logs
+  doctor   check disk, services, swap, updates and Flathub
+H
+    ;;
+  *) echo "taoci: unknown command '$1' (try: taoci help)" >&2; exit 2 ;;
+esac

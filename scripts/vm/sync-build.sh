@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Glaze — sync this tree into the KilnLinux QEMU VM and build it there.
+# Glaze — sync this tree into the TaociLinux QEMU VM and build it there.
 #
 # The VM copy (~/glaze) is not a git repo; it is overwritten from the host tree
 # (excluding .git and target/). Build output stays in the VM.

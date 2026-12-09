@@ -3,7 +3,7 @@
 <PISI>
     <Source>
         <Name>glazede</Name>
-        <Homepage>https://github.com/kilnorg/GlazeDE</Homepage>
+        <Homepage>https://github.com/taocilinux/GlazeDE</Homepage>
         <Packager>
             <Name>Mandrusia</Name>
             <Email>143601569+Mandrusian@users.noreply.github.com</Email>
@@ -13,7 +13,7 @@
         <PartOf>desktop.glaze</PartOf>
         <Summary>Glaze, a native Wayland desktop environment</Summary>
         <Description>Glaze is a native Wayland desktop: its own Smithay compositor, a GTK4 shell (taskbar, start menu, notifications) and a settings app. It adds a Glaze session to the login screen and never replaces the default one.</Description>
-        <Archive sha1sum="e25502c906fbec8f909306248c80bbde132f3c93" type="targz">https://github.com/kilnorg/GlazeDE/archive/refs/tags/v0.1.0.tar.gz</Archive>
+        <Archive sha1sum="e25502c906fbec8f909306248c80bbde132f3c93" type="targz">https://github.com/taocilinux/GlazeDE/archive/refs/tags/v0.1.0.tar.gz</Archive>
         <!-- Kedi's own logo lockups (static/ in kedilinux/kedilinux), shown by Glaze on the About page. -->
         <Archive sha1sum="68c31950d3e62817715e293e50e86271355e3acc" type="binary">https://raw.githubusercontent.com/kedilinux/kedilinux/7458d3b02bdb5a42a4820b7dd961fedd579cf497/static/kedi-logo-black.png</Archive>
         <Archive sha1sum="624e8769d03a2c347d71b9d61dacc8f4003912f3" type="binary">https://raw.githubusercontent.com/kedilinux/kedilinux/7458d3b02bdb5a42a4820b7dd961fedd579cf497/static/kedi-logo-white.png</Archive>

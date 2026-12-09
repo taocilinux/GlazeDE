@@ -1,0 +1,36 @@
+#!/bin/sh
+# Taoci live session only: put "Install Taoci GNU/Linux" on the Glaze desktop and show a one-time hint.
+# Started by taoci-live-hint.service (systemd --user); does nothing outside the live system.
+set -u
+[ -d /run/live/medium ] || exit 0
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/glaze"
+mkdir -p "$cfg"
+# Glaze desktop shortcuts (glaze-desktop shortcuts.rs, desktop.toml v1); never overwrite the user's own file.
+if [ ! -e "$cfg/desktop.toml" ]; then
+  cat > "$cfg/desktop.toml" <<'TOML'
+version = 1
+
+[[shortcuts]]
+key = "app:taoci-install"
+label = "Install Taoci GNU/Linux"
+app_id = "taoci-install"
+TOML
+fi
+stamp="$cfg/.taoci-install-hint-shown"
+[ -e "$stamp" ] && exit 0
+# wait for Glaze's notification server (glaze-service) on the session bus, up to 2 minutes
+i=0
+while [ "$i" -lt 60 ]; do
+  if gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+      --method org.freedesktop.DBus.NameHasOwner org.freedesktop.Notifications 2>/dev/null | grep -q true; then
+    sleep 3
+    gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+      --method org.freedesktop.Notifications.Notify "Taoci GNU/Linux" 0 "/etc/calamares/branding/taoci/logo.png" \
+      "You are running Taoci live" \
+      "Nothing is written to your disk. To keep Taoci, open Install Taoci GNU/Linux on the desktop or in the Start menu (System)." \
+      "[]" "{}" 20000 >/dev/null 2>&1 && touch "$stamp"
+    exit 0
+  fi
+  sleep 2; i=$((i + 1))
+done
+exit 0
