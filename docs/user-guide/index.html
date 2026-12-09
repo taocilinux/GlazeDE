@@ -27,83 +27,16 @@
 </header>
 <main>
 <div class="docs"><nav class="docs-nav" aria-label="Documentation"><h2>Glaze documentation</h2><ul><li><a href="../user-guide/" aria-current="page">User guide</a></li><li><a href="../settings/">Settings app</a></li><li><a href="../architecture/">Architecture</a></li><li><a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/contributing.md">Contributing</a></li></ul></nav><article class="prose"><h1>User guide</h1>
-<nav class="toc" aria-label="Contents"><strong>Contents</strong>
-<ul>
-<li><a href="#1-what-works-today-and-what-does-not"
-id="toc-1-what-works-today-and-what-does-not">1. What works today</a></li>
-<li><a href="#2-the-panel" id="toc-2-the-panel">2. The panel</a></li>
-<li><a href="#3-the-launcher" id="toc-3-the-launcher">3. The
-launcher</a></li>
-<li><a href="#4-themes-glaze-clay-and-glaze-classic"
-id="toc-4-themes-glaze-clay-and-glaze-classic">4. Themes: Glaze Clay and
-Glaze Classic</a></li>
-<li><a href="#5-clock-and-pinned-applications"
-id="toc-5-clock-and-pinned-applications">5. Clock and pinned
-applications</a></li>
-<li><a href="#6-configuration" id="toc-6-configuration">6.
-Configuration</a></li>
-<li><a href="#7-running-glaze-from-the-command-line"
-id="toc-7-running-glaze-from-the-command-line">7. Running Glaze from the
-command line</a></li>
-<li><a href="#8-honest-limitations" id="toc-8-honest-limitations">8.
-Limitations</a></li>
-<li><a href="#9-where-to-go-next" id="toc-9-where-to-go-next">9. Where
-to go next</a></li>
-</ul>
-</nav>
-
-<p>Glaze is a Wayland desktop for Taoci GNU/Linux on <code>x86_64</code>
-and <code>aarch64</code>, written in Rust with GTK4. Its layout follows
-the Windows 2000 desktop: a bottom panel with a start button, a launcher
-with search, buttons for running windows, and a clock. The look is
-softer and rounder than that.</p>
-<blockquote>
-<p>Glaze is in early development. This guide covers what works and how
-the shell is meant to behave. <a
-href="https://github.com/taocilinux/GlazeDE/blob/main/PROJECT_STATUS.md"><code>PROJECT_STATUS.md</code></a>
-lists exactly what is built and tested.</p>
-</blockquote>
+<p>Glaze is a native Wayland desktop for Taoci GNU/Linux, also packaged for KediLinux, on <code>x86_64</code> and <code>aarch64</code>. Its layout starts from the Windows 2000 desktop, a bottom panel, a start button, a launcher with typed search, running-window buttons and a clock, and draws it in a calmer, rounded style. Every part is native Rust, GTK4 and Wayland, it's not a theme on top of another desktop.</p>
+<p>Glaze is early. Parts of it work well for daily use and parts are still rough, this guide covers how it's meant to work and says where it doesn't yet.</p>
 <hr />
-<h2 id="1-what-works-today-and-what-does-not">1. What works today</h2>
-<p>Built and unit-tested:</p>
-<ul>
-<li>The theme system (<code>glaze-common::theme</code>): Glaze Clay
-(default) and Glaze Classic, each in light and dark, written out as GTK4
-CSS.</li>
-<li>Versioned configuration that migrates older files
-(<code>glaze-common::config</code>).</li>
-<li>The application registry (<code>glaze-service</code>): it reads the
-installed <code>.desktop</code> files, applies the XDG visibility rules
-and ranks launcher searches.</li>
-<li>Launching: <code>glaze-service</code> starts applications from an
-argv vector, never through a shell.</li>
-<li>The session environment and a supervisor that restarts crashed
-components a limited number of times (<code>glaze-session</code>).</li>
-<li>The <code>glaze</code> command-line client
-(<code>glaze-cli</code>). It lists and searches applications, prints
-the launch argv, launches applications, reads and writes configuration
-and sends raw IPC requests. See <a
-href="https://github.com/taocilinux/GlazeDE/blob/main/docs/man/glaze.1"><code>docs/man/glaze.1</code></a>.</li>
-<li>The GTK4 shell (panel and Start menu) and the Settings app, running
-on Sway.</li>
-</ul>
-<p>Not done yet:</p>
-<ul>
-<li>Glaze's own compositor (<code>glaze-compositor</code>, built on
-Smithay) is in development. Until it is ready, Sway manages windows (<a
-href="https://github.com/taocilinux/GlazeDE/blob/main/docs/adr/ADR-0002-compositor-strategy.md"><code>ADR-0002</code></a>).</li>
-<li>The system tray, notifications, XWayland and multi-monitor
-support.</li>
-</ul>
-<p>Glaze never changes your login manager, display manager or boot
-settings.</p>
- who wants to build and test the portable parts
-today, see <a
-href="https://github.com/taocilinux/GlazeDE/blob/main/docs/contributing.md"><code>docs/contributing.md</code></a>.</p>
+<h2 id="1-starting-glaze">1. Starting Glaze</h2>
+<p>Pick the Glaze session in your login manager (LightDM on Taoci, with a Glaze greeter theme you can set in Settings &gt; Login screen). On KediLinux you can also log in on a TTY and run <code>glaze-start</code>, which starts the session D-Bus that OpenRC doesn't provide. The Taoci dev VM autologins on tty1 and starts the session from <code>~/.bash_profile</code>.</p>
+<p>A session runs Glaze's own compositor (<code>glaze-compositor</code>), the shell (panel, start menu, desktop) and <code>glaze-service</code>, with Sway as a fallback compositor. Settings live in the Glaze Settings app, or in the config file described in §6.</p>
 <hr />
 <h2 id="2-the-panel">2. The panel</h2>
-<p>The panel sits along the bottom edge by default. From left to
-right:</p>
+<p>The panel sits along the bottom edge by default and is laid out, left to
+right, as:</p>
 <table>
 <thead>
 <tr>
@@ -113,62 +46,63 @@ right:</p>
 </thead>
 <tbody>
 <tr>
-<td><strong>Glaze button</strong></td>
-<td>The start button. Opens the launcher and stays highlighted while it is open.</td>
+<td>Glaze button</td>
+<td>The start button. Opens the launcher. Clearly shows when the launcher is open.</td>
 </tr>
 <tr>
-<td><strong>Pinned apps</strong></td>
+<td>Pinned apps</td>
 <td>Applications you have pinned, always visible.</td>
 </tr>
 <tr>
-<td><strong>Running windows</strong></td>
-<td>One button per open window. The active window's button looks pressed.</td>
+<td>Running windows</td>
+<td>One task button per live window, with clear active and focused states.</td>
 </tr>
 <tr>
-<td><strong>Spacer</strong></td>
+<td>Spacer</td>
 <td>Flexible space that keeps the right-hand group at the edge.</td>
 </tr>
 <tr>
-<td><strong>Tray / status</strong></td>
-<td>Status icons. Not implemented yet.</td>
+<td>Tray / status</td>
+<td>Status indicators and app tray icons.</td>
 </tr>
 <tr>
-<td><strong>Clock / date</strong></td>
-<td>Time and date.</td>
+<td>Clock / date</td>
+<td>Time and date, with no layout jump as the value changes.</td>
 </tr>
 <tr>
-<td><strong>Show desktop</strong></td>
-<td>Optional. Planned.</td>
+<td>Show desktop</td>
+<td>Optional, not built yet.</td>
 </tr>
 </tbody>
 </table>
-<p>Pinned and running applications have different button styles. If no
-compositor is connected, the window area stays empty.</p>
+<p>Pinned versus merely-running applications are meant to look different at a
+glance (see the task-button styles in the theme). With no compositor backend
+attached, the running-window area stays empty, Glaze never shows a made-up
+window list.</p>
 <hr />
 <h2 id="3-the-launcher">3. The launcher</h2>
-<p>The launcher is a start menu: a list of your applications with a
-search box that filters as you type. It lists the applications actually
-installed, from their <code>.desktop</code> files, through the
-<code>glaze-service</code> registry.</p>
+<p>The launcher is a classic start menu: your applications, with search that
+filters as you type. It lists the applications actually installed on the
+machine through the <code>glaze-service</code> registry (XDG <code>.desktop</code> entries), never
+sample apps.</p>
 <h3 id="opening-and-closing">Opening and closing</h3>
 <ul>
-<li>Click the Glaze button to open the
-launcher.</li>
-<li>The launcher grows out of the button as it opens.</li>
-<li>Click anywhere outside the launcher to dismiss it.
-Keyboard focus returns to where it was.</li>
-<li>Press <kbd>Escape</kbd> to dismiss it without launching
-anything.</li>
+<li>Click (or activate) the Glaze button to open the launcher.</li>
+<li>The launcher opens from the button and animates out from it, rather than
+appearing instantly.</li>
+<li>Click anywhere outside the launcher to dismiss it. Keyboard focus returns
+to where it was.</li>
+<li>Press Escape to dismiss it without launching anything.</li>
 </ul>
 <h3 id="searching">Searching</h3>
-<p>Results are ranked in a fixed order: exact name match first, then
-names that start with the query, words that start with it, names that
-contain it, and names that contain its letters in order. Keywords, the
-generic name, the comment and the desktop-file id count for less.
-Matched letters are highlighted. With an empty search box the launcher
-shows all applications, and recently used ones when that history is
-available.</p>
+<p>Search is instant and deterministic. Results are ranked by a fixed rule, exact
+name match first, then prefix, word-prefix, substring and
+subsequence matches, with smaller contributions from keywords, generic name,
+comment and the desktop-file id. Matched characters in the name are highlighted.
+An empty search box shows the application list (and recently used apps when that
+state is available).</p>
 <h3 id="keyboard-reference">Keyboard reference</h3>
+<p>These are the launcher keys the shell implements:</p>
 <table>
 <thead>
 <tr>
@@ -204,31 +138,29 @@ available.</p>
 </tbody>
 </table>
 <h3 id="launching-behaviour">Launching behaviour</h3>
-<p><kbd>Enter</kbd> asks <code>glaze-service</code> to launch the
-selected application by its desktop id. The service expands the
-<code>Exec</code> field codes, builds an argv vector and starts the
-process detached. Because <code>.desktop</code> data never reaches a
-shell, a malicious <code>Exec=</code> line cannot run shell commands.
-Applications with <code>Terminal=true</code> open in a terminal
+<p>Pressing <kbd>Enter</kbd> asks <code>glaze-service</code> to launch the selected application
+by its desktop id. The service expands the entry's <code>Exec</code> field codes, builds an
+argv vector and spawns the process detached. It never passes <code>.desktop</code> data
+to a shell, so a malicious <code>Exec=</code> line cannot execute shell commands.
+Applications declaring <code>Terminal=true</code> are wrapped in an available terminal
 emulator.</p>
 <hr />
-<h2 id="4-themes-glaze-clay-and-glaze-classic">4. Themes: Glaze Clay and
-Glaze Classic</h2>
-<p>Glaze has two themes. Each has its own light and dark palettes; dark
-is designed separately, not inverted from light.</p>
+<h2 id="4-themes-glaze-clay-and-glaze-classic">4. Themes: Glaze Clay and Glaze Classic</h2>
+<p>Glaze ships one shell and two themes, each a full token set, and the dark
+schemes are their own palettes instead of inverted light ones.</p>
 <table>
 <thead>
 <tr>
 <th></th>
-<th><strong>Glaze Clay</strong> (default)</th>
-<th><strong>Glaze Classic</strong> (heritage)</th>
+<th>Glaze Clay (default)</th>
+<th>Glaze Classic (heritage)</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Character</td>
-<td>Soft and rounded</td>
-<td>Tighter and squarer, closer to 2000-era desktops</td>
+<td>Soft, modern, rounded, claymorphic</td>
+<td>Tighter, squarer, 2000-era structure</td>
 </tr>
 <tr>
 <td>Panel height</td>
@@ -257,43 +189,43 @@ is designed separately, not inverted from light.</p>
 </tr>
 </tbody>
 </table>
-<p>Both themes define the same colour roles: canvas, surface, raised and
-sunken surfaces, border, primary and secondary text, accent and accent
-text, focus, danger, success, warning, shadow and highlight. The test
-suite checks that shell text and accent text meet WCAG 2.2 AA contrast in
-all four theme and scheme combinations.</p>
+<p>Both themes provide the same named colour roles (canvas, surface, raised and
+sunken surfaces, border, primary/secondary text, accent and accent text, focus,
+danger, success, warning, shadow, highlight) plus success and warning colours.
+The colour system is checked so that shell text and accent text meet WCAG 2.2
+AA contrast in all four theme/scheme combinations.</p>
 <h3 id="light-and-dark">Light and dark</h3>
-<p>Light and dark are chosen separately from the theme. With
-reduced motion turned on, transitions take <code>0ms</code>.</p>
-<p>Choose the theme in the Settings app or in the configuration file (§6).</p>
+<p>Each theme has a light and a dark scheme, picked separately from the theme.
+Glaze also honours a reduced-motion setting: when enabled, UI
+transitions are emitted with <code>0ms</code> durations.</p>
+<p>Pick the theme in Settings &gt; Appearance or in the config file (§6).</p>
 <hr />
-<h2 id="5-clock-and-pinned-applications">5. Clock and pinned
-applications</h2>
+<h2 id="5-clock-and-pinned-applications">5. Clock and pinned applications</h2>
 <ul>
-<li><strong>Clock.</strong> Shows the time and date, and optionally
-seconds. It uses tabular figures, so the width does not change as digits
-change. 12- or 24-hour time and the date format can be configured.</li>
-<li><strong>Pinned applications.</strong> Pinned applications stay on
-the panel. They are listed by desktop-file id (for example
-<code>org.mozilla.firefox</code> or <code>glaze-settings</code>), which
-is the <code>.desktop</code> file name without the extension. To pin an
-application, add it to the <code>pinned</code> list in
-<code>~/.config/glaze/config.toml</code>. Right-click to pin or unpin is
-planned.</li>
+<li>Clock: the panel clock shows the time, and the date, and can show seconds.
+It uses tabular figures so digits do not shift the layout, and it updates
+without causing a layout jump. The 12-/24-hour format and the date are
+configurable, with an optional custom date format string.</li>
+<li>Pinned applications: applications can be pinned so they stay on the panel.
+Pinned entries are identified by their desktop-file id (for example
+<code>org.mozilla.firefox</code> or <code>glaze-settings</code>), which you can list with the
+registry or read from the application's <code>.desktop</code> file name. Pinned items
+remain visually distinct from running windows. Right-click an app for
+Pin to taskbar or Pin to Start, or edit the <code>pinned</code> list in
+<code>~/.config/glaze/config.toml</code>.</li>
 </ul>
 <hr />
 <h2 id="6-configuration">6. Configuration</h2>
 <p>Glaze stores user configuration as TOML at:</p>
 <pre class="text"><code>$XDG_CONFIG_HOME/glaze/config.toml      # default: ~/.config/glaze/config.toml</code></pre>
-<p>Every key has a default, so a partial or hand-edited file still
-loads. The file has a version number, and older files are upgraded
-without losing settings.</p>
-<p>The keys below are the schema in <code>glaze-common::config</code>.
-Set them in the Settings app, with
-<code>glaze config set &lt;key&gt; &lt;value&gt;</code> (which validates the
-value), or by editing the file. <code>glaze config get</code> prints the
-configuration in effect.</p>
-<h3 id="appearance--appearance">Appearance: <code>[appearance]</code></h3>
+<p>Every key has a safe default, so a partial or hand-edited file still loads. The
+file is versioned and older files are migrated forward automatically without
+discarding settings.</p>
+<p>The keys below match the implemented configuration schema
+(<code>glaze-common::config</code>). Change them in Glaze Settings, with the client
+(<code>glaze config set &lt;key&gt; &lt;value&gt;</code>, validated and written safely) or by editing
+the file, and <code>glaze config get</code> prints the effective configuration.</p>
+<h3 id="appearance-appearance">Appearance (<code>[appearance]</code>)</h3>
 <table>
 <thead>
 <tr>
@@ -336,7 +268,7 @@ configuration in effect.</p>
 </tr>
 </tbody>
 </table>
-<h3 id="panel--panel">Panel:  <code>[panel]</code></h3>
+<h3 id="panel-panel">Panel (<code>[panel]</code>)</h3>
 <table>
 <thead>
 <tr>
@@ -349,8 +281,7 @@ configuration in effect.</p>
 <tbody>
 <tr>
 <td><code>position</code></td>
-<td><code>top</code>, <code>bottom</code>, <code>left</code>,
-<code>right</code></td>
+<td><code>top</code>, <code>bottom</code>, <code>left</code>, <code>right</code></td>
 <td><code>bottom</code></td>
 <td>Docked edge.</td>
 </tr>
@@ -398,7 +329,7 @@ configuration in effect.</p>
 </tr>
 </tbody>
 </table>
-<h3 id="launcher--launcher">Launcher:  <code>[launcher]</code></h3>
+<h3 id="launcher-launcher">Launcher (<code>[launcher]</code>)</h3>
 <table>
 <thead>
 <tr>
@@ -429,7 +360,7 @@ configuration in effect.</p>
 </tr>
 </tbody>
 </table>
-<h3 id="desktop--desktop">Desktop:  <code>[desktop]</code></h3>
+<h3 id="desktop-desktop">Desktop (<code>[desktop]</code>)</h3>
 <table>
 <thead>
 <tr>
@@ -454,7 +385,7 @@ configuration in effect.</p>
 </tr>
 </tbody>
 </table>
-<h3 id="session--session">Session:  <code>[session]</code></h3>
+<h3 id="session-session">Session (<code>[session]</code>)</h3>
 <table>
 <thead>
 <tr>
@@ -467,8 +398,7 @@ configuration in effect.</p>
 <tbody>
 <tr>
 <td><code>compositor</code></td>
-<td><code>auto</code>, <code>sway</code>, <code>layer-shell</code>,
-<code>glaze</code>, <code>none</code></td>
+<td><code>auto</code>, <code>sway</code>, <code>layer-shell</code>, <code>glaze</code>, <code>none</code></td>
 <td><code>auto</code></td>
 <td>Which compositor backend the shell binds to.</td>
 </tr>
@@ -486,9 +416,32 @@ configuration in effect.</p>
 </tr>
 </tbody>
 </table>
+<h3 id="power-power">Power (<code>[power]</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Values</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lid_action</code></td>
+<td><code>sleep</code>, <code>hibernate</code>, <code>shutdown</code>, <code>nothing</code></td>
+<td><code>sleep</code></td>
+<td>What closing the laptop lid does (Settings &gt; Power).</td>
+</tr>
+</tbody>
+</table>
+<p>The Glaze compositor handles the lid itself, so logind's <code>HandleLidSwitch</code>
+settings do not apply while Glaze runs. With an external monitor connected,
+closing the lid only turns the laptop screen off and moves its windows to the
+monitor. The screen is always locked before the machine sleeps, however the
+sleep started.</p>
 <h3 id="example">Example</h3>
-<div class="sourceCode" id="cb2"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># ~/.config/glaze/config.toml</span></span>
+<div class="sourceCode" id="cb2"><pre class="sourceCode toml"><code class="sourceCode toml"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># ~/.config/glaze/config.toml</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="dv">2</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="kw">[appearance]</span></span>
@@ -504,12 +457,12 @@ class="sourceCode toml"><code class="sourceCode toml"><span id="cb2-1"><a href="
 <span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a><span class="kw">[launcher]</span></span>
 <span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a><span class="dt">pinned</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;org.mozilla.firefox&quot;</span><span class="op">,</span> <span class="st">&quot;glaze-settings&quot;</span><span class="op">]</span></span></code></pre></div>
 <hr />
-<h2 id="7-running-glaze-from-the-command-line">7. Running Glaze from the
-command line</h2>
-<p>The <code>glaze</code> client and the <code>glaze-session</code>
-developer tool are documented in full in <a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/man/glaze.1"><code>docs/man/glaze.1</code></a> and <a
-href="https://github.com/taocilinux/GlazeDE/blob/main/docs/man/glaze-session.1"><code>docs/man/glaze-session.1</code></a>.</p>
-<h3 id="glaze--inspect-and-drive-the-service"><code>glaze</code>: inspect and drive the service</h3>
+<h2 id="7-running-glaze-from-the-command-line">7. Running Glaze from the command line</h2>
+<p>Two commands are useful from a terminal, the <code>glaze</code> client and
+<code>glaze-session</code>. Their full interfaces are in
+<a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/man/glaze.1"><code>docs/man/glaze.1</code></a> and
+<a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/man/glaze-session.1"><code>docs/man/glaze-session.1</code></a>.</p>
+<h3 id="glaze-inspect-and-drive-the-service"><code>glaze</code>: inspect and drive the service</h3>
 <div class="sourceCode" id="cb3"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">glaze</span> apps                              <span class="co"># list discovered applications</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">glaze</span> search firefox <span class="at">--limit</span> 5          <span class="co"># ranked search of the real registry</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">glaze</span> exec-line org.mozilla.firefox     <span class="co"># print the exact launch argv (JSON)</span></span>
@@ -519,13 +472,10 @@ href="https://github.com/taocilinux/GlazeDE/blob/main/docs/man/glaze-session.1">
 <span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="ex">glaze</span> config get panel.position         <span class="co"># print one value</span></span>
 <span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="ex">glaze</span> config set appearance.scheme dark <span class="co"># persist a value</span></span>
 <span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="ex">glaze</span> ipc <span class="st">&#39;{&quot;kind&quot;:&quot;ping&quot;}&#39;</span>             <span class="co"># raw IPC request (Unix only)</span></span></code></pre></div>
-<p><code>glaze</code> exits <code>0</code> on success, <code>1</code>
-for a user error (bad input, unknown app or value, failed request) and
-<code>2</code> for an internal error (config I/O, IPC transport).</p>
-<h3
-id="glaze-session--developer-mode-session-launcher"><code>glaze-session</code>:
-developer session launcher</h3>
-<p>On a Wayland host:</p>
+<p><code>glaze</code> exits <code>0</code> on success, <code>1</code> for a user error (bad input, unknown app or
+value, failed request) and <code>2</code> for an internal error (config I/O, IPC transport).</p>
+<h3 id="glaze-session-session-launcher"><code>glaze-session</code>: session launcher</h3>
+<p>From an existing Wayland session or a TTY:</p>
 <div class="sourceCode" id="cb4"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Print the environment a Glaze session would export</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">glaze-session</span> env <span class="at">--backend</span> auto</span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -537,33 +487,25 @@ developer session launcher</h3>
 <span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Show the planned session id and environment as JSON</span></span>
 <span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="ex">glaze-session</span> status</span></code></pre></div>
-<p><code>glaze-session</code> accepts <code>env</code>,
-<code>check</code>, <code>run</code> and <code>status</code>, plus
-<code>--backend</code> (<code>auto</code>, <code>sway</code>,
-<code>glaze</code>, <code>none</code>) and <code>--nested</code>, and
-<code>-h</code>/<code>--help</code>.</p>
+<p><code>glaze-session</code> accepts <code>env</code>, <code>check</code>, <code>run</code> and <code>status</code>, plus <code>--backend</code>
+(<code>auto</code>, <code>sway</code>, <code>glaze</code>, <code>none</code>) and <code>--nested</code>, and <code>-h</code>/<code>--help</code>.</p>
 <hr />
-<h2 id="8-honest-limitations">8. Limitations</h2>
+<h2 id="8-known-limitations">8. Known limitations</h2>
 <ul>
-<li><strong>Compositor.</strong> Glaze's own compositor is not ready, so
-Sway manages windows for now.</li>
-<li><strong>Nothing is faked.</strong> With no compositor connected the
-taskbar is empty, and the launcher only lists installed applications.</li>
-<li><strong>Testing.</strong> Runtime testing on <code>x86_64</code> and
-<code>aarch64</code> needs a real machine or a VM. <a
-href="https://github.com/taocilinux/GlazeDE/blob/main/PROJECT_STATUS.md"><code>PROJECT_STATUS.md</code></a>
-records what was tested where, with dates.</li>
+<li>Glaze is mostly tested in QEMU VMs and real hardware testing is still thin, so expect UI bugs and rough animations.</li>
+<li>The taskbar only shows real windows and the launcher only shows apps that are actually installed, nothing in the shell is a placeholder or sample data.</li>
+<li>Glaze never edits other desktops, your display manager or boot settings on its own.</li>
 </ul>
 <hr />
 <h2 id="9-where-to-go-next">9. Where to go next</h2>
 <ul>
-<li><a href="https://github.com/taocilinux/GlazeDE/blob/main/PROJECT_STATUS.md"><code>PROJECT_STATUS.md</code></a>: what is built, tested and blocked.</li>
+<li><a href="https://github.com/taocilinux/GlazeDE/blob/main/ROADMAP.md"><code>ROADMAP.md</code></a>: what's planned.</li>
 <li><a href="../architecture/"><code>docs/architecture.md</code></a>: how the components fit together.</li>
-<li><a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/adr"><code>docs/adr/</code></a>:  architecture
-decisions.</li>
+<li><a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/adr/"><code>docs/adr/</code></a>: architecture decisions.</li>
 <li><a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/contributing.md"><code>docs/contributing.md</code></a>: build, test and contribution rules.</li>
-<li><a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/man"><code>docs/man/</code></a>:  manual pages.</li>
-</ul><p class="note">Source: <a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/user-guide.md">docs/user-guide.md</a>. Corrections go there.</p></article></div>
+<li><a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/man/"><code>docs/man/</code></a>: manual pages.</li>
+</ul>
+<p class="note">Source: <a href="https://github.com/taocilinux/GlazeDE/blob/main/docs/user-guide.md">docs/user-guide.md</a>. Corrections go there.</p></article></div>
 </main>
 <footer>
   <div class="foot-in">
