@@ -1,6 +1,6 @@
 # Taoci GNU/Linux ISO (live-build recipe)
 
-Status: **recipe written, not yet built or booted.** Do not run until the lead says so. Run on the arm64 dev VM only.
+Status: the recipe is written but has not been built or booted yet. Run it on the arm64 dev VM only.
 
 ## What it produces
 `taoci-gnulinux-arm64.iso`: a bootable UEFI arm64 live image of Taoci GNU/Linux (Debian 13 base) with the preinstalled apps from
