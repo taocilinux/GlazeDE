@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Route a Sway gesture to the focused nested Glaze compositor."""
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+
+def focused_pid(node):
+    if node.get("focused"):
+        return node.get("pid")
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        pid = focused_pid(child)
+        if pid:
+            return pid
+    return None
+
+def route(mode):
+    tree = json.loads(subprocess.check_output(["swaymsg", "-rt", "get_tree"], timeout=2))
+    pid = focused_pid(tree)
+    if pid:
+        proc = Path("/proc") / str(pid)
+        if proc.joinpath("exe").readlink().name == "glaze-compositor":
+            prefix = b"GLAZE_COMPOSITOR_SOCKET="
+            env = proc.joinpath("environ").read_bytes().split(b"\x00")
+            address = next((item[len(prefix):] for item in env if item.startswith(prefix)), b"")
+            if mode != "toggle" and any(item.startswith(b"GLAZE_NESTED_TOUCHPAD=") for item in env):
+                return True
+            if mode not in ("next", "prev") and address:
+                request = {"kind": "toggle-overview"}
+                if mode != "toggle":
+                    request["open"] = mode == "open"
+                with socket.socket(socket.AF_UNIX) as client:
+                    client.settimeout(2)
+                    client.connect(address)
+                    client.sendall(json.dumps(request).encode() + b"\n")
+                    reply = json.loads(client.makefile().readline())
+                    return reply.get("kind") == "ok"
+            if mode not in ("next", "prev"):
+                return False
+    if mode in ("next", "prev"):
+        subprocess.run([Path.home() / ".local/bin/sway-swipe-ws", mode], check=True)
+    if mode in ("open", "close"):
+        subprocess.run(["swaymsg", "floating", "toggle"], check=True, stdout=subprocess.DEVNULL)
+    return False
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in ("open", "close", "toggle", "next", "prev"):
+        sys.exit("Usage: nested-task-view {open|close|toggle|next|prev}")
+    try:
+        route(sys.argv[1])
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))

@@ -23,6 +23,32 @@ use gtk4::{gdk, gio, glib};
 
 use crate::menu::Entry;
 
+// An existence check followed by rename would race another file creator.
+fn rename_without_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    if from == to {
+        return Ok(());
+    }
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both C strings are NUL-terminated and live through the call.
+    let rc = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
 const CELL_W: i32 = 92;
 const CELL_H: i32 = 96;
 const MARGIN: i32 = 10;
@@ -664,7 +690,7 @@ impl DesktopIcons {
             let new = e.text().to_string();
             if !new.trim().is_empty() && !new.contains('/') {
                 let to = path.with_file_name(new.trim());
-                if let Err(err) = std::fs::rename(&path, &to) {
+                if let Err(err) = rename_without_replace(&path, &to) {
                     crate::toast::show("Rename failed", &err.to_string());
                 }
             }
@@ -750,4 +776,24 @@ impl DesktopIcons {
             v,
         );
     }
+}
+
+#[test]
+fn rename_preserves_existing_destination() {
+    let dir = std::env::temp_dir().join(format!("glaze-rename-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let a = dir.join("a");
+    let b = dir.join("b");
+    std::fs::write(&a, "one").unwrap();
+    std::fs::write(&b, "two").unwrap();
+    assert_eq!(
+        rename_without_replace(&a, &b).unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "two");
+    std::fs::remove_file(&b).unwrap();
+    rename_without_replace(&a, &b).unwrap();
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "one");
+    std::fs::remove_file(&b).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }

@@ -388,6 +388,7 @@ impl ThemeTokens {
              .glaze-user {{ color: @glaze_text_secondary; }}\n\
              .glaze-popover scrollbar, .glaze-popover scrollbar.vertical {{ background: none; border: none; }}\n\
              .glaze-popover scrollbar slider {{ background-color: @glaze_border; min-width: 4px; border-radius: 2px; border: none; }}\n\
+             popover.glaze-popover.glaze-calendar-popover > contents {{ background: none; border: none; box-shadow: none; padding: 0; }}\n\
              .glaze-popover calendar {{ background: none; border: none; color: @glaze_text_primary; }}\n\
              .glaze-popover calendar > grid > label.today {{ background-color: @glaze_accent; color: @glaze_accent_text; border-radius: {r}px; }}\n\
              .glaze-popover calendar > grid > label:selected {{ background-color: @glaze_accent_soft; color: @glaze_accent_soft_text; border-radius: {r}px; }}\n\

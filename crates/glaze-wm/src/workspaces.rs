@@ -1,6 +1,6 @@
 //! The portable workspace (virtual desktop) model.
 //!
-//! Glaze ships a fixed number of configurable workspaces (`GLAZE.md` §5 P1,
+//! Glaze starts with a base number of workspaces (`GLAZE.md` §5 P1,
 //! "multiple workspaces"). This model owns only the *policy* — how many
 //! workspaces exist, which one is active, what they are called and where a
 //! window is sent. The compositor backend remains the source of truth for which
@@ -36,6 +36,24 @@ impl WorkspaceModel {
             count,
             active: 0,
             names: vec![None; count as usize],
+        }
+    }
+
+    /// Resize a compositor-owned workspace list without losing the active one.
+    pub fn resize(&mut self, count: u32) {
+        self.count = count.max(self.active + 1);
+        self.names.resize(self.count as usize, None);
+    }
+
+    /// Swap two slots while preserving the active desktop's identity.
+    pub fn swap(&mut self, a: u32, b: u32) {
+        if self.is_valid(a) && self.is_valid(b) {
+            self.names.swap(a as usize, b as usize);
+            if self.active == a {
+                self.active = b;
+            } else if self.active == b {
+                self.active = a;
+            }
         }
     }
 

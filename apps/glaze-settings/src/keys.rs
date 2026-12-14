@@ -37,7 +37,21 @@ const fn a(
 
 use Kind::{Family, Single};
 
-pub const ACTIONS: [Action; 22] = [
+pub const ACTIONS: [Action; 24] = [
+    a(
+        "keys.snap-layouts",
+        "Snap layouts",
+        "shortcut snap assist split",
+        "super+z",
+        Single,
+    ),
+    a(
+        "keys.task-view",
+        "Task View",
+        "shortcut mission control overview three finger swipe desktops",
+        "super+ctrl+space",
+        Single,
+    ),
     a(
         "keys.close-window",
         "Close window",
@@ -47,7 +61,7 @@ pub const ACTIONS: [Action; 22] = [
     ),
     a(
         "keys.close-window-alt",
-        "Close window (Windows style)",
+        "Close window (alternate)",
         "shortcut quit kill alt f4",
         "alt+f4",
         Single,

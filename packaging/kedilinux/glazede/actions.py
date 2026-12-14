@@ -12,7 +12,7 @@ from pisi.actionsapi import pisitools
 from pisi.actionsapi import shelltools
 
 CORE_BINS = ("glaze-session", "glaze-service", "glaze-compositor", "glaze")
-APPS = ("glaze-shell", "glaze-settings")
+APPS = ("glaze-files", "glaze-shell", "glaze-settings")
 
 # Top directory of the GitHub tag tarball (GlazeDE-<tag without the v>).
 WorkDir = "GlazeDE-%s" % get.srcVERSION()
@@ -42,9 +42,13 @@ def install():
     pisitools.insinto("/usr/share/glaze/dconf", "packaging/kedilinux/glazede/files/dconf/profile")
     pisitools.insinto("/usr/share/glaze/dconf", "target/glaze-dconf-defaults", "defaults.db")
 
+    pisitools.insinto("/usr/share/applications", "apps/glaze-files/org.glaze.Files.desktop")
+
     # Session entry: added to wayland-sessions, never replaces the default session.
     pisitools.insinto("/usr/share/wayland-sessions", "packaging/kedilinux/glazede/files/glaze-session.desktop", "glaze.desktop")
     pisitools.insinto("/usr/share/applications", "packaging/kedilinux/glazede/files/glaze-settings.desktop", "org.glaze.Settings.desktop")
+
+    pisitools.insinto("/usr/share/icons/hicolor/scalable/apps", "assets/icons/glaze-settings.svg")
 
     # Login screen look for the LightDM GTK greeter. Nothing is active until
     # the user picks it in Settings > Login screen (glaze-login-theme via pkexec).

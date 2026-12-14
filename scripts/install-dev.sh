@@ -54,15 +54,30 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
-BINARIES=(glaze-shell glaze-settings glaze-session glaze-service glaze-compositor glaze)
+BINARIES=(glaze-shell glaze-settings glaze-files glaze-session glaze-service glaze-compositor glaze)
+
+owned_link() {
+    [[ -L "$BINDIR/$1" ]] || return 1
+    local dest
+    dest=$(readlink -- "$BINDIR/$1")
+    [[ "$dest" == "$ROOT/target/debug/$1" || "$dest" == "$ROOT/target/release/$1" ||
+       "$dest" == "$ROOT/apps/$1/target/debug/$1" || "$dest" == "$ROOT/apps/$1/target/release/$1" ]]
+}
+
+desktop="$APPDIR/glaze-shell-dev.desktop"
+owned_desktop() {
+    [[ -f "$desktop" && ! -L "$desktop" ]] &&
+        grep -Fxq "Exec=$BINDIR/glaze-shell" "$desktop" &&
+        grep -Fxq 'Name=Glaze Shell (dev)' "$desktop"
+}
 
 if [[ "$UNINSTALL" -eq 1 ]]; then
     log "removing developer symlinks from $BINDIR"
     for b in "${BINARIES[@]}"; do
-        if [[ -L "$BINDIR/$b" ]]; then rm -f "$BINDIR/$b"; log "  removed $BINDIR/$b"; fi
+        if owned_link "$b"; then unlink "$BINDIR/$b"; log "  removed $BINDIR/$b"; fi
     done
-    if [[ -f "$APPDIR/glaze-shell-dev.desktop" ]]; then
-        rm -f "$APPDIR/glaze-shell-dev.desktop"
+    if owned_desktop; then
+        unlink "$desktop"
         log "  removed $APPDIR/glaze-shell-dev.desktop"
     fi
     exit 0
@@ -73,18 +88,27 @@ mkdir -p "$BINDIR" "$APPDIR"
 linked=0
 for b in "${BINARIES[@]}"; do
     src="$ROOT/target/$PROFILE/$b"
+    if [[ -x "$ROOT/apps/$b/target/$PROFILE/$b" && "$ROOT/apps/$b/target/$PROFILE/$b" -nt "$src" ]]; then
+        src="$ROOT/apps/$b/target/$PROFILE/$b"
+    fi
     if [[ -x "$src" ]]; then
-        ln -sfn "$src" "$BINDIR/$b"
+        if owned_link "$b"; then
+            unlink "$BINDIR/$b"
+        elif [[ -e "$BINDIR/$b" || -L "$BINDIR/$b" ]]; then
+            warn "keeping existing $BINDIR/$b"
+            continue
+        fi
+        ln -sT -- "$src" "$BINDIR/$b"
         log "linked $BINDIR/$b -> $src"
         linked=$((linked + 1))
     fi
 done
 
 if [[ "$linked" -eq 0 ]]; then
-    die "no binaries found under $ROOT/target/$PROFILE. Run scripts/build.sh first."
+    die "no binaries linked. Check the build and existing files in $BINDIR."
 fi
 
-if [[ -x "$BINDIR/glaze-shell" ]]; then
+if owned_link glaze-shell && { owned_desktop || [[ ! -e "$desktop" && ! -L "$desktop" ]]; }; then
     cat >"$APPDIR/glaze-shell-dev.desktop" <<EOF
 [Desktop Entry]
 Type=Application

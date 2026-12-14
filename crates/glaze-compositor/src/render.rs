@@ -17,7 +17,7 @@ use smithay::backend::renderer::element::surface::{
 };
 use smithay::backend::renderer::element::texture::TextureRenderElement;
 use smithay::backend::renderer::element::utils::{
-    Relocate, RelocateRenderElement, RescaleRenderElement,
+    CropRenderElement, Relocate, RelocateRenderElement, RescaleRenderElement,
 };
 use smithay::backend::renderer::element::{AsRenderElements, Id, Kind};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
@@ -28,18 +28,27 @@ use smithay::desktop::{layer_map_for_output, Window};
 use smithay::input::pointer::{CursorImageAttributes, CursorImageStatus};
 use smithay::output::Output;
 use smithay::reexports::wayland_server::Resource;
-use smithay::utils::{Logical, Physical, Point, Scale, Size};
+use smithay::utils::{Logical, Physical, Point, Scale, Size, Transform};
 use smithay::wayland::compositor::{with_states, with_surface_tree_downward, TraversalAction};
 use smithay::wayland::shell::wlr_layer::Layer;
 
 use crate::anim::{RectF, Visual};
 use crate::frame::{FrameGeometry, Insets, Rgba, TITLE_H};
-use crate::state::{GhostSurface, State};
+use crate::state::{Ghost, GhostSurface, State, TitleBuffer};
+
+#[path = "overview.rs"]
+pub(crate) mod overview;
+#[path = "snap_ui.rs"]
+pub(crate) mod snap_ui;
 
 smithay::backend::renderer::element::render_elements! {
     pub GlazeElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Window=RelocateRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    OverviewPreview=CropRenderElement<RelocateRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>>,
+    SlideSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    SlideTitle=CropRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
+    SlideSolid=CropRenderElement<SolidColorRenderElement>,
     Solid=SolidColorRenderElement,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Texture=TextureRenderElement<GlesTexture>,
@@ -247,6 +256,191 @@ fn preview_elements(
     }
 }
 
+/// The geometry used for rendering and pointer hit testing.
+pub(crate) struct WindowGeometry {
+    rest: glaze_wm::Rect,
+    visual: Visual,
+    insets: Insets,
+    frame_rect: Option<glaze_wm::Rect>,
+    client: glaze_wm::Rect,
+    from: RectF,
+    to: RectF,
+    moving: bool,
+}
+
+impl WindowGeometry {
+    pub(crate) fn new(
+        entry: &crate::state::WindowEntry,
+        target: glaze_wm::Rect,
+        wm: &crate::wm::WindowManager,
+        resizing: Option<&(String, crate::frame::Edges)>,
+        motion: crate::anim::MotionConfig,
+        now: Duration,
+    ) -> Self {
+        let running = entry.anim.filter(|a| !a.is_done(now));
+        let unsnapping = running.is_some_and(|a| a.kind == crate::anim::AnimKind::Unsnap);
+        let moving = unsnapping || running.is_some_and(|a| a.kind == crate::anim::AnimKind::Move);
+        let insets = entry.insets(wm);
+        // A geometry glide (snap, maximise, tiling) scales the live buffer
+        // from the size the client has actually committed into the moving
+        // rect, so content always fills the frame, even while the client
+        // is still re-rendering at the new size.
+        // Software GL glides 1:1 at the final size instead (scaled
+        // textures are slow on llvmpipe).
+        let gliding = unsnapping || (moving && !motion.low_power);
+        // Draw the frame around the buffer the client actually committed,
+        // not the size we asked for: while a client catches up with a
+        // resize (llvmpipe clients take 50-100 ms), frame and content stay
+        // glued instead of showing gaps or clipped content. During an
+        // interactive resize the edge opposite the dragged one stays put.
+        let rest = if running.is_some() && !gliding {
+            target
+        } else {
+            let actual = entry.window.geometry().size;
+            let want = insets.client(target);
+            if actual.w > 0 && actual.h > 0 && (actual.w, actual.h) != (want.w, want.h) {
+                let w = actual.w + insets.left + insets.right;
+                let h = actual.h + insets.top + insets.bottom;
+                let edges = resizing
+                    .filter(|(id, _)| entry.id.as_deref() == Some(id.as_str()))
+                    .map(|(_, e)| *e)
+                    .unwrap_or_default();
+                let x = if edges.left {
+                    target.x + target.w - w
+                } else {
+                    target.x
+                };
+                let y = if edges.top {
+                    target.y + target.h - h
+                } else {
+                    target.y
+                };
+                glaze_wm::Rect::new(x, y, w, h)
+            } else {
+                target
+            }
+        };
+        let mut visual = running.map(|a| a.sample(now)).unwrap_or(Visual {
+            rect: RectF::from(rest),
+            alpha: 1.0,
+        });
+        if moving && !gliding {
+            visual.rect = RectF {
+                x: visual.rect.x.round(),
+                y: visual.rect.y.round(),
+                w: f64::from(rest.w),
+                h: f64::from(rest.h),
+            };
+        }
+        // Resize the client inside fixed frame insets for geometry glides.
+        // The title and its controls are painted at the current frame width.
+        let frame_rect = (gliding && insets != Insets::NONE).then(|| {
+            let r = visual.rect;
+            let x = r.x.round() as i32;
+            let y = r.y.round() as i32;
+            glaze_wm::Rect::new(
+                x,
+                y,
+                (r.x + r.w).round() as i32 - x,
+                (r.y + r.h).round() as i32 - y,
+            )
+        });
+        let client = insets.client(rest);
+        let (from, to) = match frame_rect {
+            Some(frame) => (RectF::from(client), RectF::from(insets.client(frame))),
+            None => (RectF::from(rest), visual.rect),
+        };
+        Self {
+            rest,
+            visual,
+            insets,
+            frame_rect,
+            client,
+            from,
+            to,
+            moving,
+        }
+    }
+
+    pub(crate) fn frame_hit(
+        &self,
+        pos: Point<f64, Logical>,
+        resizable: bool,
+    ) -> Option<crate::frame::FramePart> {
+        if self.insets == Insets::NONE {
+            return None;
+        }
+        let (frame, x, y) = if let Some(frame) = self.frame_rect {
+            (frame, pos.x, pos.y)
+        } else {
+            let (x, y) = RectF::from(self.rest).map_from(&self.visual.rect, pos.x, pos.y);
+            (self.rest, x, y)
+        };
+        crate::frame::hit_test(
+            frame.w,
+            frame.h,
+            x.floor() as i32 - frame.x,
+            y.floor() as i32 - frame.y,
+            resizable,
+        )
+    }
+
+    pub(crate) fn surface_point(
+        &self,
+        pos: Point<f64, Logical>,
+        entry: &crate::state::WindowEntry,
+    ) -> Point<f64, Logical> {
+        let (x, y) = self.from.map_from(&self.to, pos.x, pos.y);
+        let origin = entry.window.geometry().loc;
+        (
+            x - f64::from(self.client.x - origin.x),
+            y - f64::from(self.client.y - origin.y),
+        )
+            .into()
+    }
+}
+
+fn ghost_surfaces(
+    out: &mut Vec<GlazeElement>,
+    ghost: &Ghost,
+    visual: Visual,
+    scale: f64,
+    off: (f64, f64),
+) {
+    let rest_f = RectF::from(ghost.rest);
+    let client = ghost.insets.client(ghost.rest);
+    for s in &ghost.surfaces {
+        let r = local(
+            map_rect(
+                &rest_f,
+                &visual.rect,
+                glaze_wm::Rect::new(
+                    client.x + s.offset.x,
+                    client.y + s.offset.y,
+                    s.size.w,
+                    s.size.h,
+                ),
+            ),
+            off,
+        );
+        out.push(GlazeElement::Texture(
+            TextureRenderElement::from_static_texture(
+                s.id.clone(),
+                s.context.clone(),
+                Point::<f64, Physical>::from((r.x * scale, r.y * scale)),
+                s.texture.clone(),
+                s.scale,
+                s.transform,
+                Some(visual.alpha),
+                Some(s.src),
+                Some((r.w.round().max(1.0) as i32, r.h.round().max(1.0) as i32).into()),
+                None,
+                Kind::Unspecified,
+            ),
+        ));
+    }
+}
+
 /// Build every element for `output`, top-most first.
 pub fn output_elements(
     renderer: &mut GlesRenderer,
@@ -417,46 +611,138 @@ pub fn output_elements(
     }
 
     let shadows = !state.motion.low_power;
-    let popup_d = state.motion.duration(crate::anim::durations::POPUP);
+    let motion = state.motion;
     let popup_slide = crate::anim::popup_slide(&state.motion);
-    type Seen =
-        std::collections::HashMap<smithay::reexports::wayland_server::backend::ObjectId, Duration>;
+    type Seen = std::collections::HashMap<
+        smithay::reexports::wayland_server::backend::ObjectId,
+        crate::anim::PopupMotion,
+    >;
     let layer_elements = |renderer: &mut GlesRenderer,
                           layers: &[Layer],
                           out: &mut Vec<GlazeElement>,
                           fade: bool,
-                          layer_seen: &mut Seen| {
+                          layer_seen: &mut Seen,
+                          frames: &mut crate::state::PopupFrames,
+                          ghosts: &mut Vec<Ghost>| {
         let map = layer_map_for_output(output);
         for layer in layers {
             for l in map.layers_on(*layer).rev() {
                 let Some(geo) = map.layer_geometry(l) else {
                     continue;
                 };
-                // The click catcher only takes input; its near-transparent
-                // full-screen buffer is never worth a blend.
+                let id = l.wl_surface().id();
                 if l.namespace().ends_with("-click-catcher") {
                     continue;
                 }
-                // Toasts and other shell sheets (not the bar, the desktop
-                // or the full-screen click catcher): fade in and settle a
-                // few px when they first appear.
-                let (alpha, dy) = if fade && layer_animates(l.namespace()) {
-                    let id = smithay::reexports::wayland_server::Resource::id(l.wl_surface());
-                    let t0 = *layer_seen.entry(id).or_insert(now);
-                    let t = if popup_d.is_zero() {
-                        1.0
-                    } else {
-                        (now.saturating_sub(t0).as_secs_f64() / popup_d.as_secs_f64()).min(1.0)
-                    };
-                    let e = crate::anim::Easing::OutCubic.apply(t);
-                    (e as f32, (1.0 - e) * popup_slide)
+                let loc = geo.loc.to_f64().to_physical_precise_round(scale);
+                // Smithay normally flattens the layer and all its popups into
+                // one list. Apply the transform to each popup tree separately
+                // so the desktop and taskbar stay put.
+                if matches!(
+                    l.namespace(),
+                    "glaze-panel" | "glaze-desktop" | "glaze-nav-bar"
+                ) {
+                    for (popup, anchor) in
+                        smithay::desktop::PopupManager::popups_for_surface(l.wl_surface())
+                    {
+                        let surface = popup.wl_surface();
+                        let offset = anchor - popup.geometry().loc;
+                        let Some(size) = mapped_size(surface) else {
+                            continue;
+                        };
+                        let start = geo.loc + offset;
+                        let origin = output_geo.loc + start;
+                        let rect = glaze_wm::Rect::new(origin.x, origin.y, size.w, size.h);
+                        let at = layer_seen.entry(surface.id()).or_insert_with(|| {
+                            // A rapid re-open can create a new Wayland object.
+                            // Resume the matching snapshot instead of drawing both.
+
+                            let visible = ghosts
+                                .iter()
+                                .position(|g| {
+                                    g.popup_parent.as_ref() == Some(&id) && g.rest == rect
+                                })
+                                .map(|i| 1.0 - ghosts.remove(i).anim.progress.value(now))
+                                .unwrap_or(0.0);
+                            let direction = if start.y + size.h / 2 < geo.loc.y + geo.size.h / 2 {
+                                1.0
+                            } else {
+                                -1.0
+                            };
+                            let travel = if l.namespace() == "glaze-panel"
+                                && size.h > output_geo.size.h / 2
+                            {
+                                popup_slide * 4.0
+                            } else {
+                                popup_slide
+                            };
+                            crate::anim::PopupMotion::new(now, &motion, direction * travel, visible)
+                        });
+                        let (alpha, dy) = at.sample(now);
+                        if at.running() {
+                            tracing::trace!(target: "glaze_frames", visible = alpha, "popup");
+                        }
+                        let mut position = loc + offset.to_f64().to_physical(scale).to_i32_round();
+                        position.y += (dy * scale).round() as i32;
+                        out.extend(
+                            render_elements_from_surface_tree::<
+                                _,
+                                WaylandSurfaceRenderElement<GlesRenderer>,
+                            >(
+                                renderer, surface, position, scale, alpha, Kind::Unspecified
+                            )
+                            .into_iter()
+                            .map(GlazeElement::Surface),
+                        );
+                        // GTK can destroy a popup's role and detach its buffer
+                        // in either order. Keep the imported texture after drawing.
+                        if !motion.reduced {
+                            let surfaces = capture_surface(renderer, surface);
+                            if !surfaces.is_empty() {
+                                frames.insert(
+                                    surface.id(),
+                                    crate::state::PopupFrame {
+                                        parent: id.clone(),
+                                        rest: rect,
+                                        surfaces,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    for ghost in ghosts
+                        .iter()
+                        .filter(|g| g.popup_parent.as_ref() == Some(&id))
+                    {
+                        ghost_surfaces(out, ghost, ghost.anim.sample(now), scale, off);
+                    }
+                    out.extend(
+                        render_elements_from_surface_tree::<
+                            _,
+                            WaylandSurfaceRenderElement<GlesRenderer>,
+                        >(
+                            renderer, l.wl_surface(), loc, scale, 1.0, Kind::Unspecified
+                        )
+                        .into_iter()
+                        .map(GlazeElement::Surface),
+                    );
+                    continue;
+                }
+                let (alpha, dy) = if fade
+                    && layer_animates(l.namespace())
+                    && mapped_size(l.wl_surface()).is_some()
+                {
+                    layer_seen
+                        .entry(id)
+                        .or_insert_with(|| {
+                            crate::anim::PopupMotion::new(now, &motion, popup_slide, 0.0)
+                        })
+                        .sample(now)
                 } else {
                     (1.0, 0.0)
                 };
-                // Layer geometry is already output-local.
-                let loc =
-                    Point::<f64, Logical>::from((f64::from(geo.loc.x), f64::from(geo.loc.y) + dy))
-                        .to_physical_precise_round(scale);
+                let mut loc = loc;
+                loc.y += (dy * scale).round() as i32;
                 let elems: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
                     l.render_elements(renderer, loc, Scale::from(scale), alpha);
                 out.extend(elems.into_iter().map(GlazeElement::Surface));
@@ -469,7 +755,32 @@ pub fn output_elements(
         &mut out,
         true,
         &mut state.layer_seen,
+        &mut state.popup_frames,
+        &mut state.ghosts,
     );
+
+    if !state.overview && state.workspace_slide.is_some() && state.output.as_ref() == Some(output) {
+        workspace_slide_elements(renderer, state, output, &mut out, scale, off);
+        return out;
+    }
+
+    if state.output.as_ref() == Some(output) && !state.locked && !state.overview {
+        snap_ui::elements(renderer, state, &mut out, scale, off);
+    }
+    let overview_progress = overview::progress(state);
+    if overview_progress > 0.0 && state.output.as_ref() == Some(output) {
+        overview::elements(renderer, state, &mut out, scale, off);
+        layer_elements(
+            renderer,
+            &[Layer::Bottom, Layer::Background],
+            &mut out,
+            false,
+            &mut state.layer_seen,
+            &mut state.popup_frames,
+            &mut state.ghosts,
+        );
+        return out;
+    }
 
     // X11 override-redirect windows (menus, tooltips) above all windows.
     for x in state.x11_override_windows() {
@@ -496,40 +807,9 @@ pub fn output_elements(
 
     // Closing windows (ghosts) above the live ones.
     let palette = state.palette;
-    for ghost in state.ghosts.iter_mut() {
+    for ghost in state.ghosts.iter_mut().filter(|g| g.popup_parent.is_none()) {
         let visual = ghost.anim.sample(now);
-        let rest_f = RectF::from(ghost.rest);
-        let client = ghost.insets.client(ghost.rest);
-        for s in &ghost.surfaces {
-            let r = local(
-                map_rect(
-                    &rest_f,
-                    &visual.rect,
-                    glaze_wm::Rect::new(
-                        client.x + s.offset.x,
-                        client.y + s.offset.y,
-                        s.size.w,
-                        s.size.h,
-                    ),
-                ),
-                off,
-            );
-            out.push(GlazeElement::Texture(
-                TextureRenderElement::from_static_texture(
-                    s.id.clone(),
-                    s.context.clone(),
-                    Point::<f64, Physical>::from((r.x * scale, r.y * scale)),
-                    s.texture.clone(),
-                    s.scale,
-                    s.transform,
-                    Some(visual.alpha),
-                    None,
-                    Some((r.w.round().max(1.0) as i32, r.h.round().max(1.0) as i32).into()),
-                    None,
-                    Kind::Unspecified,
-                ),
-            ));
-        }
+        ghost_surfaces(&mut out, ghost, visual, scale, off);
         if ghost.insets != Insets::NONE {
             frame_elements(
                 renderer,
@@ -564,66 +844,18 @@ pub fn output_elements(
         let (Some(target), true) = (entry.rest, entry.shown) else {
             continue;
         };
-        let animating = entry.anim.is_some_and(|a| !a.is_done(now));
-        // A geometry glide (snap, maximise, tiling) scales the live buffer
-        // from the size the client has actually committed into the moving
-        // rect, so content always fills the frame, even while the client
-        // is still re-rendering at the new size.
-        // Software GL glides 1:1 at the final size instead (scaled
-        // textures are slow on llvmpipe).
-        let gliding = !motion.low_power
-            && entry
-                .anim
-                .is_some_and(|a| !a.is_done(now) && a.kind == crate::anim::AnimKind::Move);
-        // Draw the frame around the buffer the client actually committed,
-        // not the size we asked for: while a client catches up with a
-        // resize (llvmpipe clients take 50-100 ms), frame and content stay
-        // glued instead of showing gaps or clipped content. During an
-        // interactive resize the edge opposite the dragged one stays put.
-        let rest = if animating && !gliding {
-            target
-        } else {
-            let ins = entry.insets(wm);
-            let actual = entry.window.geometry().size;
-            let want = ins.client(target);
-            if actual.w > 0 && actual.h > 0 && (actual.w, actual.h) != (want.w, want.h) {
-                let w = actual.w + ins.left + ins.right;
-                let h = actual.h + ins.top + ins.bottom;
-                let edges = resizing
-                    .as_ref()
-                    .filter(|(id, _)| entry.id.as_deref() == Some(id.as_str()))
-                    .map(|(_, e)| *e)
-                    .unwrap_or_default();
-                let x = if edges.left {
-                    target.x + target.w - w
-                } else {
-                    target.x
-                };
-                let y = if edges.top {
-                    target.y + target.h - h
-                } else {
-                    target.y
-                };
-                glaze_wm::Rect::new(x, y, w, h)
-            } else {
-                target
-            }
-        };
-        let running = entry.anim.filter(|a| !a.is_done(now));
-        let mut visual = running.map(|a| a.sample(now)).unwrap_or(Visual {
-            rect: RectF::from(rest),
-            alpha: 1.0,
-        });
-        let morphing =
-            running.is_some_and(|a| a.kind == crate::anim::AnimKind::Move) && entry.morph.is_some();
-        if motion.low_power && running.is_some_and(|a| a.kind == crate::anim::AnimKind::Move) {
-            visual.rect = RectF {
-                x: visual.rect.x.round(),
-                y: visual.rect.y.round(),
-                w: f64::from(rest.w),
-                h: f64::from(rest.h),
-            };
-        }
+        let geometry = WindowGeometry::new(entry, target, wm, resizing.as_ref(), motion, now);
+        let WindowGeometry {
+            rest,
+            visual,
+            insets,
+            frame_rect,
+            client,
+            from,
+            to,
+            moving,
+        } = geometry;
+        let morphing = moving && entry.morph.is_some();
         let prev_title = entry.prev_title.as_ref().and_then(|(b, t0)| {
             let d = motion.duration(crate::anim::durations::FOCUS);
             let t = if d.is_zero() {
@@ -636,8 +868,6 @@ pub fn output_elements(
         if visual.alpha <= 0.0 {
             continue;
         }
-        let insets = entry.insets(wm);
-        let client = insets.client(rest);
         let geo_loc = entry.window.geometry().loc;
         let surface_loc = phys(
             (
@@ -646,29 +876,22 @@ pub fn output_elements(
             ),
             scale,
         );
-        let rest_f = RectF::from(rest);
-        let sx = if rest_f.w > 0.0 {
-            visual.rect.w / rest_f.w
-        } else {
-            1.0
-        };
-        let sy = if rest_f.h > 0.0 {
-            visual.rect.h / rest_f.h
-        } else {
-            1.0
-        };
-        let origin = phys((rest_f.x - off.0, rest_f.y - off.1), scale);
-        let offset = phys((visual.rect.x - rest_f.x, visual.rect.y - rest_f.y), scale);
+        let sx = if from.w > 0.0 { to.w / from.w } else { 1.0 };
+        let sy = if from.h > 0.0 { to.h / from.h } else { 1.0 };
+        let origin = phys((from.x - off.0, from.y - off.1), scale);
+        let offset = phys((to.x - off.0, to.y - off.1), scale) - origin;
         if let (true, Some((old, surfaces))) = (morphing, entry.morph.as_ref()) {
-            // Size morph: the frozen snapshot scales from the old rect to the
-            // current visual rect (contents never jump).
-            let old_f = RectF::from(*old);
             let old_client = insets.client(*old);
+            let old_f = RectF::from(if frame_rect.is_some() {
+                old_client
+            } else {
+                *old
+            });
             for sfc in surfaces {
                 let r = local(
                     map_rect(
                         &old_f,
-                        &visual.rect,
+                        &to,
                         glaze_wm::Rect::new(
                             old_client.x + sfc.offset.x,
                             old_client.y + sfc.offset.y,
@@ -687,7 +910,7 @@ pub fn output_elements(
                         sfc.scale,
                         sfc.transform,
                         Some(visual.alpha),
-                        None,
+                        Some(sfc.src),
                         Some((r.w.round().max(1.0) as i32, r.h.round().max(1.0) as i32).into()),
                         None,
                         Kind::Unspecified,
@@ -708,14 +931,31 @@ pub fn output_elements(
         }
         if entry.ssd && insets != Insets::NONE {
             let is_focused = entry.id.as_deref() == focused.as_deref();
+            let frame = frame_rect.unwrap_or(rest);
+            let repaint = |title: &TitleBuffer| {
+                (title.state.width != frame.w).then(|| {
+                    let mut title_state = title.state.clone();
+                    title_state.width = frame.w;
+                    TitleBuffer::paint(title_state, &palette, state.title_font.as_ref())
+                })
+            };
+            let title = entry.title_buffer.as_ref();
+            let animated_title = title.and_then(repaint);
+            let animated_prev = prev_title.as_ref().and_then(|(title, _)| repaint(title));
+            let frame_visual = Visual {
+                rect: frame_rect.map(RectF::from).unwrap_or(visual.rect),
+                ..visual
+            };
             frame_elements(
                 renderer,
                 &mut out,
                 &mut entry.parts,
-                entry.title_buffer.as_ref(),
-                prev_title.as_ref().map(|(b, a)| (b, *a)),
-                rest,
-                visual,
+                animated_title.as_ref().or(title),
+                prev_title
+                    .as_ref()
+                    .map(|(b, a)| (animated_prev.as_ref().unwrap_or(b), *a)),
+                frame,
+                frame_visual,
                 is_focused,
                 shadows,
                 &palette,
@@ -754,9 +994,125 @@ pub fn output_elements(
         &mut out,
         false,
         &mut state.layer_seen,
+        &mut state.popup_frames,
+        &mut state.ghosts,
     );
     let _ = TITLE_H;
     out
+}
+
+fn workspace_slide_elements(
+    renderer: &mut GlesRenderer,
+    state: &mut State,
+    output: &Output,
+    out: &mut Vec<GlazeElement>,
+    scale: f64,
+    off: (f64, f64),
+) {
+    let Some(slide) = &state.workspace_slide else {
+        return;
+    };
+    let area = state.wm.work_area();
+    let width = area.w;
+    let shift = slide.offset(state.now(), width).round() as i32;
+    let direction = slide.direction as i32;
+    let palette = state.palette;
+    let map = layer_map_for_output(output);
+    for (workspace, shift) in [(slide.from, shift), (slide.to, shift - direction * width)] {
+        let moved = glaze_wm::Rect::new(area.x + shift, area.y, width, area.h);
+        let Some(clip) = area.intersect(&moved) else {
+            continue;
+        };
+        let crop_start = phys(
+            (f64::from(clip.x) - off.0, f64::from(clip.y) - off.1),
+            scale,
+        );
+        let crop_end = phys(
+            (
+                f64::from(clip.right()) - off.0,
+                f64::from(clip.bottom()) - off.1,
+            ),
+            scale,
+        );
+        let crop = smithay::utils::Rectangle::new(crop_start, (crop_end - crop_start).to_size());
+        for entry in state.windows.iter_mut().rev() {
+            let Some(w) = entry.id.as_deref().and_then(|id| state.wm.get(id)) else {
+                continue;
+            };
+            if w.minimized || w.workspace != workspace {
+                continue;
+            }
+            let mut rest = if w.fullscreen || w.maximized {
+                area
+            } else {
+                entry.rest.unwrap_or(w.stacking)
+            };
+            let insets = entry.insets(&state.wm);
+            let geo = entry.window.geometry();
+            if geo.size.w <= 0 || geo.size.h <= 0 {
+                continue;
+            }
+            rest.x += shift;
+            rest.w = geo.size.w + insets.left + insets.right;
+            rest.h = geo.size.h + insets.top + insets.bottom;
+            let client = insets.client(rest);
+            let loc = phys(
+                (
+                    f64::from(client.x - geo.loc.x) - off.0,
+                    f64::from(client.y - geo.loc.y) - off.1,
+                ),
+                scale,
+            );
+            let surfaces: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = entry
+                .window
+                .render_elements(renderer, loc, Scale::from(scale), 1.0);
+            out.extend(surfaces.into_iter().filter_map(|e| {
+                CropRenderElement::from_element(e, scale, crop).map(GlazeElement::SlideSurface)
+            }));
+            if insets != Insets::NONE {
+                let mut frame = Vec::new();
+                frame_elements(
+                    renderer,
+                    &mut frame,
+                    &mut entry.parts,
+                    entry.title_buffer.as_ref(),
+                    None,
+                    rest,
+                    Visual {
+                        rect: rest.into(),
+                        alpha: 1.0,
+                    },
+                    state.wm.focused() == Some(w.id.as_str()),
+                    false,
+                    &palette,
+                    scale,
+                    off,
+                );
+                out.extend(frame.into_iter().filter_map(|e| {
+                    match e {
+                        GlazeElement::Memory(e) => CropRenderElement::from_element(e, scale, crop)
+                            .map(GlazeElement::SlideTitle),
+                        GlazeElement::Solid(e) => CropRenderElement::from_element(e, scale, crop)
+                            .map(GlazeElement::SlideSolid),
+                        _ => None,
+                    }
+                }));
+            }
+        }
+        for layer in [Layer::Bottom, Layer::Background] {
+            for surface in map.layers_on(layer).rev() {
+                let Some(geo) = map.layer_geometry(surface) else {
+                    continue;
+                };
+                let loc = phys((f64::from(geo.loc.x + shift), f64::from(geo.loc.y)), scale);
+                let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                    surface.render_elements(renderer, loc, Scale::from(scale), 1.0);
+                out.extend(elements.into_iter().filter_map(|e| {
+                    CropRenderElement::from_element(e, scale, crop).map(GlazeElement::SlideSurface)
+                }));
+            }
+        }
+    }
 }
 
 /// Send frame callbacks to everything on screen.
@@ -806,6 +1162,15 @@ pub fn send_frames(state: &State, output: &Output, time: Duration) {
             });
         }
     }
+}
+
+/// Wait for a real buffer before starting the animation clock.
+fn mapped_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
+    with_states(surface, |states| {
+        let data = states.data_map.get::<RendererSurfaceStateUserData>()?;
+        let view = data.lock().unwrap().view()?;
+        Some(view.dst)
+    })
 }
 
 /// Whether a layer surface gets the open fade and the close ghost. Not the
@@ -926,6 +1291,7 @@ fn capture_tree(
                     context: context.clone(),
                     offset: *loc + view.offset - geo_loc,
                     size: view.dst,
+                    src: view.src,
                     scale: buffer_scale,
                     transform,
                 });

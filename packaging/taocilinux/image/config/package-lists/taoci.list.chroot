@@ -125,6 +125,7 @@ libappstream5
 libsoup-3.0-0
 librsvg2-common
 adwaita-icon-theme
+paper-icon-theme
 fonts-noto-core
 wtype
 yelp-xsl

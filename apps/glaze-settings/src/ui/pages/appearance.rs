@@ -137,7 +137,7 @@ fn desktop_preview(app: &App) -> gtk::DrawingArea {
     area.set_margin_start(16);
     area.set_margin_end(16);
     area.set_margin_bottom(4);
-    area.set_content_height(156);
+    area.set_content_height(120);
     area.update_property(&[gtk::accessible::Property::Label("Desktop colour preview")]);
     let colours = preview_colours(app.tokens().palette);
     let initial = app
@@ -167,15 +167,15 @@ fn desktop_preview(app: &App) -> gtk::DrawingArea {
         let window_w = (w * 0.55).min(330.0);
         let left = (w - window_w) / 2.0;
         source(cr, border);
-        rounded(cr, left, 14.0, window_w, 100.0, radius);
+        rounded(cr, left, 8.0, window_w, 82.0, radius);
         let _ = cr.fill();
         source(cr, surface);
         rounded(
             cr,
             left + 1.0,
-            15.0,
+            9.0,
             window_w - 2.0,
-            98.0,
+            80.0,
             (radius - 1.0).max(0.0),
         );
         let _ = cr.fill();
@@ -200,14 +200,14 @@ fn desktop_preview(app: &App) -> gtk::DrawingArea {
         cr.line_to(right - 5.0, 29.0);
         let _ = cr.stroke();
         cr.set_font_size(14.0);
-        cr.move_to(left + 14.0, 60.0);
+        cr.move_to(left + 14.0, 52.0);
         let _ = cr.show_text("Appearance");
         source(cr, accent);
-        rounded(cr, left + 14.0, 77.0, 47.0, 18.0, radius.min(3.0));
+        rounded(cr, left + 14.0, 61.0, 47.0, 18.0, radius.min(3.0));
         let _ = cr.fill();
         source(cr, accent_text);
         cr.set_font_size(9.0);
-        cr.move_to(left + 21.0, 89.0);
+        cr.move_to(left + 21.0, 73.0);
         let _ = cr.show_text("Accent");
 
         fill(cr, panel, 0.0, h - 22.0, w, 22.0);
@@ -966,11 +966,12 @@ pub fn build(app: &App) -> gtk::Widget {
             Doc::Main,
             "appearance.icon_style",
             &[
+                (IconStyle::Paper, "Paper"),
                 (IconStyle::Ink, "Glaze ink"),
                 (IconStyle::System, "System theme"),
             ],
             ap.icon_style,
-            Some("Ink glyphs where Glaze has one; the system icon theme otherwise."),
+            Some("Choose the icon style for apps, folders, and the taskbar."),
         )
         .root,
     );

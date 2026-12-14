@@ -18,6 +18,7 @@ struct Panel {
     note: glib::WeakRef<gtk::Label>,
     power: glib::WeakRef<gtk::Switch>,
     power_row: glib::WeakRef<gtk::Box>,
+    backend: glib::WeakRef<gtk::Label>,
     progress: glib::WeakRef<gtk::Spinner>,
     scan: glib::WeakRef<gtk::Button>,
     radio: RefCell<Option<Radio>>,
@@ -44,6 +45,11 @@ fn card(app: &App, kind: Kind, title: &str, id: &'static str) -> Card {
     let scan = gtk::Button::with_label("Scan");
     let progress = gtk::Spinner::new();
     scan.set_sensitive(false);
+    let backend = gtk::Label::new(None);
+    backend.add_css_class("fs-card-note");
+    if kind == Kind::Wifi {
+        card.heading.append(&backend);
+    }
     card.heading.append(&progress);
     card.heading.append(&scan);
 
@@ -63,6 +69,7 @@ fn card(app: &App, kind: Kind, title: &str, id: &'static str) -> Card {
         note: card.note.downgrade(),
         power: power.downgrade(),
         power_row: row.root.downgrade(),
+        backend: backend.downgrade(),
         progress: progress.downgrade(),
         scan: scan.downgrade(),
         radio: RefCell::new(None),
@@ -143,6 +150,9 @@ impl Panel {
         glib::spawn_future_local(async move {
             match Service::open(panel.kind).await {
                 Ok(service) => {
+                    if let Some(label) = panel.backend.upgrade() {
+                        label.set_text(service.backend_label());
+                    }
                     panel.watch(&service);
                     let error = action(service.clone()).await.err();
                     panel.show(service.state().await, error);
@@ -160,9 +170,7 @@ impl Panel {
     }
 
     fn watch(self: &Rc<Self>, service: &Service) {
-        if self.subscriptions.borrow().is_some() {
-            return;
-        }
+        // The Wi-Fi service can change between refreshes.
         let weak = Rc::downgrade(self);
         self.subscriptions
             .replace(Some(service.subscriptions(move || {
@@ -238,8 +246,10 @@ impl Panel {
             return;
         }
         let name = previous.widget_name();
-        for row in list.observe_children().iter::<gtk::Widget>().flatten() {
-            for control in row.observe_children().iter::<gtk::Widget>().flatten() {
+        // observe_children() can report GObject as its item type. Walk
+        // actual widget siblings so rebuilding the list cannot panic.
+        for row in std::iter::successors(list.first_child(), |w| w.next_sibling()) {
+            for control in std::iter::successors(row.first_child(), |w| w.next_sibling()) {
                 if control.widget_name() == name && control.is_sensitive() {
                     control.grab_focus();
                     return;
@@ -284,12 +294,9 @@ impl Panel {
         scan.set_sensitive(true);
         let state = match state {
             Ok(state) => state,
-            Err(_) => {
+            Err(reason) => {
                 self.note(
-                    match self.kind {
-                        Kind::Wifi => "Could not read Wi-Fi status. Refresh to try again.",
-                        Kind::Bluetooth => "Could not read Bluetooth status. Refresh to try again.",
-                    },
+                    &format!("{}. Refresh to try again.", reason.trim_end_matches('.')),
                     true,
                 );
                 list.set_sensitive(false);
@@ -482,7 +489,11 @@ fn password_dialog(button: &gtk::Button, panel: &Rc<Panel>, radio: Radio, device
     title.set_xalign(0.0);
     title.set_wrap(true);
     layout.append(&title);
-    let note = gtk::Label::new(Some("This network will be saved for your account."));
+    let note = gtk::Label::new(Some(if radio.standalone_iwd() {
+        "iwd manages saved networks on this computer."
+    } else {
+        "This network will be saved for your account."
+    }));
     note.add_css_class("fs-row-sub");
     note.set_xalign(0.0);
     note.set_wrap(true);

@@ -290,3 +290,12 @@ glaze-session status
 - [`docs/adr/`](adr/): architecture decisions.
 - [`docs/contributing.md`](contributing.md): build, test and contribution rules.
 - [`docs/man/`](man/): manual pages.
+
+## Native desktop shortcuts
+
+- Press **Ctrl+Super+Space** or swipe up with three fingers for Task View. Drag a window onto a desktop thumbnail to move it. Drag the thumbnails to reorder desktops. Four desktops are always available. Using the last one creates another, up to nine.
+- Press **Super+Tab** or **Super+Shift+Tab** to switch desktops, or swipe horizontally with three fingers.
+- Press **Super+Z** or right-click a Glaze maximise button to pick a half or quarter. When you choose a half or drag to a side edge, select a companion window to fill the other half. Escape dismisses the picker.
+- Open the network, volume or battery icon for Quick Settings. Brightness needs brightnessctl and audio needs wpctl.
+- In the two-pane launcher, type a Settings topic, an app name, or a simple calculation such as `24 * 6`. Activate the calculation to copy its result. With three or more characters, available result slots also show matching names from the top level of Documents, Downloads and Desktop. Search skips hidden entries and checks up to 2,048 entries per folder.
+- Open **Glaze Files** to browse folders, filter names, show hidden files, create folders or rename items. Double-click a file to open it in the associated app.

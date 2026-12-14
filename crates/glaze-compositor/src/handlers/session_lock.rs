@@ -21,7 +21,11 @@ impl SessionLockHandler for State {
 
     fn lock(&mut self, confirmation: SessionLocker) {
         info!("session locked");
+        self.snap_panel = None;
         self.locked = true;
+        self.workspace_slide = None;
+        self.overview_swipe = None;
+        crate::render::overview::close(self);
         self.locked_since = self.now();
         self.lock_surfaces.retain(|(_, s)| s.alive());
         // Nothing but the lock (and the paper background) is drawn from the

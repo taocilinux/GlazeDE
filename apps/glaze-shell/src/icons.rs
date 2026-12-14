@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use glaze_common::brand::{Brand, Logo, OsRelease};
 use glaze_common::color::Color;
-use glaze_common::config::BrandingConfig;
+use glaze_common::config::{BrandingConfig, IconStyle};
 use gtk4::prelude::*;
 use gtk4::{gdk, gdk_pixbuf};
 
@@ -48,6 +48,28 @@ fn icon_dirs() -> Vec<PathBuf> {
             })
             .clone()
     })
+}
+
+/// Apply the desktop icon theme in the shell's GTK process.
+pub fn apply_theme(style: IconStyle) {
+    let Some(display) = gdk::Display::default() else {
+        return;
+    };
+    let theme = gtk4::IconTheme::for_display(&display);
+    let settings = gtk4::Settings::for_display(&display);
+    if style == IconStyle::Paper
+        && theme
+            .search_path()
+            .iter()
+            .any(|path| path.join("Paper/index.theme").is_file())
+    {
+        if settings.gtk_icon_theme_name().as_deref() != Some("Paper") {
+            settings.set_gtk_icon_theme_name(Some("Paper"));
+            eprintln!("[glaze-shell] icon theme: Paper");
+        }
+    } else {
+        settings.reset_property("gtk-icon-theme-name");
+    }
 }
 
 /// Read an icon's SVG source.

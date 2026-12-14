@@ -1,7 +1,4 @@
-//! `zxdg_decoration_manager_v1`: Glaze forces server-side frames wherever the
-//! client speaks the protocol (decisions.md Q5). Clients that never create a
-//! decoration object (GTK4, most toolkits with CSD) keep their own.
-
+//! Default to Glaze frames and honour explicit xdg-decoration preferences.
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
 use smithay::wayland::shell::xdg::ToplevelSurface;
@@ -10,12 +7,12 @@ use tracing::{debug, info};
 use crate::state::State;
 
 impl State {
-    fn force_ssd(&mut self, toplevel: &ToplevelSurface) {
-        toplevel.with_pending_state(|s| s.decoration_mode = Some(Mode::ServerSide));
+    fn set_decoration_mode(&mut self, toplevel: &ToplevelSurface, mode: Mode) {
+        toplevel.with_pending_state(|s| s.decoration_mode = Some(mode));
         if let Some(i) = self.entry_for_surface(toplevel.wl_surface()) {
             let was = self.windows[i].ssd;
-            self.windows[i].ssd = true;
-            if !was && self.windows[i].id.is_some() {
+            self.windows[i].ssd = mode == Mode::ServerSide;
+            if was != self.windows[i].ssd && self.windows[i].id.is_some() {
                 self.apply_layout(false);
             }
         }
@@ -28,40 +25,16 @@ impl State {
 impl XdgDecorationHandler for State {
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
         debug!("xdg-decoration object created: server-side frame");
-        self.force_ssd(&toplevel);
+        self.set_decoration_mode(&toplevel, Mode::ServerSide);
     }
 
     fn request_mode(&mut self, toplevel: ToplevelSurface, mode: Mode) {
-        // Policy (decisions.md Q5 + M4): Glaze frames by default. A client
-        // that asks for client-side decorations a second time insists, and
-        // gets them (it draws its own title bar).
-        if mode == Mode::ClientSide {
-            if let Some(i) = self.entry_for_surface(toplevel.wl_surface()) {
-                self.windows[i].csd_requests += 1;
-                if self.windows[i].csd_requests >= 2 {
-                    info!("client insists on client-side decorations; honouring it");
-                    toplevel.with_pending_state(|s| s.decoration_mode = Some(Mode::ClientSide));
-                    let was = self.windows[i].ssd;
-                    self.windows[i].ssd = false;
-                    if was && self.windows[i].id.is_some() {
-                        self.apply_layout(false);
-                    }
-                    if toplevel.is_initial_configure_sent() {
-                        toplevel.send_pending_configure();
-                    }
-                    return;
-                }
-            }
-        }
-        debug!(
-            ?mode,
-            "client asked for a decoration mode; Glaze answers server-side"
-        );
-        self.force_ssd(&toplevel);
+        // Chromium requests its own frame once and draws the controls in the tab strip.
+        self.set_decoration_mode(&toplevel, mode);
     }
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        self.force_ssd(&toplevel);
+        self.set_decoration_mode(&toplevel, Mode::ServerSide);
     }
 }
 
@@ -98,7 +71,7 @@ impl KdeDecorationHandler for State {
             self.set_kde_ssd(surface, false);
             return;
         }
-        // Same policy as xdg-decoration: Glaze frames unless the client
+        // Legacy KDE policy: Glaze frames unless the client
         // insists (asks for client-side twice).
         let mut honour_client = false;
         if let WEnum::Value(KdeMode::Client) = mode {

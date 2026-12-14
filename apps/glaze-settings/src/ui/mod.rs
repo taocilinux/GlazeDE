@@ -206,7 +206,7 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
         .default_height(740)
         .build();
     window.add_css_class("fs-window");
-    window.set_icon_name(Some("preferences-system"));
+    window.set_icon_name(Some("glaze-settings"));
 
     let provider = gtk::CssProvider::new();
     gtk::style_context_add_provider_for_display(
@@ -254,7 +254,7 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     stack.set_hhomogeneous(false);
     stack.set_hexpand(true);
     stack.set_vexpand(true);
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_type(gtk::StackTransitionType::SlideUpDown);
 
     let results = gtk::ListBox::new();
     results.add_css_class("fs-results");
@@ -712,7 +712,7 @@ impl AppInner {
         } else {
             (tokens.metrics.motion_menu_ms as f64 * inputs.duration_scale).round() as u32
         };
-        self.stack.set_transition_duration(ms);
+        self.stack.set_transition_duration(ms.min(150));
         self.toast_revealer.set_transition_duration(ms);
         *self.tokens.borrow_mut() = tokens;
         self.recolor_icons();

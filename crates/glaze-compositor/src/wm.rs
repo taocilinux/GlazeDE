@@ -45,6 +45,8 @@ pub struct ManagedWindow {
     /// Geometry before the window was snapped (halves, quarters, centre);
     /// dragging it off the snap or Super+Down brings it back.
     pub restore: Option<Rect>,
+    /// Edge snaps are tiled from the client's perspective, even in stacking mode.
+    pub snapped: Option<SnapZone>,
 }
 
 impl ManagedWindow {
@@ -119,7 +121,10 @@ impl WindowManager {
         self.output = output;
         self.work_area = work_area;
         for w in &mut self.windows {
-            w.stacking = clamp_visible(w.stacking, work_area);
+            w.stacking = match w.snapped {
+                Some(zone) => snap_zone(zone, work_area, SNAP_GAP),
+                None => clamp_visible(w.stacking, work_area),
+            };
         }
     }
 
@@ -202,8 +207,10 @@ impl WindowManager {
             fullscreen: false,
             pinned_floating,
             restore: None,
+            snapped: None,
         });
         self.focus(&id);
+        self.sync_desktops();
         id
     }
 
@@ -233,6 +240,7 @@ impl WindowManager {
             self.focused = None;
             self.focus_topmost();
         }
+        self.sync_desktops();
         true
     }
 
@@ -350,6 +358,7 @@ impl WindowManager {
             w.stacking = rect;
             w.maximized = false;
             w.restore = None;
+            w.snapped = None;
             if tiled {
                 w.pinned_floating = true;
             }
@@ -378,6 +387,7 @@ impl WindowManager {
     pub fn unsnap(&mut self, id: &str) -> bool {
         match self.get_mut(id) {
             Some(w) if w.restore.is_some() => {
+                w.snapped = None;
                 w.stacking = w.restore.take().expect("checked");
                 true
             }
@@ -448,7 +458,7 @@ impl WindowManager {
         let tiled = self.is_tiled(id);
         let area = self.work_area;
         if let Some(w) = self.get_mut(id) {
-            if !tiled && !w.maximized && !w.fullscreen {
+            if !tiled && !w.maximized && !w.fullscreen && w.snapped.is_none() {
                 let oversized = size.0 > area.w || size.1 > area.h;
                 w.stacking.w = size.0.clamp(1, area.w.max(1));
                 w.stacking.h = size.1.clamp(1, area.h.max(1));
@@ -480,6 +490,7 @@ impl WindowManager {
         let restore = w.restore.or(Some(w.stacking));
         self.set_stacking_geometry(id, rect);
         if let Some(w) = self.get_mut(id) {
+            w.snapped = Some(zone);
             w.restore = restore;
         }
         true
@@ -487,12 +498,56 @@ impl WindowManager {
 
     // --- workspaces ---------------------------------------------------------
 
+    /// Keep the four familiar slots and one spare beyond the last used
+    /// desktop. Nine desktops fit the existing Super+number bindings.
+    fn sync_desktops(&mut self) {
+        let used = self
+            .windows
+            .iter()
+            .map(|w| w.workspace + 1)
+            .max()
+            .unwrap_or(0);
+        let named = (0..self.workspace_count())
+            .rev()
+            .find(|&n| self.layout.has_override(n) || self.workspaces.name_at(n).is_some())
+            .map_or(0, |n| n + 1);
+        self.workspaces
+            .resize((used + 1).clamp(DEFAULT_WORKSPACES, 9).max(named));
+    }
+
+    pub fn reorder_desktop(&mut self, from: u32, to: u32) -> bool {
+        if from == to || !self.workspaces.is_valid(from) || !self.workspaces.is_valid(to) {
+            return false;
+        }
+        let mut a = from;
+        while a != to {
+            let b = if a < to { a + 1 } else { a - 1 };
+            self.workspaces.swap(a, b);
+            for w in &mut self.windows {
+                if w.workspace == a {
+                    w.workspace = b;
+                } else if w.workspace == b {
+                    w.workspace = a;
+                }
+            }
+            let (left, right) = (self.layout.mode_for(a), self.layout.mode_for(b));
+            self.layout
+                .apply(LayoutScope::Workspace(a), ModeRequest::Set(right), &[]);
+            self.layout
+                .apply(LayoutScope::Workspace(b), ModeRequest::Set(left), &[]);
+            a = b;
+        }
+        self.sync_desktops();
+        true
+    }
+
     pub fn switch_workspace(&mut self, index: u32) -> bool {
         if index == self.active_workspace() || !self.workspaces.switch_to(index) {
             return false;
         }
         self.focused = None;
         self.focus_topmost();
+        self.sync_desktops();
         true
     }
 
@@ -510,6 +565,7 @@ impl WindowManager {
             self.focused = None;
             self.focus_topmost();
         }
+        self.sync_desktops();
         true
     }
 
@@ -930,6 +986,46 @@ mod tests {
         m.client_resized(&a, (10, 10));
         m.apply(WmAction::ToggleTiling);
         assert_eq!(rect_of(&m, &a).w, 350);
+    }
+
+    #[test]
+    fn dynamic_desktops_preserve_identity_and_trim_only_unused_tail() {
+        let mut m = wm();
+        let a = m.add_window(None, "a", (500, 300), false);
+        m.move_to_workspace(&a, 3);
+        assert_eq!(m.workspace_count(), 5);
+        m.switch_workspace(3);
+        m.set_layout(
+            LayoutScope::Workspace(3),
+            ModeRequest::Set(LayoutMode::Tiling),
+        );
+        assert!(m.reorder_desktop(3, 0));
+        assert_eq!(m.active_workspace(), 0);
+        assert_eq!(m.get(&a).unwrap().workspace, 0);
+        assert!(m.is_tiled(&a));
+        assert_eq!(m.workspace_count(), 4);
+        m.move_to_workspace(&a, 3);
+        m.switch_workspace(4);
+        m.remove_window(&a);
+        assert_eq!(m.workspace_count(), 5);
+        m.switch_workspace(0);
+        assert_eq!(m.workspace_count(), 4);
+    }
+
+    #[test]
+    fn snap_tracks_work_area_and_ignores_stale_client_sizes() {
+        let mut m = wm();
+        let a = m.add_window(None, "a", (500, 300), false);
+        m.snap(&a, SnapZone::RightHalf);
+        m.set_output(Rect::new(0, 0, 1235, 778), Rect::new(0, 0, 1234, 737));
+        m.client_resized(&a, (500, 300));
+        assert_eq!(rect_of(&m, &a), Rect::new(617, 0, 617, 737));
+        assert_eq!(m.get(&a).unwrap().snapped, Some(SnapZone::RightHalf));
+        m.center(&a);
+        assert_eq!(m.get(&a).unwrap().snapped, None);
+        m.snap(&a, SnapZone::TopLeft);
+        m.unsnap(&a);
+        assert_eq!(m.get(&a).unwrap().snapped, None);
     }
 
     #[test]

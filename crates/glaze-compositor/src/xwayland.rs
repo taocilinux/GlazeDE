@@ -138,6 +138,7 @@ impl State {
                 .unwrap_or_default();
             if !surfaces.is_empty() {
                 self.ghosts.push(crate::state::Ghost {
+                    popup_parent: None,
                     rest,
                     insets: entry.insets(&self.wm),
                     surfaces,

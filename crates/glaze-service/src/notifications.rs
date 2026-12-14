@@ -314,10 +314,15 @@ impl NotificationServer {
         self.history.remove(id)
     }
 
+    pub fn clear(&mut self) {
+        self.history.clear();
+        self.read.clear();
+    }
+
     /// `GetCapabilities`.
     pub fn get_capabilities(&self) -> Vec<&'static str> {
         // Only capabilities Glaze actually implements are advertised.
-        vec!["body", "actions", "icon-static", "persistence"]
+        vec!["body", "icon-static", "persistence"]
     }
 
     /// `GetServerInformation`.
@@ -438,7 +443,7 @@ mod tests {
         let s = NotificationServer::default();
         let caps = s.get_capabilities();
         assert!(caps.contains(&"body"));
-        assert!(caps.contains(&"actions"));
+        assert!(!caps.contains(&"actions"));
         let info = s.get_server_information();
         assert_eq!(info.name, "Glaze");
         assert_eq!(info.spec_version, "1.2");

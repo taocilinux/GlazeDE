@@ -47,7 +47,7 @@ pub struct Ctx {
     pub motion: MotionSettings,
     /// Persist a new explicit pin list (writes the user config).
     pub set_pins: Rc<dyn Fn(Vec<String>)>,
-    pub on_mark_all_read: Rc<dyn Fn()>,
+    pub notification_action: Rc<dyn Fn(glaze_common::ipc::Request)>,
     /// Ask the shell to refresh window state now.
     pub refresh: Rc<dyn Fn()>,
 }
@@ -319,7 +319,7 @@ pub fn build(
                 parts.tray = Some(t);
             }
             PanelSection::Clock => {
-                let c = clock(pcfg, vertical);
+                let c = clock(ctx, pcfg, vertical);
                 c.set_margin_start(2);
                 target.append(&c);
             }
@@ -399,6 +399,9 @@ fn task_view(anchor: &gtk4::Button, ctx: &Ctx) {
     let Some(be) = ctx.backend.clone() else {
         return;
     };
+    if be.toggle_overview().is_ok() {
+        return;
+    }
     let Ok(ws) = be.windows() else { return };
     let mut v = vec![Entry::Header(match ws.len() {
         0 => "No open windows".to_string(),
@@ -583,8 +586,7 @@ fn pins_box(ctx: &Ctx, orient: gtk4::Orientation) -> (gtk4::Box, Vec<(String, gt
     (b, pins)
 }
 
-/// The icon for an app: ink glyph when Glaze has one (icon_style = ink), else
-/// the theme icon from the .desktop entry, else a generic window glyph.
+/// The icon for an app from the selected icon style or its desktop entry.
 pub fn app_icon(ctx: &Ctx, app_id: &str, app: Option<&AppEntry>) -> gtk4::Widget {
     app_icon_sized(ctx, app_id, app, ctx.icon_px())
 }
@@ -606,16 +608,46 @@ pub fn app_icon_tinted(
             return icons::icon(name, icons::fallback_for(name), px, ink, ctx.stroke());
         }
     }
-    if let Some(icon) = app.and_then(|a| a.icon.clone()) {
-        let theme = gtk4::IconTheme::for_display(&gdk::Display::default().expect("display"));
-        if theme.has_icon(&icon) || icon.starts_with('/') {
-            let img = if icon.starts_with('/') {
-                gtk4::Image::from_file(&icon)
-            } else {
-                gtk4::Image::from_icon_name(&icon)
-            };
-            img.set_pixel_size(px);
-            return img.upcast();
+    let theme = gtk4::IconTheme::for_display(&gdk::Display::default().expect("display"));
+    let icon = app.and_then(|app| app.icon.as_deref());
+    if let Some(path) = icon.filter(|name| name.starts_with('/')) {
+        let image = gtk4::Image::from_file(path);
+        image.set_pixel_size(px);
+        return image.upcast();
+    }
+    let paper =
+        ctx.cfg.appearance.icon_style == IconStyle::Paper && theme.theme_name().as_str() == "Paper";
+    let paper_alias = if paper {
+        match icon.unwrap_or(app_id) {
+            "org.mozilla.firefox" => Some("firefox"),
+            "org.mozilla.firefox-nightly" => Some("firefox-nightly"),
+            "org.chromium.Chromium" => Some("chromium"),
+            "com.google.Chrome" => Some("google-chrome"),
+            "foot" | "footclient" => Some("utilities-terminal"),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let paper_fallback = if paper {
+        match icons::app_icon_name(app_id, &cats) {
+            Some("terminal") => Some("utilities-terminal"),
+            Some("folder") => Some("system-file-manager"),
+            Some("browser") => Some("web-browser"),
+            Some("settings") => Some("preferences-system"),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    for name in [paper_alias, icon, Some(app_id), paper_fallback]
+        .into_iter()
+        .flatten()
+    {
+        if theme.has_icon(name) {
+            let image = gtk4::Image::from_icon_name(name);
+            image.set_pixel_size(px);
+            return image.upcast();
         }
     }
     icons::icon("window-restore", Glyph::Window, px, ink, ctx.stroke())
@@ -1757,6 +1789,10 @@ pub fn menu_item(label: &str, on: impl Fn() + 'static) -> gtk4::Button {
 
 /// Pop up with a short fade (frame-clock spring; instant under reduced motion).
 pub fn animate_popup(pop: &gtk4::Popover, ctx: &Ctx) {
+    if crate::backend::in_glaze_session() {
+        pop.popup();
+        return;
+    }
     let Some(child) = pop.child() else {
         pop.popup();
         return;
@@ -1878,16 +1914,16 @@ impl Tray {
                 TrayItem::StatusNotifier => root.append(&sni),
                 TrayItem::Network => {
                     let (name, tip) = network_state();
-                    root.append(&tray_button(ctx, name, &tip, "network"));
+                    root.append(&tray_button(ctx, name, &tip));
                 }
                 TrayItem::Volume => {
                     if let Some((name, tip)) = volume_state() {
-                        root.append(&tray_button(ctx, name, &tip, "sound"));
+                        root.append(&tray_button(ctx, name, &tip));
                     }
                 }
                 TrayItem::Battery => {
                     if let Some((name, tip)) = battery_state() {
-                        root.append(&tray_button(ctx, name, &tip, "power"));
+                        root.append(&tray_button(ctx, name, &tip));
                     }
                 }
                 TrayItem::Notifications => {
@@ -1913,12 +1949,22 @@ impl Tray {
                     content.append(&title);
                     let sc = gtk4::ScrolledWindow::new();
                     sc.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
-                    sc.set_min_content_height(120);
-                    sc.set_min_content_width(280);
+                    sc.set_min_content_height(100);
+                    sc.set_max_content_height(340);
+                    sc.set_propagate_natural_height(true);
+                    sc.set_min_content_width(320);
                     sc.set_child(Some(&bell_list));
                     content.append(&sc);
-                    let f = ctx.on_mark_all_read.clone();
-                    content.append(&menu_item("Mark all read", move || f()));
+                    let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+                    let f = ctx.notification_action.clone();
+                    actions.append(&menu_item("Mark all read", move || {
+                        f(glaze_common::ipc::Request::MarkNotificationsRead)
+                    }));
+                    let f = ctx.notification_action.clone();
+                    actions.append(&menu_item("Clear all", move || {
+                        f(glaze_common::ipc::Request::DismissNotifications { id: None })
+                    }));
+                    content.append(&actions);
                     pop.set_child(Some(&content));
                     mb.set_popover(Some(&pop));
                     root.append(&mb);
@@ -1986,22 +2032,55 @@ impl Tray {
             let s = gtk4::Label::new(Some(&n.summary));
             s.set_xalign(0.0);
             s.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-            let a = gtk4::Label::new(Some(&n.app_name));
+            s.set_max_width_chars(36);
+            let meta = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+            let time = i64::try_from(n.received_at_unix)
+                .ok()
+                .filter(|t| *t > 0)
+                .and_then(|t| glib::DateTime::from_unix_local(t).ok())
+                .and_then(|date| date.format("%a %H:%M").ok())
+                .map(|t| format!(" · {t}"))
+                .unwrap_or_default();
+            let dot = if snapshot.is_unread(n) { "● " } else { "" };
+            let a = gtk4::Label::new(Some(&format!("{dot}{}{time}", n.app_name)));
             a.add_css_class("glaze-card-sub");
             a.set_xalign(0.0);
+            a.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            a.set_hexpand(true);
+            meta.append(&a);
+            let id = n.id;
+            let f = self.ctx.notification_action.clone();
+            let dismiss = menu_item("×", move || {
+                f(glaze_common::ipc::Request::DismissNotifications { id: Some(id) })
+            });
+            dismiss.set_tooltip_text(Some("Dismiss notification"));
+            meta.append(&dismiss);
+            row.append(&meta);
             row.append(&s);
-            row.append(&a);
+            if !n.body.trim().is_empty() {
+                let body = gtk4::Label::new(Some(&n.body));
+                body.set_xalign(0.);
+                body.set_wrap(true);
+                body.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+                body.set_max_width_chars(38);
+                body.set_lines(4);
+                body.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                body.add_css_class("glaze-card-sub");
+                row.append(&body);
+            }
             self.bell_list.append(&row);
         }
     }
 }
 
-/// A status icon that opens its Settings page (`page`) when clicked.
-fn tray_button(ctx: &Ctx, name: &str, tip: &str, page: &'static str) -> gtk4::Button {
-    let b = gtk4::Button::new();
-    b.connect_clicked(move |_| {
-        crate::classic_menu::run_argv(&["glaze-settings", "--page", page]);
-    });
+#[path = "quick_settings.rs"]
+mod quick_settings;
+
+fn tray_button(ctx: &Ctx, name: &str, tip: &str) -> gtk4::MenuButton {
+    let b = gtk4::MenuButton::new();
+    b.set_has_frame(false);
+    b.set_always_show_arrow(false);
+    b.set_popover(Some(&quick_settings::popover()));
     b.add_css_class("glaze-tray-button");
     b.set_tooltip_text(Some(tip));
     b.set_child(Some(&icons::icon(
@@ -2117,7 +2196,7 @@ pub fn now_parts() -> ClockParts {
     }
 }
 
-fn clock(pcfg: &PanelConfig, vertical: bool) -> gtk4::MenuButton {
+fn clock(ctx: &Ctx, pcfg: &PanelConfig, vertical: bool) -> gtk4::MenuButton {
     let button = gtk4::MenuButton::new();
     button.add_css_class("glaze-clock");
     button.set_has_frame(false);
@@ -2136,12 +2215,45 @@ fn clock(pcfg: &PanelConfig, vertical: bool) -> gtk4::MenuButton {
         col.append(&date);
     }
     button.set_child(Some(&col));
+    let (direction, offset) = match pcfg.position {
+        PanelPosition::Top => (gtk4::ArrowType::Down, (0, 8)),
+        PanelPosition::Bottom => (gtk4::ArrowType::Up, (0, -8)),
+        PanelPosition::Left => (gtk4::ArrowType::Right, (8, 0)),
+        PanelPosition::Right => (gtk4::ArrowType::Left, (-8, 0)),
+    };
+    button.set_direction(direction);
     let cal = gtk4::Calendar::new();
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    card.add_css_class("glaze-menu-card");
+    card.append(&cal);
     let pop = gtk4::Popover::new();
     pop.add_css_class("glaze-popover");
+    pop.add_css_class("glaze-calendar-popover");
     pop.set_has_arrow(false);
-    pop.set_child(Some(&cal));
+    pop.set_child(Some(&card));
     button.set_popover(Some(&pop));
+    pop.set_position(popover_position(pcfg.position));
+    pop.set_offset(offset.0, offset.1);
+
+    let host = button.downgrade();
+    let motion = ctx.motion;
+    let log = ctx.cfg.motion.log_frame_times;
+    let duration = f64::from(ctx.tokens.metrics.motion_menu_ms);
+    pop.connect_map(move |_| {
+        if crate::backend::in_glaze_session() {
+            return;
+        }
+        let Some(host) = host.upgrade() else { return };
+        let card = card.clone();
+        Animator::new("calendar", &host, motion, log).animate(
+            "opacity",
+            0.0,
+            1.0,
+            duration,
+            move |v| card.set_opacity(v),
+            None,
+        );
+    });
     let pcfg = pcfg.clone();
     let tip_target = button.clone();
     let last = RefCell::new(String::new());

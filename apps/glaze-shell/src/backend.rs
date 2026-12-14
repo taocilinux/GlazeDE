@@ -98,7 +98,7 @@ fn select_backend(cfg: &GlazeConfig) -> Option<Rc<dyn Backend>> {
 }
 
 /// True when the session says Glaze's compositor runs it.
-fn in_glaze_session() -> bool {
+pub(crate) fn in_glaze_session() -> bool {
     std::env::var("GLAZE_COMPOSITOR_SOCKET").is_ok_and(|s| !s.is_empty())
         || std::env::var("GLAZE_COMPOSITOR_BACKEND").is_ok_and(|s| s == "glaze")
 }

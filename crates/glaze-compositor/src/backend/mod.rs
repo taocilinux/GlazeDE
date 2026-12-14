@@ -63,8 +63,12 @@ impl BackendData {
 
 /// Run after every event-loop dispatch.
 pub fn post_dispatch(state: &mut State) {
-    if matches!(state.backend, Some(BackendData::Udev(_))) {
-        udev::render_pending(state);
+    match state.backend.as_ref() {
+        Some(BackendData::Udev(_)) => udev::render_pending(state),
+        Some(BackendData::Winit(data)) => {
+            winit::request_redraw_before_monitor_is_known(state, data)
+        }
+        None => {}
     }
 }
 

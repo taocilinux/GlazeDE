@@ -346,7 +346,12 @@ pub fn popup(
             glib::idle_add_local_once(move || p.unparent());
         });
     }
-    // Open: fade + 6 px slide away from the anchor.
+    if crate::backend::in_glaze_session() {
+        pop.popup();
+        pop.grab_focus();
+        return pop;
+    }
+    // Sway fallback.
     let card = m.cols.borrow()[0].card.clone();
     card.set_opacity(0.0);
     pop.popup();

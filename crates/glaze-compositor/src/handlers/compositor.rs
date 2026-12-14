@@ -42,10 +42,17 @@ impl CompositorHandler for State {
             .compositor_state
     }
 
+    fn destroyed(&mut self, surface: &WlSurface) {
+        use smithay::reexports::wayland_server::Resource;
+        self.ghost_popup(surface);
+        self.layer_seen.remove(&surface.id());
+    }
+
     fn commit(&mut self, surface: &WlSurface) {
+        use smithay::reexports::wayland_server::Resource;
         // A popup unmapping (NULL buffer): snapshot it for the close
         // animation before the buffer handler drops its texture.
-        if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface) {
+        if self.popup_frames.contains_key(&surface.id()) {
             let unmapping = with_states(surface, |st| {
                 matches!(
                     st.cached_state
@@ -56,7 +63,7 @@ impl CompositorHandler for State {
                 )
             });
             if unmapping {
-                self.ghost_popup(&popup);
+                self.ghost_popup(surface);
             }
         }
         if self.dnd_icon.as_ref() == Some(surface) {
@@ -138,6 +145,9 @@ impl State {
         // in flight, e.g. right after a snap) must not undo the new size.
         let caught_up = toplevel.current_state().size == toplevel.with_pending_state(|s| s.size);
         if !caught_up {
+            if size_changed {
+                self.refresh_titles();
+            }
             return;
         }
         if size_changed && !self.wm.is_tiled(&id) {

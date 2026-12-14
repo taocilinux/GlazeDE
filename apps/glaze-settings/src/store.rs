@@ -71,6 +71,7 @@ pub struct Store {
     backed_up: bool,
     /// Set when `config.toml` exists but does not parse; writes are refused.
     read_only: Option<String>,
+    extra_error: Option<String>,
     last_backup: Option<PathBuf>,
 }
 
@@ -255,7 +256,10 @@ impl Store {
             Ok(d) => (d, None),
             Err(e) => (DocumentMut::new(), Some(e)),
         };
-        let extra = read_doc(&extra_path).unwrap_or_default();
+        let (extra, extra_error) = match read_doc(&extra_path) {
+            Ok(d) => (d, None),
+            Err(e) => (DocumentMut::new(), Some(e)),
+        };
         Store {
             main_stamp: stamp(&main_path),
             extra_stamp: stamp(&extra_path),
@@ -267,6 +271,7 @@ impl Store {
             undo: Vec::new(),
             backed_up: false,
             read_only,
+            extra_error,
             last_backup: None,
         }
     }
@@ -339,11 +344,19 @@ impl Store {
             changed = true;
         }
         if stamp(&self.extra_path) != self.extra_stamp {
-            if let Ok(d) = read_doc(&self.extra_path) {
-                self.extra = d;
+            match read_doc(&self.extra_path) {
+                Ok(d) => {
+                    self.extra = d;
+                    self.extra_error = None;
+                }
+                Err(e) => self.extra_error = Some(e),
             }
             self.extra_stamp = stamp(&self.extra_path);
             changed = true;
+        }
+        if changed {
+            // Snapshots describe complete documents from the previous revision.
+            self.undo.clear();
         }
         changed
     }
@@ -443,6 +456,18 @@ impl Store {
                 ));
             }
         }
+        if let Some(reason) = &self.extra_error {
+            if changes.iter().any(|c| {
+                matches!(
+                    c,
+                    Change::Set(Doc::Extra, ..) | Change::Remove(Doc::Extra, _)
+                )
+            }) {
+                return Err(format!(
+                    "Cannot edit settings.toml until it is repaired ({reason})"
+                ));
+            }
+        }
         let before = self.snapshot(label);
         let before_errors: Vec<String> = self
             .loaded()
@@ -524,18 +549,24 @@ impl Store {
 
     /// Revert the last change. Returns its label.
     pub fn undo(&mut self) -> Result<Option<String>, String> {
+        self.refresh_if_changed();
         let Some(s) = self.undo.pop() else {
             return Ok(None);
         };
-        self.refresh_if_changed();
         let current = self.snapshot("");
+        let mut docs = Vec::new();
+        if s.main != current.main {
+            docs.push(Doc::Main);
+        }
+        if s.extra != current.extra {
+            docs.push(Doc::Extra);
+        }
         self.restore(&s);
-        if let Err(e) = self.write(&[Doc::Main, Doc::Extra]) {
+        if let Err(e) = self.write(&docs) {
             self.restore(&current);
             self.undo.push(s);
             return Err(e);
         }
-        self.read_only = None;
         Ok(Some(s.label))
     }
 
@@ -660,6 +691,33 @@ pub(crate) mod tests {
             .unwrap_err();
         assert!(!err.is_empty());
         assert!(!s.can_undo());
+    }
+
+    #[test]
+    fn undo_does_not_replace_external_edits_or_broken_files() {
+        let d = tmp_dir("external-undo");
+        let mut s = store(&d);
+        s.set(Doc::Extra, "windows.gaps", 4.into(), "Gaps").unwrap();
+        std::fs::write(s.main_path(), "[broken").unwrap();
+        assert_eq!(s.undo().unwrap(), None);
+        s.set(Doc::Extra, "windows.gaps", 8.into(), "Gaps").unwrap();
+        s.undo().unwrap();
+        assert!(s.read_only().is_some());
+        assert_eq!(std::fs::read_to_string(s.main_path()).unwrap(), "[broken");
+    }
+
+    #[test]
+    fn broken_extra_is_preserved_until_repaired() {
+        let d = tmp_dir("broken-extra");
+        std::fs::write(d.join("settings.toml"), "[broken").unwrap();
+        let mut s = store(&d);
+        assert!(s.set(Doc::Extra, "windows.gaps", 4.into(), "Gaps").is_err());
+        s.set(Doc::Main, "panel.clock_24h", false.into(), "Clock")
+            .unwrap();
+        s.undo().unwrap();
+        assert_eq!(std::fs::read_to_string(s.extra_path()).unwrap(), "[broken");
+        std::fs::remove_file(s.extra_path()).unwrap();
+        s.set(Doc::Extra, "windows.gaps", 4.into(), "Gaps").unwrap();
     }
 
     #[test]

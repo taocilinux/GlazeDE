@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Glaze Files
+Comment=Browse files and folders
+Type=Application
+Exec=glaze-files %U
+TryExec=glaze-files
+Icon=system-file-manager
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;

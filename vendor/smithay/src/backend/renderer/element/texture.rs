@@ -618,9 +618,9 @@ where
     }
 
     fn src(&self) -> Rectangle<f64, Buffer> {
-        let size = self.logical_size();
+        let buffer_size = self.texture.size().to_logical(self.scale, self.transform);
         self.src()
-            .to_buffer(self.scale as f64, self.transform, &size.to_f64())
+            .to_buffer(self.scale as f64, self.transform, &buffer_size.to_f64())
     }
 
     fn damage_since(&self, scale: Scale<f64>, commit: Option<CommitCounter>) -> DamageSet<i32, Physical> {

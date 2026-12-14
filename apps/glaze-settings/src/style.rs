@@ -169,7 +169,7 @@ list.fs-nav > row.fs-dim {{ opacity: 0.45; }}
 .fs-search image {{ color: @glaze_text_secondary; }}
 
 /* Pages */
-.fs-page {{ margin: 22px 24px 32px; }}
+.fs-page {{ margin: 16px 20px 24px; }}
 .fs-desktop-preview {{
   border: {swc} solid @glaze_border; border-radius: {cr}px;
 }}
@@ -179,13 +179,13 @@ list.fs-nav > row.fs-dim {{ opacity: 0.45; }}
   border: {sw} solid @glaze_border;
   border-radius: {cr}px;
 }}
-.fs-card-head {{ padding: 12px 16px 8px 16px; }}
+.fs-card-head {{ padding: 9px 16px 5px; }}
 .fs-card-title {{ font-family: {ui}; font-weight: 500; font-size: {ct:.2}pt; }}
 .fs-card-note {{ color: @glaze_text_secondary; font-size: {small:.2}pt; }}
 .fs-advanced > title {{ padding: 6px 4px; color: @glaze_text_secondary; font-family: {display}; font-weight: 400; font-size: {ct:.2}pt; }}
 .fs-advanced > title:hover {{ color: @glaze_text_primary; }}
 .fs-sep {{ background-color: alpha(@glaze_border, 0.7); min-height: {sw}; margin: 0 16px; }}
-.fs-row {{ padding: 9px 16px; min-height: 30px; transition: background-color {menu}ms {ease}; border-radius: {cr}px; }}
+.fs-row {{ padding: 6px 16px; min-height: 30px; transition: background-color {menu}ms {ease}; border-radius: {cr}px; }}
 .fs-row.fs-flash {{ background-color: @glaze_accent_soft; }}
 .fs-row-title {{ color: @glaze_text_primary; }}
 .fs-row-sub {{ color: @glaze_text_secondary; font-size: {small:.2}pt; }}

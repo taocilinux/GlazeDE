@@ -58,6 +58,13 @@ pub trait Backend: Send {
         ))
     }
 
+    /// Toggle the compositor's task overview.
+    fn toggle_overview(&self) -> Result<(), BackendError> {
+        Err(BackendError::Unsupported(
+            "this backend has no compositor overview",
+        ))
+    }
+
     /// Focus a window by backend id.
     fn activate_window(&self, _id: &str) -> Result<(), BackendError> {
         Err(BackendError::Unsupported(

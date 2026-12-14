@@ -297,6 +297,18 @@ mod tests {
             after.notifications.iter().all(|n| !after.is_unread(n)),
             "none are unread after marking"
         );
+        client
+            .request_expect_ok(&Request::DismissNotifications {
+                id: Some(after.notifications[0].id),
+            })
+            .unwrap();
+        let left = poll_status(&mut client).unwrap();
+        assert_eq!(left.notifications.len(), 1);
+        assert_eq!(left.notifications[0].summary, "Update ready");
+        client
+            .request_expect_ok(&Request::DismissNotifications { id: None })
+            .unwrap();
+        assert!(poll_status(&mut client).unwrap().notifications.is_empty());
     }
 
     #[test]

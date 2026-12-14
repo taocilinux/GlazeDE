@@ -357,7 +357,7 @@ impl Shell {
                     s.save_pins(pins);
                 }
             }),
-            on_mark_all_read: Rc::new(mark_all_read),
+            notification_action: Rc::new(notification_action),
             refresh: Rc::new(move || {
                 if let Some(s) = me2.upgrade() {
                     s.schedule_refresh();
@@ -372,6 +372,7 @@ impl Shell {
             p.destroy();
         }
         let ctx = self.ctx();
+        crate::icons::apply_theme(ctx.cfg.appearance.icon_style);
         crate::menu::set_context(&ctx);
         crate::toast::set_context(
             &ctx,
@@ -1073,16 +1074,14 @@ fn is_config_like(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()) == Some("toml")
 }
 
-fn mark_all_read() {
+fn notification_action(request: glaze_common::ipc::Request) {
     #[cfg(unix)]
-    {
-        use glaze_shell_core::socket_client::UnixSocketClient;
-        let mut client = UnixSocketClient::new();
-        match glaze_shell_core::status_feed::mark_all_read(&mut client) {
-            Ok(()) => eprintln!("[glaze-shell] notifications marked read"),
-            Err(e) => eprintln!("[glaze-shell] could not mark notifications read: {e}"),
+    std::thread::spawn(move || {
+        use glaze_shell_core::socket_client::{ControlClient, UnixSocketClient};
+        if let Err(e) = UnixSocketClient::new().request_expect_ok(&request) {
+            eprintln!("[glaze-shell] notification action failed: {e}");
         }
-    }
+    });
 }
 
 /// The screen edges a panel is anchored to for each configured position.

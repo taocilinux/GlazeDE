@@ -114,7 +114,9 @@ pub fn attach(button: &gtk4::Button, ctx: &Ctx, position: PanelPosition) -> Box<
     pop.add_css_class("glaze-popover");
     pop.add_css_class("glaze-classic-menu");
     pop.set_has_arrow(false);
-    pop.set_autohide(true);
+    // The layer-shell catcher handles outside clicks. A GTK autohide grab
+    // would dismiss the popup before the Start button can animate it closed.
+    pop.set_autohide(!gtk4_layer_shell::is_supported());
     pop.set_parent(button);
     pop.set_position(panel_ui::popover_position(position));
     pop.set_halign(gtk4::Align::Start);
@@ -227,10 +229,10 @@ pub fn attach(button: &gtk4::Button, ctx: &Ctx, position: PanelPosition) -> Box<
         button.connect_clicked(move |_| {
             // A click on Start while the menu is open first dismisses the
             // popup (autohide grab), then arrives here: do not reopen it.
-            let just_closed = m
-                .closed_at
-                .get()
-                .is_some_and(|t| t.elapsed() < Duration::from_millis(250));
+            let just_closed = m.pop.is_autohide()
+                && m.closed_at
+                    .get()
+                    .is_some_and(|t| t.elapsed() < Duration::from_millis(250));
             if m.pop.is_visible() {
                 m.close();
             } else if just_closed {
@@ -471,7 +473,11 @@ impl Classic {
         // Start fully "down and transparent", then pop up: the surface has
         // its final size from the first frame.
         self.travel.set(28.0);
-        self.apply_progress(0.0);
+        self.apply_progress(if crate::backend::in_glaze_session() {
+            1.0
+        } else {
+            0.0
+        });
         let weak = Rc::downgrade(self);
         crate::catcher::guard(
             &self.pop,
@@ -487,6 +493,9 @@ impl Classic {
             t0.elapsed().as_secs_f64() * 1000.0
         );
         self.entry.grab_focus();
+        if crate::backend::in_glaze_session() {
+            return;
+        }
         // Windows 11 style: slide up 28 px with a critically damped spring
         // (decelerates, no overshoot) over ~220 ms. One progress value.
         let me = Rc::downgrade(self);
@@ -524,6 +533,10 @@ impl Classic {
             return;
         }
         self.close_submenus_from(1);
+        if crate::backend::in_glaze_session() {
+            self.pop.popdown();
+            return;
+        }
         let pop = self.pop.clone();
         let me = Rc::downgrade(self);
         let me2 = self.clone();

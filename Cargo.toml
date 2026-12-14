@@ -23,7 +23,7 @@ members = [
     "crates/glaze-design",
     "crates/taoci-care",
 ]
-exclude = ["apps/glaze-shell", "apps/glaze-settings"]
+exclude = ["apps/glaze-shell", "apps/glaze-settings", "apps/glaze-files"]
 
 [workspace.package]
 version = "0.1.0"

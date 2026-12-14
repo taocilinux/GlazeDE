@@ -7,7 +7,7 @@ It's written in Rust with a GTK4 shell (`gtk4-layer-shell`) and its own Smithay 
 ## Layout
 
 - Compositor and windows: `glaze-compositor` (Smithay, winit and DRM/udev, server-side frames), `glaze-wm` (snapping, tiling, workspaces, keybindings), `glaze-backend` (Glaze socket, Sway IPC, wlr-foreign-toplevel).
-- Shell and apps: `apps/glaze-shell` (panel, start menu, menus, desktop surface) and `apps/glaze-settings`, both separate workspaces because they need GTK4. Their GTK-free logic lives in `glaze-shell-core` and `glaze-desktop`.
+- Shell and apps: `apps/glaze-shell` (panel, start menu, menus, desktop surface), `apps/glaze-settings` and `apps/glaze-files` use separate GTK4 workspaces. Their GTK-free logic lives in `glaze-shell-core` and `glaze-desktop`.
 - Session and services: `glaze-session` (environment, component supervisor, session restore), `glaze-service` (app registry, search, launch, notifications and tray, control socket), `glaze-power`, and the `glaze` CLI in `glaze-cli`.
 - Shared core: `glaze-common` (config, IPC, XDG paths), `glaze-design` (tokens, GTK CSS, motion), `glaze-state`, `glaze-cache`, `glaze-i18n`, `glaze-a11y` (WCAG 2.2 AA contrast audit), plus `taoci-care` for Taoci's self-repair jobs.
 - Artwork: `assets/` (original wallpapers, ink icons, brand SVGs) and `themes/` (bundled theme token files).

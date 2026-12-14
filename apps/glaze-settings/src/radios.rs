@@ -1,4 +1,5 @@
-//! NetworkManager and BlueZ on the system bus.
+//! NetworkManager, standalone iwd and BlueZ on the system bus.
+mod iwd;
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -36,6 +37,7 @@ pub enum Kind {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Radio {
+    backend: &'static str,
     pub path: ObjectPath,
     pub enabled: bool,
     pub available: bool,
@@ -83,6 +85,12 @@ struct ActiveWifi {
     profile: Option<ObjectPath>,
 }
 
+impl Radio {
+    pub fn standalone_iwd(&self) -> bool {
+        self.backend == iwd::IWD
+    }
+}
+
 impl Device {
     pub fn action(&self) -> &'static str {
         if self.connected {
@@ -122,7 +130,26 @@ impl Service {
             Kind::Wifi => NM,
             Kind::Bluetooth => BLUEZ,
         };
-        Ok(Self { bus, name })
+        let mut service = Self { bus, name };
+        if kind == Kind::Wifi {
+            service.choose_wifi().await?;
+        }
+        Ok(service)
+    }
+
+    pub fn backend_label(&self) -> &'static str {
+        match self.name {
+            NM => "NetworkManager",
+            iwd::IWD => "iwd",
+            _ => "BlueZ",
+        }
+    }
+
+    fn check_radio(&self, radio: &Radio) -> Result<(), String> {
+        if radio.backend != self.name {
+            return Err("The Wi-Fi service changed. Please try again.".into());
+        }
+        Ok(())
     }
 
     pub fn subscriptions(
@@ -130,6 +157,7 @@ impl Service {
         changed: impl Fn() + Clone + 'static,
     ) -> [gio::SignalSubscription; 2] {
         let owner_changed = changed.clone();
+        let bluetooth = self.name == BLUEZ;
         [
             self.bus.subscribe_to_signal(
                 Some(self.name),
@@ -174,9 +202,17 @@ impl Service {
                 Some("org.freedesktop.DBus"),
                 Some("NameOwnerChanged"),
                 None,
-                Some(self.name),
+                None,
                 gio::DBusSignalFlags::NONE,
-                move |_| owner_changed(),
+                move |signal| {
+                    let name = signal.parameters.child_value(0);
+                    if matches!(
+                        (bluetooth, name.str()),
+                        (true, Some(BLUEZ)) | (false, Some(NM | iwd::IWD))
+                    ) {
+                        owner_changed();
+                    }
+                },
             ),
         ]
     }
@@ -249,8 +285,11 @@ impl Service {
     }
 
     pub async fn set_enabled(&self, radio: &Radio, value: bool) -> Result<(), String> {
+        self.check_radio(radio)?;
         let (path, interface, name) = if self.name == NM {
             (NM_PATH, NM, "WirelessEnabled")
+        } else if self.name == iwd::IWD {
+            (radio.path.as_str(), iwd::DEVICE, "Powered")
         } else {
             (radio.path.as_str(), BT_ADAPTER, "Powered")
         };
@@ -268,6 +307,8 @@ impl Service {
     pub async fn state(&self) -> Result<State, String> {
         if self.name == NM {
             self.wifi_state().await
+        } else if self.name == iwd::IWD {
+            self.iwd_state().await
         } else {
             self.bluetooth_state().await
         }
@@ -292,6 +333,7 @@ impl Service {
                 continue;
             }
             let radio = Radio {
+                backend: self.name,
                 path,
                 enabled,
                 available,
@@ -471,6 +513,7 @@ impl Service {
             .filter_map(|(path, interfaces)| {
                 let props = interfaces.get(BT_ADAPTER)?;
                 Some(Radio {
+                    backend: self.name,
                     path: path.clone(),
                     enabled: get::<bool>(props, "Powered").unwrap_or(false),
                     available: true,
@@ -510,6 +553,12 @@ impl Service {
     }
 
     pub async fn scan(&self, radio: &Radio) -> Result<(), String> {
+        self.check_radio(radio)?;
+        if self.name == iwd::IWD {
+            self.call(&radio.path, iwd::STATION, "Scan", None, 6000)
+                .await?;
+            return Ok(());
+        }
         if self.name == BLUEZ {
             self.call(&radio.path, BT_ADAPTER, "StartDiscovery", None, 5000)
                 .await?;
@@ -549,11 +598,15 @@ impl Service {
     }
 
     pub async fn forget(&self, radio: &Radio, device: &Device) -> Result<(), String> {
+        self.check_radio(radio)?;
         match &device.connection {
             Connection::Wifi {
                 saved: Some(profile),
                 ..
             } => {
+                if self.name == iwd::IWD {
+                    return self.iwd_forget(device, profile).await;
+                }
                 if device.connected {
                     let active = self.active_wifi(&radio.path).await?;
                     if active.access_point != device.path
@@ -586,6 +639,7 @@ impl Service {
         device: &Device,
         password: Option<&str>,
     ) -> Result<(), String> {
+        self.check_radio(radio)?;
         match &device.connection {
             Connection::Bluetooth { paired } => {
                 let method = if device.connected {
@@ -609,6 +663,9 @@ impl Service {
                 security,
                 saved,
             } => {
+                if self.name == iwd::IWD {
+                    return self.iwd_connect(radio, device, password).await;
+                }
                 if device.connected {
                     let active = self.active_wifi(&radio.path).await?;
                     if active.access_point != device.path || active.connection.as_str() == "/" {

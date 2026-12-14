@@ -824,7 +824,7 @@ pub const STATIC: &[Entry] = &[
         Network,
         "Connections",
         "Use Wi-Fi",
-        "wireless wlan radio scan internet connect",
+        "wifi wireless wlan radio scan internet connect iwd NetworkManager wpa_supplicant",
         Imm,
     ),
     e(

@@ -33,11 +33,11 @@ Wayland display), the app prints
 | | Animation | Preview, style, speed, window movement and reduced motion. Frame-time logging is under Advanced. |
 | Desktop | Taskbar | Edge, density, auto-hide, window buttons and clock. Advanced holds thickness, section order, tray contents, date format, layout switch and per-display overrides. |
 | | Launcher | Apps and tiles, Classic menu or Compact grid, and pinned apps. Advanced holds layout-specific options and the search result limit. |
-| | Windows | Stacking or tiling. Advanced holds workspace layouts and a reference for Glaze keyboard shortcuts. In a Sway session, this page shows Sway's window controls. |
+| | Windows | Stacking, tiling, desktop gestures and snapping shortcuts. Advanced holds per-desktop layouts and the other shortcuts. In a Sway session, this page shows Sway's window controls. |
 | System | Displays | Per output: resolution, scale, rotation and position through Sway IPC (`swaymsg output`), or `wlr-randr` as a fallback. Apply, then keep or revert within 15 s |
 | | Keyboard | Search and select a layout, then try it in the typing field. Glaze starts with the system layout and applies changes to running apps. |
 | | Sound | Volume and mute through `wpctl` (or `pactl` as a fallback). Without a sound server it shows a "No sound server found" state |
-| | Network | Wi-Fi power, scan, join, disconnect and forget. NetworkManager saves new connections for the current user. Wired connections show addresses. |
+| | Network | Wi-Fi power, scan, join, disconnect and forget. The active manager appears beside Scan. NetworkManager saves new connections for the current user. Standalone iwd manages its own profiles. Wired connections show addresses. |
 | | Bluetooth | Power, scan, pair, connect, disconnect and forget through BlueZ. Settings prompts for a PIN or passkey when the device requires one. |
 | | Power | Batteries from `/sys/class/power_supply` (or a "No battery" state) |
 | | Default apps | Browser, file manager, text editor, image viewer, document viewer and mail, written to `~/.config/mimeapps.list` (XDG). Without an explicit default, the app GIO would pick is shown as "(system choice)" |
@@ -46,6 +46,18 @@ Wayland display), the app prints
 Use **Undo** (Ctrl+Z) or **Reset section…** in the header. Search (Ctrl+F) matches titles, groups and keywords. Enter opens the first result and expands its Advanced section when needed.
 
 Rows marked **saved only** store a value for future use. See [Settings gaps](settings-needs.md).
+
+## Wi-Fi backends
+
+Open **Network** or search for **iwd**. Settings checks the system bus when the panel opens and when services change. A managed NetworkManager Wi-Fi device takes priority, including when NetworkManager uses iwd internally. If iwd is running and NetworkManager manages no Wi-Fi devices, Settings uses iwd directly. The label identifies the service Settings talks to. It cannot tell you which supplicant NetworkManager uses.
+
+Glaze does not install, start or replace a network daemon when you open the panel. On an existing standalone setup, ensure iwd is running, the adapter is in station mode and the system has IP and DNS configuration. A successful wireless connection alone does not guarantee internet access. New personal networks use a temporary password prompt. Enterprise networks need a provisioned iwd profile. Settings currently shows one Wi-Fi adapter.
+
+To check the backend without changing the machine's Wi-Fi, run the integration test from the repository root with Python GObject bindings and dbus-daemon available.
+
+```sh
+cargo test --locked --manifest-path apps/glaze-settings/Cargo.toml standalone_iwd_round_trip -- --ignored
+```
 
 ## Edit a theme
 

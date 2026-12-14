@@ -76,6 +76,9 @@ pub trait ControlTarget {
     fn workspace_count(&self) -> u32;
 
     // --- Glaze shell extensions (M4) --------------------------------------
+    fn set_overview(&mut self, _open: Option<bool>) -> bool {
+        false
+    }
     fn minimize(&mut self, _id: &str) -> bool {
         false
     }
@@ -134,6 +137,10 @@ pub trait ControlTarget {
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ExtRequest {
+    ToggleOverview {
+        #[serde(default)]
+        open: Option<bool>,
+    },
     MinimizeWindow {
         id: String,
     },
@@ -243,6 +250,11 @@ pub fn handle_ext_line(target: &mut dyn ControlTarget, line: &str) -> Option<Ext
     let req: ExtRequest = serde_json::from_str(line.trim()).ok()?;
     Some(match req {
         ExtRequest::Subscribe => ExtReply::Subscribe,
+        ExtRequest::ToggleOverview { open } => ExtReply::Json(if target.set_overview(open) {
+            serde_json::json!({"kind": "ok"})
+        } else {
+            serde_json::json!({"kind": "error", "code": "invalid-request", "message": "task view is unavailable"})
+        }),
         ExtRequest::SetMinimizeRects { namespace, rects } => {
             let ns = namespace.unwrap_or_else(|| "glaze-panel".into());
             ExtReply::Json(if target.set_minimize_rects(&ns, &rects) {

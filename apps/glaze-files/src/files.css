@@ -1,0 +1,13 @@
+window.files, .files .tools, .files .places, .files .status {
+  background: @glaze_canvas;
+  color: @glaze_text_primary;
+}
+.files .tools, .files .places { padding: 10px; }
+.files .tools { border-bottom: 1px solid @glaze_border; }
+.files .places { border-right: 1px solid @glaze_border; }
+.files searchentry { margin: 8px 12px; }
+.files listview { background: @glaze_surface_raised; color: @glaze_text_primary; }
+.files listview row { padding: 5px 12px; }
+.files listview row:hover, .files .places button:hover { background: @glaze_surface_sunken; }
+.files listview row:selected { background: @glaze_accent_soft; color: @glaze_accent_soft_text; }
+.files .status { padding: 6px 12px; border-top: 1px solid @glaze_border; }

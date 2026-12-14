@@ -39,6 +39,11 @@ impl WlrLayerShellHandler for State {
 
     fn new_popup(&mut self, _parent: WlrLayerSurface, popup: PopupSurface) {
         self.unconstrain_popup(&popup);
+        // xdg_shell::new_popup already queued parentless surfaces. Smithay
+        // attaches them on commit after layer_shell supplies the parent.
+        if self.popups.find_popup(popup.wl_surface()).is_some() {
+            return;
+        }
         if let Err(e) = self.popups.track_popup(PopupKind::Xdg(popup)) {
             warn!(%e, "failed to track layer popup");
         }
@@ -62,7 +67,12 @@ impl WlrLayerShellHandler for State {
                 // snapshot (the bar, the desktop and the transparent click
                 // catcher just go; see `render::layer_animates`).
                 let ns = layer.namespace().to_owned();
-                if let (Some(g), true) = (geo, crate::render::layer_animates(&ns)) {
+                let motion =
+                    self.layer_seen
+                        .remove(&smithay::reexports::wayland_server::Resource::id(
+                            surface.wl_surface(),
+                        ));
+                if let (Some(g), Some(motion)) = (geo, motion) {
                     let out_loc = self
                         .space
                         .output_geometry(&output)
@@ -80,10 +90,11 @@ impl WlrLayerShellHandler for State {
                         .map(|b| b.capture_surface(surface.wl_surface()))
                         .unwrap_or_default();
                     let now = self.now();
-                    let anim = crate::anim::WindowAnim::close_popup(rest, now, &self.motion);
+                    let anim = motion.close(rest, now, &self.motion);
                     info!(namespace = %ns, surfaces = surfaces.len(), "layer close animation");
                     if !surfaces.is_empty() && !anim.is_done(now) {
                         self.ghosts.push(crate::state::Ghost {
+                            popup_parent: None,
                             rest,
                             insets: crate::frame::Insets::NONE,
                             surfaces,
@@ -94,11 +105,6 @@ impl WlrLayerShellHandler for State {
                     }
                 }
                 layer_map_for_output(&output).unmap_layer(&layer);
-                // A later surface with the same id fades in again.
-                self.layer_seen
-                    .remove(&smithay::reexports::wayland_server::Resource::id(
-                        surface.wl_surface(),
-                    ));
             }
         }
         // Give keyboard focus back to the windows.
