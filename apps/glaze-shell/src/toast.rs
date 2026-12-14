@@ -88,11 +88,16 @@ pub fn show(title: &str, body: &str) {
     text.append(&b);
     card.append(&text);
     window.set_child(Some(&card));
+    // Glaze animates the whole layer, including the close snapshot.
+    let mut motion = ctx.motion;
+    if crate::backend::in_glaze_session() {
+        motion.duration_scale = 0.0;
+    }
     card.set_opacity(0.0);
     window.present();
     OPEN.with(|o| o.borrow_mut().push(window.clone()));
 
-    let anim = Animator::new("toast", &card, ctx.motion, ctx.cfg.motion.log_frame_times);
+    let anim = Animator::new("toast", &card, motion, ctx.cfg.motion.log_frame_times);
     let c = card.clone();
     anim.animate(
         "o",

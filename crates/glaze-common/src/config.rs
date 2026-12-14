@@ -71,12 +71,14 @@ pub enum CompositorBackend {
     None,
 }
 
-/// Glyph style for app/tray icons on the taskbar.
+/// Icon style for apps, folders, and tray icons in the shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum IconStyle {
-    /// Glaze ink-outline glyphs where one exists, the icon theme otherwise.
+    /// Paper desktop icons, with the system theme as a fallback.
     #[default]
+    Paper,
+    /// Glaze ink-outline glyphs where one exists, the icon theme otherwise.
     Ink,
     /// Always the system icon theme (.desktop `Icon=`).
     System,
@@ -158,7 +160,7 @@ impl Default for AppearanceConfig {
             radius: None,
             stroke_weight: None,
             shadow_strength: None,
-            icon_style: IconStyle::Ink,
+            icon_style: IconStyle::default(),
             texture: "grain".into(),
             texture_intensity: 0.5,
             reduced_effects: false,

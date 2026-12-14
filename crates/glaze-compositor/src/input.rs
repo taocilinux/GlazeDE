@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 
 use glaze_wm::{detect_zone, Key, Mods, Rect};
 use smithay::backend::input::{
-    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent, Switch,
+    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
+    GestureEndEvent, GestureSwipeUpdateEvent as SwipeUpdate, InputBackend, InputEvent, KeyState,
+    KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent, Switch,
     SwitchState, SwitchToggleEvent,
 };
 use smithay::desktop::{layer_map_for_output, WindowSurfaceType};
@@ -26,7 +27,8 @@ use smithay::utils::{Logical, Point, Serial, SERIAL_COUNTER};
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
 use tracing::info;
 
-use crate::frame::{self, Button, Edges, FramePart};
+use crate::anim::{AnimKind, RectF, WindowAnim};
+use crate::frame::{Button, Edges, FramePart};
 use crate::state::State;
 
 const BTN_LEFT: u32 = 0x110;
@@ -119,6 +121,8 @@ pub enum CompAction {
     Minimize,
     RestoreLastMinimized,
     ToggleFullscreen,
+    SnapLayouts,
+    ToggleOverview,
     ToggleFloating,
     Terminal,
     Exit,
@@ -132,6 +136,8 @@ pub fn comp_binding(m: Mods, key: &Key) -> Option<CompAction> {
     let super_shift = m.super_ && m.shift && !m.ctrl && !m.alt;
     let super_ctrl = m.super_ && m.ctrl && !m.shift && !m.alt;
     Some(match key {
+        Key::Char('z') if only_super => CompAction::SnapLayouts,
+        Key::Space if super_ctrl => CompAction::ToggleOverview,
         Key::Down if only_super => CompAction::RestoreOrMinimize,
         Key::Left if super_shift => CompAction::Snap(TopLeft),
         Key::Right if super_shift => CompAction::Snap(TopRight),
@@ -194,10 +200,88 @@ pub fn process_input_event<B: InputBackend>(state: &mut State, event: InputEvent
         }
         InputEvent::PointerButton { event } => on_button::<B>(state, event),
         InputEvent::PointerAxis { event } => on_axis::<B>(state, event),
+        InputEvent::GestureSwipeBegin { event } => swipe_begin(state, event.fingers()),
+        InputEvent::GestureSwipeUpdate { event } => {
+            swipe_update(
+                state,
+                <B::GestureSwipeUpdateEvent as SwipeUpdate<B>>::delta(&event),
+            );
+        }
+        InputEvent::GestureSwipeEnd { event } => swipe_end(state, event.cancelled()),
         InputEvent::SwitchToggle { event } if event.switch() == Some(Switch::Lid) => {
             state.on_lid(event.state() == SwitchState::On);
         }
         _ => {}
+    }
+}
+
+pub(crate) fn swipe_begin(state: &mut State, fingers: u32) {
+    state.snap_panel = None;
+    state.overview_swipe =
+        (fingers == 3 && !state.locked && state.overview_press.is_none()).then(Point::default);
+}
+
+pub(crate) fn swipe_update(state: &mut State, delta: Point<f64, Logical>) {
+    if let Some(total) = state.overview_swipe.as_mut() {
+        *total += delta;
+        let total = *total;
+        if state.overview_drag.is_some()
+            || (total.y.abs() >= 12.0 && total.y.abs() > total.x.abs() * 1.15)
+        {
+            crate::render::overview::swipe(state, total.y);
+        } else {
+            crate::workspace_slide::update(state, total.x, total.y);
+        }
+    }
+}
+
+pub(crate) fn swipe_end(state: &mut State, cancelled: bool) {
+    let Some(delta) = state.overview_swipe.take() else {
+        return;
+    };
+    if let Some((original, _)) = state.overview_drag {
+        let open = if cancelled || delta.y.abs() < 55.0 {
+            original
+        } else {
+            delta.y < 0.0
+        };
+        crate::render::overview::set_open(state, open);
+        return;
+    }
+    if crate::workspace_slide::finish(state, cancelled) || cancelled {
+        return;
+    }
+    if delta.y.abs() >= 55.0 && delta.y.abs() > delta.x.abs() {
+        crate::render::overview::set_open(state, delta.y < 0.0);
+    } else if delta.x.abs() >= 55.0 && delta.x.abs() > delta.y.abs() {
+        crate::workspace_slide::change(state, delta.x);
+    }
+}
+
+/// A host focus change may swallow releases for keys that were held.
+pub(crate) fn release_nested_keys(state: &mut State) {
+    state.lone_super = None;
+    state.lone_super_fire = false;
+    let Some(keyboard) = state.seat.get_keyboard() else {
+        return;
+    };
+    let suppressed = std::mem::take(&mut state.suppressed_keys);
+    let time = state.now().as_millis() as u32;
+    for key in keyboard.pressed_keys() {
+        keyboard.input(
+            state,
+            key,
+            KeyState::Released,
+            SERIAL_COUNTER.next_serial(),
+            time,
+            |_, _, _| {
+                if suppressed.contains(&key) {
+                    FilterResult::Intercept(())
+                } else {
+                    FilterResult::Forward
+                }
+            },
+        );
     }
 }
 
@@ -272,6 +356,44 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
                     (sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32,
                 ));
             }
+            if state.snap_panel.take().is_some() {
+                state.needs_redraw = true;
+                if sym == keysyms::KEY_Escape {
+                    state.suppressed_keys.push(keycode);
+                    return FilterResult::Intercept(KeyAction::Swallow);
+                }
+            }
+            // The Apple Mission Control action is KEY_SCALE (XKB XF86LaunchA).
+            // Plain F3 stays available to clients.
+            let mission_control = !m.ctrl
+                && !m.alt
+                && !m.super_
+                && !m.shift
+                && matches!(sym, keysyms::KEY_XF86LaunchA | keysyms::KEY_XF86TaskPane);
+            if mission_control
+                || (m.super_ && m.ctrl && !m.alt && !m.shift && sym == keysyms::KEY_space)
+            {
+                state.lone_super = None;
+                state.suppressed_keys.push(keycode);
+                return FilterResult::Intercept(KeyAction::Comp(CompAction::ToggleOverview));
+            }
+            if state.overview {
+                state.lone_super = None;
+                state.suppressed_keys.push(keycode);
+                if sym == keysyms::KEY_Escape {
+                    crate::render::overview::close(state);
+                } else if !m.ctrl && !m.alt {
+                    let tab =
+                        m.super_ && matches!(sym, keysyms::KEY_Tab | keysyms::KEY_ISO_Left_Tab);
+                    let current = state.wm.active_workspace();
+                    if sym == keysyms::KEY_Left || (tab && m.shift) {
+                        crate::workspace_slide::select(state, current.saturating_sub(1));
+                    } else if sym == keysyms::KEY_Right || tab {
+                        crate::workspace_slide::select(state, current + 1);
+                    }
+                }
+                return FilterResult::Intercept(KeyAction::Swallow);
+            }
             for key in shortcut_keys(&handle, m) {
                 if let Some(action) = comp_binding(m, &key) {
                     state.suppressed_keys.push(keycode);
@@ -309,6 +431,14 @@ fn apply_comp_action(state: &mut State, action: CompAction) {
     info!(?action, "key binding");
     let focused = state.wm.focused().map(str::to_owned);
     match action {
+        CompAction::SnapLayouts => {
+            if let Some(id) = focused {
+                crate::render::snap_ui::open(state, id);
+            }
+        }
+        CompAction::ToggleOverview => {
+            crate::render::overview::set_open(state, !state.overview);
+        }
         CompAction::Terminal => {
             let term = std::env::var("TERMINAL").unwrap_or_else(|_| "foot".into());
             state.spawn(&term);
@@ -368,6 +498,9 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
         }
         return None;
     }
+    if state.snap_panel.is_some() || state.overview || state.workspace_slide.is_some() {
+        return None;
+    }
     let output = state.output.as_ref()?;
     let output_geo = state.space.output_geometry(output)?;
     let map = layer_map_for_output(output);
@@ -408,6 +541,7 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
             }
         }
     }
+    let now = state.now();
     for entry in state.windows.iter().rev() {
         let (Some(id), Some(rest)) = (entry.id.as_deref(), entry.rest) else {
             continue;
@@ -415,30 +549,38 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
         if !entry.shown || state.space.element_location(&entry.window).is_none() {
             continue;
         }
-        let loc = state.space.element_location(&entry.window)?;
-        // Client surfaces and popups first (popups may extend past the frame).
-        if let Some((surface, sloc)) = entry
-            .window
-            .surface_under(pos - loc.to_f64(), WindowSurfaceType::ALL)
-        {
-            return Some(Under::Surface(surface, (sloc + loc).to_f64()));
+        let geometry = crate::render::WindowGeometry::new(
+            entry,
+            rest,
+            &state.wm,
+            state.resizing.as_ref(),
+            state.motion,
+            now,
+        );
+        let point = geometry.surface_point(pos, entry);
+        let surface_at = |kind| {
+            entry
+                .window
+                .surface_under(point, kind)
+                .map(|(surface, loc)| Under::Surface(surface, pos - point + loc.to_f64()))
+        };
+        let subsurfaces = WindowSurfaceType::SUBSURFACE;
+        if let Some(hit) = surface_at(WindowSurfaceType::POPUP | subsurfaces) {
+            return Some(hit);
         }
-        if entry.ssd {
-            let resizable = !state
-                .wm
-                .get(id)
-                .is_some_and(|w| w.maximized || w.fullscreen);
-            if let Some(part) = frame::hit_test(
-                rest.w,
-                rest.h,
-                pos.x.floor() as i32 - rest.x,
-                pos.y.floor() as i32 - rest.y,
-                resizable,
-            ) {
-                if part != FramePart::Client {
-                    return Some(Under::Frame(id.to_owned(), part));
-                }
-            }
+        let resizable = !state
+            .wm
+            .get(id)
+            .is_some_and(|w| w.maximized || w.fullscreen);
+        let frame_hit = geometry.frame_hit(pos, resizable);
+        if let Some(part @ FramePart::Button(_)) = frame_hit {
+            return Some(Under::Frame(id.to_owned(), part));
+        }
+        if let Some(hit) = surface_at(WindowSurfaceType::TOPLEVEL | subsurfaces) {
+            return Some(hit);
+        }
+        if let Some(part) = frame_hit.filter(|part| *part != FramePart::Client) {
+            return Some(Under::Frame(id.to_owned(), part));
         }
     }
     layer_hit(&[Layer::Bottom, Layer::Background])
@@ -478,7 +620,7 @@ fn on_motion(state: &mut State, pos: Point<f64, Logical>, time: u32) {
     if state.frame_cursor != cursor {
         state.frame_cursor = cursor;
     }
-    if state.software_cursor {
+    if state.software_cursor || state.snap_panel.is_some() || state.overview {
         state.needs_redraw = true;
     }
     let focus = match hit {
@@ -507,6 +649,24 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
     let button_state = event.state();
     let time = Event::time_msec(&event);
     state.lone_super = None;
+    if button_state == ButtonState::Released && state.snap_release == Some(button) {
+        state.snap_release = None;
+        return;
+    }
+    if !state.locked && state.snap_panel.is_some() && button_state == ButtonState::Pressed {
+        state.snap_release = Some(button);
+        crate::render::snap_ui::click(state, button == BTN_LEFT);
+        return;
+    }
+    if state.workspace_slide.is_some() && !state.locked {
+        return;
+    }
+    if state.overview && !state.locked {
+        if button == BTN_LEFT {
+            crate::render::overview::click(state, button_state == ButtonState::Pressed);
+        }
+        return;
+    }
     let pointer = state.pointer.clone();
 
     // A surface may have appeared under a pointer that has not moved since
@@ -580,6 +740,11 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
         match under(state, state.pointer_location) {
             Some(Under::Frame(id, part)) => {
                 state.activate_window(&id);
+                if button == BTN_RIGHT && matches!(part, FramePart::Button(Button::Maximize)) {
+                    state.snap_release = Some(button);
+                    crate::render::snap_ui::open(state, id);
+                    return;
+                }
                 if button == BTN_LEFT {
                     match part {
                         FramePart::Title => {
@@ -654,16 +819,18 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
 
     if button_state == ButtonState::Released && button == BTN_LEFT {
         // Title-bar button release: act if still over the pressed button.
+        let hit = under(state, state.pointer_location);
         let mut act = None;
         for entry in &mut state.windows {
-            if let (Some(p), Some(id)) = (entry.pressed.take(), entry.id.clone()) {
-                if entry.hovered == Some(p) {
-                    act = Some((id, p));
+            let pressed = entry.pressed.take();
+            if let Some(Under::Frame(id, FramePart::Button(button))) = &hit {
+                if pressed == Some(*button) && entry.id.as_ref() == Some(id) {
+                    act = Some((id.clone(), *button));
                 }
             }
         }
+        state.refresh_titles();
         if let Some((id, b)) = act {
-            state.refresh_titles();
             match b {
                 Button::Minimize => {
                     state.minimize_window(&id);
@@ -676,8 +843,6 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
                     state.close_window(&id);
                 }
             }
-        } else {
-            state.refresh_titles();
         }
     }
 
@@ -699,6 +864,9 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
 }
 
 fn on_axis<B: InputBackend>(state: &mut State, event: B::PointerAxisEvent) {
+    if state.overview && !state.locked {
+        return;
+    }
     let source = event.source();
     let mut frame = AxisFrame::new(Event::time_msec(&event)).source(source);
     for axis in [Axis::Horizontal, Axis::Vertical] {
@@ -779,18 +947,18 @@ pub fn start_move(state: &mut State, seat: &Seat<State>, id: &str, serial: Seria
     let Some(managed) = state.wm.get(id).cloned() else {
         return;
     };
-    // Dragging a maximised or tiled window restores its stacking size under
-    // the pointer, keeping the grab point proportionally.
-    let p = start_data.location;
-    let restore_size = managed.restore.filter(|_| !managed.maximized);
-    let start = if managed.maximized || state.wm.is_tiled(id) || restore_size.is_some() {
-        let rel = ((p.x - rest.x as f64) / rest.w.max(1) as f64).clamp(0.0, 1.0);
-        let s = restore_size.unwrap_or(managed.stacking);
+    // A maximized window may itself have been snapped. Prefer the
+    // original free size in that case. A click alone must not detach it.
+    let start = if managed.maximized || state.wm.is_tiled(id) || managed.restore.is_some() {
+        let p = start_data.location;
+        let free = managed.restore.unwrap_or(managed.stacking);
+        let rel = ((p.x - f64::from(rest.x)) / f64::from(rest.w.max(1))).clamp(0.0, 1.0);
+        let grip_y = (p.y - f64::from(rest.y)).clamp(0.0, f64::from(free.h.max(1) - 1));
         Rect::new(
-            (p.x - s.w as f64 * rel) as i32,
-            (p.y - (p.y - rest.y as f64).min(frame::TITLE_H as f64 / 2.0)) as i32,
-            s.w,
-            s.h,
+            (p.x - f64::from(free.w) * rel).round() as i32,
+            (p.y - grip_y).round() as i32,
+            free.w,
+            free.h,
         )
     } else {
         rest
@@ -799,6 +967,7 @@ pub fn start_move(state: &mut State, seat: &Seat<State>, id: &str, serial: Seria
         start_data,
         id: id.to_owned(),
         start,
+        moved: false,
     };
     pointer.set_grab(state, grab, serial, Focus::Clear);
 }
@@ -871,6 +1040,7 @@ pub fn start_resize(state: &mut State, seat: &Seat<State>, id: &str, edges: Edge
 }
 
 pub struct MoveGrab {
+    moved: bool,
     start_data: GrabStartData<State>,
     id: String,
     start: Rect,
@@ -990,6 +1160,9 @@ impl PointerGrab<State> for MoveGrab {
         data.frame_cursor = Some(CursorIcon::Grabbing);
         handle.motion(data, None, event);
         let delta = event.location - self.start_data.location;
+        if !self.moved && delta.x.hypot(delta.y) < 3.0 {
+            return;
+        }
         let rect = Rect::new(
             self.start.x + delta.x.round() as i32,
             self.start.y + delta.y.round() as i32,
@@ -997,6 +1170,30 @@ impl PointerGrab<State> for MoveGrab {
             self.start.h,
         );
         let rect = data.wm.clamp_move(rect);
+        let Some(i) = data.entry_for_id(&self.id) else {
+            return;
+        };
+        let now = data.now();
+        let entry = &mut data.windows[i];
+        if !self.moved {
+            self.moved = true;
+            data.last_title_click = None;
+            // Pick up a snap still in flight at its current visual bounds.
+            let source = entry
+                .anim
+                .filter(|a| !a.is_done(now))
+                .map(|a| a.sample(now).rect)
+                .unwrap_or_else(|| RectF::from(entry.rest.unwrap_or(self.start)));
+            entry.anim = None;
+            entry.morph = None;
+            if source.w != f64::from(rect.w) || source.h != f64::from(rect.h) {
+                let from = source.shifted(delta.x, delta.y);
+                let anim = WindowAnim::unsnap(from, rect, now, &data.motion);
+                entry.anim = (!anim.is_done(now)).then_some(anim);
+            }
+        } else if let Some(anim) = entry.anim.as_mut().filter(|a| a.kind == AnimKind::Unsnap) {
+            anim.follow_drag(rect);
+        }
         data.wm.set_stacking_geometry(&self.id, rect);
         data.apply_layout(false);
         update_snap_preview(data, &self.id, rect);
@@ -1013,10 +1210,13 @@ impl PointerGrab<State> for MoveGrab {
             // Drop onto an edge or corner: snap there (Win7-style Aero snap).
             let p = data.pointer_location;
             data.snap_preview = None;
-            if let Some(zone) = drag_zone((p.x as i32, p.y as i32), data.wm.work_area()) {
+            if let Some(zone) =
+                drag_zone((p.x as i32, p.y as i32), data.wm.work_area()).filter(|_| self.moved)
+            {
                 info!(id = %self.id, ?zone, "drag snap");
                 data.wm.snap(&self.id, zone);
                 data.apply_layout(true);
+                crate::render::snap_ui::assist(data, &self.id, zone);
             }
             data.frame_cursor = None;
             data.needs_redraw = true;
@@ -1245,6 +1445,9 @@ pub fn inject(
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
     let time = ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1000;
     match ev.action.as_str() {
+        "swipe-begin" => swipe_begin(state, ev.code.unwrap_or(3)),
+        "swipe-update" => swipe_update(state, (ev.x, ev.y).into()),
+        "swipe-end" => swipe_end(state, ev.pressed),
         "probe" => return Ok(probe(state, (ev.x, ev.y).into())),
         "motion" => on_motion(state, (ev.x, ev.y).into(), (time / 1000) as u32),
         "button" => on_button::<TestBackend>(

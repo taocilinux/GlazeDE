@@ -34,6 +34,9 @@ BuildRequires:  gtk4-layer-shell-devel
 BuildRequires:  systemd-rpm-macros
 Requires:       gtk4
 Requires:       gtk4-layer-shell
+Requires:       paper-icon-theme
+Suggests:       iwd
+Suggests:       brightnessctl
 # `update-desktop-database` in %%post/%%postun (guarded, so it is optional at
 # runtime but present on any normal Fedora Workstation).
 Requires(post):   desktop-file-utils
@@ -49,6 +52,7 @@ Requires(postun): desktop-file-utils
 # Portable workspace (glaze-common/service/session/compositor/shell-core/backend).
 %cargo_build --workspace --locked
 # The GTK4 apps are separate workspaces (they need system GTK4 + layer-shell).
+( cd apps/glaze-files && %{__cargo} build --release --locked )
 ( cd apps/glaze-shell    && %{__cargo} build --release --locked )
 ( cd apps/glaze-settings && %{__cargo} build --release --locked )
 
@@ -58,6 +62,8 @@ install -Dpm0755 target/release/glaze-session     %{buildroot}%{_bindir}/glaze-s
 install -Dpm0755 target/release/glaze-service     %{buildroot}%{_bindir}/glaze-service
 install -Dpm0755 target/release/glaze-compositor  %{buildroot}%{_bindir}/glaze-compositor
 install -Dpm0755 target/release/glaze             %{buildroot}%{_bindir}/glaze
+install -Dpm0755 apps/glaze-files/target/release/glaze-files %{buildroot}%{_bindir}/glaze-files
+install -Dpm0644 apps/glaze-files/org.glaze.Files.desktop %{buildroot}%{_datadir}/applications/org.glaze.Files.desktop
 install -Dpm0755 apps/glaze-shell/target/release/glaze-shell       %{buildroot}%{_bindir}/glaze-shell
 install -Dpm0755 apps/glaze-settings/target/release/glaze-settings %{buildroot}%{_bindir}/glaze-settings
 
@@ -70,6 +76,9 @@ install -Dpm0644 packaging/fedora/glaze-session.desktop \
 # An application entry so Glaze Settings appears in any app menu.
 install -Dpm0644 packaging/fedora/glaze-settings.desktop \
     %{buildroot}%{_datadir}/applications/org.glaze.Settings.desktop
+
+install -Dpm0644 assets/icons/glaze-settings.svg \
+    %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/glaze-settings.svg
 
 # Themes and assets (original/licensed only).
 install -dpm0755 %{buildroot}%{_datadir}/glaze
@@ -120,10 +129,13 @@ install -Dpm0644 packaging/fedora/README.md \
 %{_bindir}/glaze-service
 %{_bindir}/glaze-compositor
 %{_bindir}/glaze
+%{_bindir}/glaze-files
+%{_datadir}/applications/org.glaze.Files.desktop
 %{_bindir}/glaze-shell
 %{_bindir}/glaze-settings
 %{_datadir}/wayland-sessions/glaze.desktop
 %{_datadir}/applications/org.glaze.Settings.desktop
+%{_datadir}/icons/hicolor/scalable/apps/glaze-settings.svg
 %{_datadir}/glaze/themes
 %{_datadir}/glaze/assets
 %{_mandir}/man1/glaze*.1*

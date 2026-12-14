@@ -222,6 +222,14 @@ impl IpcServer {
                 unread_ids: state.notifications.unread_ids(),
                 dnd: state.dnd,
             },
+            Request::DismissNotifications { id } => {
+                if let Some(id) = id {
+                    state.notifications.close_notification(*id);
+                } else {
+                    state.notifications.clear();
+                }
+                Response::Ok
+            }
             Request::MarkNotificationsRead => {
                 state.notifications.mark_all_read();
                 Response::Ok

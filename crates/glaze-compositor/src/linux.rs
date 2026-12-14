@@ -39,6 +39,8 @@ USAGE: glaze-compositor [OPTIONS]
   -h, --help           this help
 
 Environment: RUST_LOG (default info), GLAZE_COMPOSITOR_SOCKET (control socket path),
+GLAZE_NESTED_SCALE (nested output scale, defaults to the parent window scale),
+GLAZE_NESTED_TOUCHPAD (optional touchpad device for live swipes in winit),
 XCURSOR_THEME / XCURSOR_SIZE (pointer on the udev backend).
 Ctrl+Alt+Backspace exits; Ctrl+Alt+F1..F12 switch VTs (udev).";
 
@@ -309,6 +311,9 @@ impl ControlTarget for State {
     fn workspace_count(&self) -> u32 {
         self.wm.workspace_count()
     }
+    fn set_overview(&mut self, open: Option<bool>) -> bool {
+        crate::render::overview::set_open(self, open.unwrap_or(!self.overview))
+    }
     fn minimize(&mut self, id: &str) -> bool {
         self.minimize_window(id)
     }
@@ -460,9 +465,15 @@ fn add_control_client(state: &mut State, stream: UnixStream) {
         move |_, stream, state: &mut State| {
             let s: &UnixStream = stream;
             let mut chunk = [0u8; 4096];
-            loop {
+            let mut eof = false;
+            // Bound work per event-loop iteration. Level-triggered polling
+            // will resume a busy client without starving the next frame.
+            for _ in 0..8 {
                 match (&*s).read(&mut chunk) {
-                    Ok(0) => return Ok(PostAction::Remove),
+                    Ok(0) => {
+                        eof = true;
+                        break;
+                    }
                     Ok(n) => buf.extend_from_slice(&chunk[..n]),
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     Err(_) => return Ok(PostAction::Remove),
@@ -499,9 +510,14 @@ fn add_control_client(state: &mut State, stream: UnixStream) {
                 }
                 let mut out = reply.to_string();
                 out.push('\n');
-                let _ = s.set_nonblocking(false);
-                let _ = (&*s).write_all(out.as_bytes());
-                let _ = s.set_nonblocking(true);
+                // Never block the render loop. Disconnect a stalled peer
+                // instead of appending another reply after a partial line.
+                if (&*s).write_all(out.as_bytes()).is_err() {
+                    return Ok(PostAction::Remove);
+                }
+            }
+            if eof || buf.len() > 1024 * 1024 {
+                return Ok(PostAction::Remove);
             }
             Ok(PostAction::Continue)
         },

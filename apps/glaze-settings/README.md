@@ -25,3 +25,5 @@ conflicts), `themeio`, `sysinfo` (wpctl/pactl, nmcli, upower/sysfs,
 swaymsg/wlr-randr parsers), `desktop_apps`, `assets` (embedded ink icons,
 brand marks and texture tiles), `style` (CSS from glaze-design tokens), `cli`,
 and `ui/` (GTK window, widgets and one module per page).
+
+The Network page uses NetworkManager or standalone iwd. See [Wi-Fi backend selection and tests](../../docs/settings.md#wi-fi-backends). The Bluetooth panel uses BlueZ.

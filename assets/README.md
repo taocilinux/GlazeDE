@@ -8,6 +8,12 @@ here is copied from Windows, Microsoft, GNOME, KDE or any other vendor: Windows
   as the Glaze code.
 - Visual contract: [`docs/visual-spec.md` §5.5](../docs/visual-spec.md).
 
+Glaze uses the [Paper Icon Theme](https://github.com/snwh/paper-icon-theme) by
+Sam Hewitt for app and folder icons by default. The distribution supplies it
+through the `paper-icon-theme` package under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Glaze falls
+back to the system icon theme if Paper is unavailable.
+
 ## Geometry contract
 
 Every icon in this directory obeys the same rules so a shell panel row looks

@@ -107,6 +107,70 @@ pub fn popup_slide(motion: &MotionConfig) -> f64 {
     motion.intensity.slide() * 0.6
 }
 
+/// A shell surface stays at its final size. Only its opacity and distance
+/// from the anchor change. Keep the last sample until unmap so a dismissal
+/// between frames starts exactly where the user saw it.
+#[derive(Debug, Clone, Copy)]
+pub struct PopupMotion {
+    opening: Option<Tween>,
+    pub visible: f64,
+    pub travel: f64,
+}
+
+impl PopupMotion {
+    pub fn new(now: Duration, motion: &MotionConfig, travel: f64, visible: f64) -> Self {
+        let duration = motion.duration(durations::POPUP).mul_f64(1.0 - visible);
+        let opening = (!duration.is_zero())
+            .then(|| Tween::new(visible, 1.0, now, duration, Easing::OutCubic));
+        Self {
+            opening,
+            visible: if opening.is_some() { visible } else { 1.0 },
+            travel,
+        }
+    }
+
+    pub fn running(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    pub fn finish_if_due(&mut self, now: Duration) -> bool {
+        if self.opening.is_some_and(|t| t.is_done(now)) {
+            self.visible = 1.0;
+            self.opening = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn sample(&mut self, now: Duration) -> (f32, f64) {
+        if let Some(tween) = self.opening {
+            self.visible = tween.value(now);
+            if tween.is_done(now) {
+                self.opening = None;
+            }
+        }
+        (self.visible as f32, (1.0 - self.visible) * self.travel)
+    }
+
+    pub fn close(self, rect: Rect, now: Duration, motion: &MotionConfig) -> WindowAnim {
+        let r = RectF::from(rect);
+        WindowAnim {
+            kind: AnimKind::Close,
+            progress: Tween::new(
+                1.0 - self.visible,
+                1.0,
+                now,
+                motion
+                    .duration(durations::POPUP_CLOSE)
+                    .mul_f64(self.visible),
+                Easing::InCubic,
+            ),
+            from: r,
+            to: r.shifted(0.0, self.travel),
+        }
+    }
+}
+
 /// Motion settings (from `[appearance]` / `[motion]` in the Glaze config).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MotionConfig {
@@ -160,6 +224,7 @@ pub mod durations {
     pub const POPUP: u64 = 140;
     pub const POPUP_CLOSE: u64 = 120;
     pub const SWITCHER: u64 = 120;
+    pub const OVERVIEW: u64 = 260;
     pub const LOCK: u64 = 220;
     pub const LOGOUT: u64 = 350;
     pub const HOVER: u64 = 90;
@@ -232,6 +297,8 @@ pub enum AnimKind {
     /// maximise, fullscreen). With a frozen snapshot the window morphs
     /// (size + position); without one it glides at its final size.
     Move,
+    /// Restore the floating size while the pointer moves the window.
+    Unsnap,
     /// Workspace switch: slides in from the side (full size, opaque).
     SlideIn,
     /// Workspace switch: slides out to the side, then is hidden.
@@ -398,24 +465,6 @@ impl WindowAnim {
         }
     }
 
-    /// Toast or other shell sheet goes away: the mirror of its fade-in (sinks
-    /// the same few px it rose and fades out, a little faster).
-    pub fn close_popup(rect: Rect, now: Duration, motion: &MotionConfig) -> Self {
-        let r = RectF::from(rect);
-        Self {
-            kind: AnimKind::Close,
-            progress: Tween::new(
-                0.0,
-                1.0,
-                now,
-                motion.duration(durations::POPUP_CLOSE),
-                Easing::InQuad,
-            ),
-            from: r,
-            to: r.shifted(0.0, popup_slide(motion)),
-        }
-    }
-
     /// Window flies into `target` (its taskbar button, if the taskbar told us
     /// via `set_rectangle`) and fades.
     pub fn minimize(rect: Rect, target: Rect, now: Duration, motion: &MotionConfig) -> Self {
@@ -463,6 +512,31 @@ impl WindowAnim {
             from,
             to: to.into(),
         }
+    }
+
+    /// Animate only the size change around the grab point. Pointer motion
+    /// translates both endpoints immediately and never restarts the clock.
+    pub fn unsnap(from: RectF, to: Rect, now: Duration, motion: &MotionConfig) -> Self {
+        Self {
+            kind: AnimKind::Unsnap,
+            progress: Tween::new(
+                0.0,
+                1.0,
+                now,
+                motion.duration(durations::OPEN),
+                Easing::OutCubic,
+            ),
+            from,
+            to: to.into(),
+        }
+    }
+
+    pub fn follow_drag(&mut self, target: Rect) {
+        self.from = self.from.shifted(
+            f64::from(target.x) - self.to.x,
+            f64::from(target.y) - self.to.y,
+        );
+        self.to = target.into();
     }
 
     /// Workspace switch: from `from` (off to the side) into `to`.
@@ -533,7 +607,7 @@ impl WindowAnim {
             AnimKind::Close => 1.0 - t,
             // Stay mostly visible while flying, fade in the last third.
             AnimKind::Minimize => (1.0 - ((t - 0.66) / 0.34).clamp(0.0, 1.0)).max(0.0),
-            AnimKind::Move | AnimKind::SlideIn | AnimKind::SlideOut => 1.0,
+            AnimKind::Move | AnimKind::Unsnap | AnimKind::SlideIn | AnimKind::SlideOut => 1.0,
         };
         Visual {
             rect,
@@ -767,6 +841,25 @@ mod tests {
     }
 
     #[test]
+    fn unsnap_follows_the_pointer_without_restarting() {
+        let from = Rect::new(0, 0, 1200, 800);
+        let target = Rect::new(150, 0, 600, 420);
+        let mut anim = WindowAnim::unsnap(from.into(), target, ms(0), &MotionConfig::default());
+        let middle = anim.sample(ms(70)).rect;
+        assert!(middle.w > 600.0 && middle.w < 1200.0);
+        assert!((middle.x + middle.w * 0.25 - 300.0).abs() < 0.001);
+        let moved = Rect::new(270, 72, 600, 420);
+        anim.follow_drag(moved);
+        assert_eq!(anim.sample(ms(70)).rect, middle.shifted(120.0, 72.0));
+        assert_eq!(anim.sample(ms(durations::OPEN)).rect, moved.into());
+        let reduced = MotionConfig {
+            reduced: true,
+            ..Default::default()
+        };
+        assert!(WindowAnim::unsnap(from.into(), target, ms(0), &reduced).is_done(ms(0)));
+    }
+
+    #[test]
     fn map_from_preserves_relative_position() {
         let a = RectF::from(Rect::new(0, 0, 100, 100));
         let b = RectF::from(Rect::new(50, 50, 50, 50));
@@ -784,5 +877,45 @@ mod tests {
         assert_eq!(avg, 50.5);
         assert_eq!(p95, 95.0);
         assert!(s.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod popup_tests {
+    use super::*;
+    #[test]
+    fn interrupted_popup_keeps_geometry_opacity_and_direction() {
+        let motion = MotionConfig::default();
+        let now = Duration::from_millis(42);
+        for travel in [-24.0, 24.0] {
+            let mut popup = PopupMotion::new(Duration::ZERO, &motion, travel, 0.0);
+            let (alpha, dy) = popup.sample(now);
+            assert!(alpha > 0.0 && alpha < 1.0);
+            let rect = Rect::new(50, 100, 333, 411);
+            let close = popup.close(rect, now, &motion);
+            let first = close.sample(now);
+            assert_eq!(first.alpha, alpha);
+            assert_eq!(first.rect.y, (100.0 + dy).round());
+            assert_eq!((first.rect.w, first.rect.h), (333.0, 411.0));
+            let later = now + Duration::from_millis(30);
+            let mut reopen =
+                PopupMotion::new(later, &motion, travel, 1.0 - close.progress.value(later));
+            assert_eq!(reopen.sample(later).0, close.sample(later).alpha);
+            assert_eq!(reopen.sample(later + Duration::from_secs(1)), (1.0, 0.0));
+            assert!(!reopen.running());
+        }
+    }
+    #[test]
+    fn reduced_popup_never_schedules_frames() {
+        let motion = MotionConfig {
+            reduced: true,
+            ..Default::default()
+        };
+        let mut popup = PopupMotion::new(Duration::ZERO, &motion, 12.0, 0.0);
+        assert!(!popup.running());
+        assert_eq!(popup.sample(Duration::ZERO), (1.0, 0.0));
+        assert!(popup
+            .close(Rect::new(1, 2, 3, 4), Duration::ZERO, &motion)
+            .is_done(Duration::ZERO));
     }
 }

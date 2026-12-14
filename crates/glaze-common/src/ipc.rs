@@ -45,6 +45,8 @@ pub enum Request {
     ListNotifications,
     /// Mark every stored notification as read (badge clears).
     MarkNotificationsRead,
+    /// Dismiss a single entry, or clear the entire history.
+    DismissNotifications { id: Option<u32> },
     /// Ask the service to reload its registry / configuration.
     Reload,
     /// Aggregate health/telemetry for the settings "About" page.

@@ -30,7 +30,7 @@ OPTIONS:
 WHAT IT DOES:
     1. `cargo build` for the portable workspace at the repository root.
     2. On Linux, `cargo build` for every app manifest under apps/*/Cargo.toml
-       (glaze-shell, glaze-settings). Off Linux those apps are skipped, because
+       (glaze-shell, glaze-settings, glaze-files). Off Linux those apps are skipped, because
        they require GTK4 + gtk4-layer-shell.
 EOF
 }

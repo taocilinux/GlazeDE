@@ -1,0 +1,12 @@
+[workspace]
+
+[package]
+name = "glaze-files"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+glaze-common = { path = "../../crates/glaze-common" }
+gtk4 = { version = "0.11", features = ["v4_14"] }

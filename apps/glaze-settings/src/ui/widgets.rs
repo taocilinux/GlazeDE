@@ -31,7 +31,7 @@ pub struct PageBuilder {
 
 impl PageBuilder {
     pub fn new(app: &App, page: Page) -> PageBuilder {
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
         content.add_css_class("fs-page");
         let t = gtk::Label::new(Some(page.title()));
         t.add_css_class("fs-page-title");
@@ -202,6 +202,8 @@ pub fn row(app: &App, id: &'static str, sub: Option<&str>, control: &impl IsA<gt
     tl.append(&title);
     if e.as_ref()
         .is_some_and(|entry| entry.effect == Effect::Pending)
+        && !(matches!(id, "windows.default_layout" | "windows.workspace_layouts")
+            && super::pages::windows::compositor_socket().is_some())
     {
         let b = gtk::Label::new(Some("saved only"));
         b.add_css_class("fs-badge");

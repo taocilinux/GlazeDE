@@ -123,6 +123,7 @@ REQUIRED=(
 GTK_WAYLAND=(
     gtk4-devel
     gtk4-layer-shell-devel
+    paper-icon-theme
     wayland-devel
     wayland-protocols-devel
     libxkbcommon-devel

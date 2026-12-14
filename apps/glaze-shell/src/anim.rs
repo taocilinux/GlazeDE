@@ -37,7 +37,6 @@ struct Inner {
     watchdog: bool,
     /// Frames stepped by the fallback timer in this run.
     timer_frames: u32,
-    last_from_clock: Option<bool>,
     stats: FrameStats,
     settings: MotionSettings,
     log: bool,
@@ -66,7 +65,6 @@ impl Animator {
                 last_wall: std::time::Instant::now(),
                 watchdog: false,
                 timer_frames: 0,
-                last_from_clock: None,
                 stats: FrameStats::default(),
                 settings,
                 log,
@@ -150,29 +148,39 @@ impl Animator {
             let mut st = self.inner.borrow_mut();
             st.tick = Some(id);
             st.last_wall = std::time::Instant::now();
+            st.last_us = Some(glib::monotonic_time());
         }
         self.ensure_watchdog();
     }
 
-    /// A surface whose frame clock does not tick (e.g. a popover animated
-    /// from its parent's clock, or a layer surface with nothing damaged)
-    /// would freeze the animation. When no frame-clock tick arrived for
-    /// ~2 frames, this 60 Hz timer steps the springs itself (wall-clock
-    /// dt), so motion stays smooth either way. The log says which drove it.
+    /// A parent clock can stop while its popover is still visible. Follow
+    /// the current output cadence and share GDK's monotonic time base.
     fn ensure_watchdog(&self) {
         if self.inner.borrow().watchdog {
             return;
         }
+        let period = self
+            .host
+            .native()
+            .and_then(|n| n.surface())
+            .and_then(|s| s.display().monitor_at_surface(&s))
+            .map(|m| m.refresh_rate())
+            .filter(|hz| *hz > 0)
+            .map(|mhz| 1_000_000_000 / i64::from(mhz))
+            .or_else(|| {
+                self.host
+                    .frame_clock()
+                    .map(|c| c.refresh_info(c.frame_time()).0)
+            })
+            .filter(|us| *us > 0);
+        let Some(us) = period else { return };
+        let interval = std::time::Duration::from_micros(us as u64);
         self.inner.borrow_mut().watchdog = true;
         let inner = self.inner.clone();
-        let t0 = std::time::Instant::now();
-        glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+        glib::timeout_add_local(interval, move || {
             let (empty, stalled) = {
                 let st = inner.borrow();
-                (
-                    st.tracks.is_empty(),
-                    st.last_wall.elapsed() > std::time::Duration::from_millis(34),
-                )
+                (st.tracks.is_empty(), st.last_wall.elapsed() > interval * 2)
             };
             if empty {
                 let mut st = inner.borrow_mut();
@@ -184,7 +192,7 @@ impl Animator {
             }
             if stalled {
                 inner.borrow_mut().timer_frames += 1;
-                let now_us = t0.elapsed().as_micros() as i64 + 1_000_000_000;
+                let now_us = glib::monotonic_time();
                 if !step(&inner, now_us, false) {
                     let mut st = inner.borrow_mut();
                     st.watchdog = false;
@@ -199,25 +207,18 @@ impl Animator {
     }
 }
 
-/// Advance every track to `now_us`; returns whether anything still moves.
-/// `from_clock` tells frame-clock ticks from timer steps (their time bases
-/// differ, so switching source restarts the dt measurement).
+/// The GTK clock and GLib watchdog both use monotonic microseconds.
 fn step(inner: &Rc<RefCell<Inner>>, now_us: i64, from_clock: bool) -> bool {
     let mut finished: Vec<Done> = Vec::new();
     {
         let mut st = inner.borrow_mut();
-        if st.last_from_clock != Some(from_clock) {
-            st.last_us = None;
-            st.last_from_clock = Some(from_clock);
+        let prev = st.last_us.unwrap_or(now_us);
+        let elapsed = (now_us - prev).max(0);
+        let dt = (elapsed as f64 / 1_000_000.0).min(0.1);
+        if elapsed > 0 {
+            st.stats.push(elapsed as f64 / 1000.0);
+            st.last_us = Some(now_us);
         }
-        let dt = match st.last_us {
-            Some(prev) => ((now_us - prev) as f64 / 1_000_000.0).clamp(0.0, 0.1),
-            None => 1.0 / 60.0,
-        };
-        if let Some(prev) = st.last_us {
-            st.stats.push((now_us - prev) as f64 / 1000.0);
-        }
-        st.last_us = Some(now_us);
         if from_clock {
             st.last_wall = std::time::Instant::now();
         }
@@ -251,7 +252,6 @@ fn step(inner: &Rc<RefCell<Inner>>, now_us: i64, from_clock: bool) -> bool {
         st.tick = None;
     }
     st.last_us = None;
-    st.last_from_clock = None;
     if st.log {
         if let Some((mean, p95, max, slow)) = st.stats.summary(20.0) {
             eprintln!(

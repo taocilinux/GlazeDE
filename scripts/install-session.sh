@@ -105,11 +105,11 @@ fi
 
 command -v install >/dev/null 2>&1 || die "'install' not found (coreutils)"
 
-BINARIES=(glaze-session glaze-service glaze-compositor glaze glaze-shell glaze-settings)
+BINARIES=(glaze-session glaze-service glaze-compositor glaze glaze-shell glaze-settings glaze-files)
 missing=()
 for name in "${BINARIES[@]}"; do
     case "$name" in
-        glaze-shell|glaze-settings)
+        glaze-shell|glaze-settings|glaze-files)
             path="$ROOT/apps/$name/target/$PROFILE/$name" ;;
         *)
             path="$ROOT/target/$PROFILE/$name" ;;
@@ -161,7 +161,7 @@ write_file() {
 # Binaries.
 for name in "${BINARIES[@]}"; do
     case "$name" in
-        glaze-shell|glaze-settings)
+        glaze-shell|glaze-settings|glaze-files)
             install_file "$ROOT/apps/$name/target/$PROFILE/$name" "$BINDIR/$name" 0755 ;;
         *)
             if [[ "$name" == glaze-compositor && ! -x "$ROOT/target/$PROFILE/$name" ]]; then
@@ -200,6 +200,8 @@ DesktopNames=Glaze
 Keywords=desktop;session;wayland;glaze;
 EOF
 
+install_file "$ROOT/apps/glaze-files/org.glaze.Files.desktop" "${DATADIR}/applications/org.glaze.Files.desktop" 0644
+
 # Settings app entry, so it can be launched from any app menu.
 write_file "${DATADIR}/applications/glaze-settings.desktop" 0644 <<EOF
 [Desktop Entry]
@@ -208,11 +210,13 @@ Name=Glaze Settings
 Comment=Configure Glaze Desktop
 Exec=${BINDIR}/glaze-settings
 TryExec=${BINDIR}/glaze-settings
-Icon=glaze-mark
+Icon=glaze-settings
 Terminal=false
 Categories=Settings;DesktopSettings;
 Keywords=glaze;settings;appearance;panel;
 EOF
+
+install_file "$ROOT/assets/icons/glaze-settings.svg" "${DATADIR}/icons/hicolor/scalable/apps/glaze-settings.svg" 0644
 
 # Themes and assets (original/licensed only).
 if [[ -d "$ROOT/themes" ]]; then

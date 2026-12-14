@@ -11,10 +11,10 @@ use crate::ui::widgets::{self, Card, PageBuilder};
 use crate::ui::App;
 
 fn in_sway() -> bool {
-    std::env::var_os("SWAYSOCK").is_some()
+    std::env::var_os("SWAYSOCK").is_some() && compositor_socket().is_none()
 }
 
-fn compositor_socket() -> Option<std::path::PathBuf> {
+pub(crate) fn compositor_socket() -> Option<std::path::PathBuf> {
     let p = std::env::var_os("GLAZE_COMPOSITOR_SOCKET")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| glaze_common::paths::runtime_dir().join("glaze/compositor.sock"));
@@ -23,14 +23,18 @@ fn compositor_socket() -> Option<std::path::PathBuf> {
 
 /// Send `set-window-layout` to glaze-compositor (best effort).
 fn compositor_layout(mode: &str, workspace: Option<u32>) -> Option<String> {
-    use std::io::{BufRead, BufReader, Write};
-    let path = compositor_socket()?;
-    let mut s = std::os::unix::net::UnixStream::connect(path).ok()?;
-    let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(500)));
     let req = glaze_common::ipc::Request::SetWindowLayout {
         mode: mode.into(),
         workspace,
     };
+    compositor_request(req)
+}
+
+fn compositor_request(req: glaze_common::ipc::Request) -> Option<String> {
+    use std::io::{BufRead, BufReader, Write};
+    let path = compositor_socket()?;
+    let mut s = std::os::unix::net::UnixStream::connect(path).ok()?;
+    let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(500)));
     s.write_all(req.to_line().ok()?.as_bytes()).ok()?;
     let mut line = String::new();
     BufReader::new(&s).read_line(&mut line).ok()?;
@@ -52,6 +56,13 @@ pub fn build(app: &App) -> gtk::Widget {
         return page.finish();
     }
     let advanced = widgets::Advanced::new(app, Page::Windows);
+    let count = compositor_request(glaze_common::ipc::Request::ListWorkspaces)
+        .and_then(|line| serde_json::from_str(&line).ok())
+        .and_then(|response| match response {
+            glaze_common::ipc::Response::Workspaces { workspaces } => Some(workspaces.len() as u32),
+            _ => None,
+        })
+        .unwrap_or(4);
     let layout = Card::new("Layout", None);
     let def = app
         .extra("windows.default_layout")
@@ -64,7 +75,7 @@ pub fn build(app: &App) -> gtk::Widget {
             &["Stacking", "Tiling"],
             if def == "tiling" { 1 } else { 0 },
             Some("Stack windows freely or tile them side by side."),
-            |a, i| {
+            move |a, i| {
                 let mode = ["stacking", "tiling"][i];
                 a.set(
                     Doc::Extra,
@@ -72,7 +83,16 @@ pub fn build(app: &App) -> gtk::Widget {
                     mode.into(),
                     &format!("Default layout: {mode}"),
                 )?;
+                // The compositor resets overrides when changing the global mode.
                 let _ = compositor_layout(mode, None);
+                for ws in 0..count {
+                    let path = format!("windows.workspace_layouts.{}", ws + 1);
+                    if let Some(value) = a.extra(&path) {
+                        if let Some(local) = value.as_str().filter(|v| *v != mode) {
+                            let _ = compositor_layout(local, Some(ws));
+                        }
+                    }
+                }
                 Ok(())
             },
         )
@@ -82,7 +102,7 @@ pub fn build(app: &App) -> gtk::Widget {
 
     let workspaces = Card::new("Workspace layouts", None);
     let mut first_workspace = None;
-    for ws in 0..4u32 {
+    for ws in 0..count {
         let path = format!("windows.workspace_layouts.{}", ws + 1);
         let cur = app
             .extra(&path)
@@ -111,7 +131,14 @@ pub fn build(app: &App) -> gtk::Widget {
                         Doc::Extra,
                         &path,
                         &format!("Workspace {} layout: default", ws + 1),
-                    )
+                    )?;
+                    let default = a.extra("windows.default_layout");
+                    let mode = default
+                        .as_ref()
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("stacking");
+                    let _ = compositor_layout(mode, Some(ws));
+                    Ok(())
                 } else {
                     let mode = ["stacking", "tiling"][i - 1];
                     a.set(
@@ -135,12 +162,33 @@ pub fn build(app: &App) -> gtk::Widget {
     }
     advanced.add(&workspaces.frame);
 
+    let common = Card::new("Desktops and snapping", None);
     let shortcuts = Card::new("Keyboard shortcuts", None);
     for action in keys::ACTIONS {
         let keycap = gtk::Label::new(Some(&action.display()));
         keycap.add_css_class("fs-keycap");
-        shortcuts.add(&widgets::row(app, action.entry_id, None, &keycap).root);
+        let (card, hint) = match action.entry_id {
+            "keys.snap-layouts" => (
+                &common,
+                Some("You can also right-click the Glaze maximise button."),
+            ),
+            "keys.task-view" => (
+                &common,
+                Some("Swipe up with three fingers to see all windows."),
+            ),
+            "keys.next-workspace" => (
+                &common,
+                Some("Swipe left or right with three fingers to switch desktops."),
+            ),
+            "keys.prev-workspace"
+            | "keys.snap-left"
+            | "keys.snap-right"
+            | "keys.restore-or-minimize" => (&common, None),
+            _ => (&shortcuts, None),
+        };
+        card.add(&widgets::row(app, action.entry_id, hint, &keycap).root);
     }
+    page.add(&common.frame);
     advanced.add(&shortcuts.frame);
     page.add(&advanced.root);
     page.finish()

@@ -52,7 +52,7 @@ impl XdgShellHandler for State {
     fn popup_destroyed(&mut self, surface: PopupSurface) {
         // A client that destroys the role before unmapping still has its
         // last frame here.
-        self.ghost_popup(&surface);
+        self.ghost_popup(surface.wl_surface());
         self.popups.cleanup();
         let Some(grab) = self.popup_grab.take_if(|grab| grab.has_ended()) else {
             return;
@@ -93,10 +93,6 @@ impl XdgShellHandler for State {
         let Some(seat) = Seat::<State>::from_resource(&seat) else {
             return;
         };
-        // Menus grab; tooltips never do. Only menus get a close animation.
-        smithay::wayland::compositor::with_states(surface.wl_surface(), |st| {
-            st.data_map.insert_if_missing(|| GrabbedPopup);
-        });
         let kind = PopupKind::Xdg(surface);
         let Ok(root) = find_popup_root_surface(&kind) else {
             return;
@@ -279,74 +275,32 @@ impl State {
     }
 }
 
-/// Marks a popup that asked for an xdg_popup grab (a menu, not a tooltip).
-struct GrabbedPopup;
-
 impl State {
-    /// Fade and sink out a shell popup (Start menu, taskbar menus) from its
-    /// last frame. GTK hides an autohide popover itself on an outside click,
-    /// before the shell can animate it, so the close animation lives here.
-    /// Called on the unmapping commit and on role destruction; whichever
-    /// comes first still has the texture, the other captures nothing.
-    pub fn ghost_popup(&mut self, popup: &PopupSurface) {
-        let grabbed = smithay::wayland::compositor::with_states(popup.wl_surface(), |st| {
-            st.data_map.get::<GrabbedPopup>().is_some()
-        });
-        if !grabbed {
-            return;
-        }
-        let kind = PopupKind::Xdg(popup.clone());
-        let Ok(root) = find_popup_root_surface(&kind) else {
+    /// Consume the last rendered frame exactly once, whether the role,
+    /// the buffer or the wl_surface goes away first.
+    pub fn ghost_popup(
+        &mut self,
+        surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+    ) {
+        use smithay::reexports::wayland_server::Resource;
+        let id = surface.id();
+        let Some(frame) = self.popup_frames.remove(&id) else {
             return;
         };
-        let Some(output) = self.output.clone() else {
+        let Some(motion) = self.layer_seen.remove(&id) else {
             return;
         };
-        let layer_loc = {
-            let map = layer_map_for_output(&output);
-            let Some(layer) = map.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL) else {
-                return;
-            };
-            match map.layer_geometry(layer) {
-                Some(g) => g.loc,
-                None => return,
-            }
-        };
-        let out_loc = self
-            .space
-            .output_geometry(&output)
-            .map(|o| o.loc)
-            .unwrap_or_default();
-        let at = smithay::wayland::compositor::with_states(popup.wl_surface(), |st| {
-            st.data_map
-                .get::<smithay::wayland::shell::xdg::XdgPopupSurfaceData>()
-                .map(|d| d.lock().unwrap().current.geometry.loc)
-        });
-        let Some(at) = at else { return };
-        let origin =
-            out_loc + layer_loc + get_popup_toplevel_coords(&kind) + at - kind.geometry().loc;
-        let surfaces = self
-            .backend
-            .as_mut()
-            .map(|b| b.capture_surface(popup.wl_surface()))
-            .unwrap_or_default();
-        let (w, h) = surfaces.iter().fold((1, 1), |(w, h), s| {
-            (w.max(s.offset.x + s.size.w), h.max(s.offset.y + s.size.h))
-        });
-        if surfaces.is_empty() {
-            return;
-        }
-        let rest = glaze_wm::Rect::new(origin.x, origin.y, w, h);
         let now = self.now();
-        let anim = crate::anim::WindowAnim::close_popup(rest, now, &self.motion);
+        let anim = motion.close(frame.rest, now, &self.motion);
         if anim.is_done(now) {
             return;
         }
-        debug!(w, h, "popup close animation");
+        debug!(w = frame.rest.w, h = frame.rest.h, "popup close animation");
         self.ghosts.push(crate::state::Ghost {
-            rest,
+            popup_parent: Some(frame.parent),
+            rest: frame.rest,
             insets: crate::frame::Insets::NONE,
-            surfaces,
+            surfaces: frame.surfaces,
             title_buffer: None,
             parts: Default::default(),
             anim,

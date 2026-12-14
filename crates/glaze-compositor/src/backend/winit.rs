@@ -2,19 +2,26 @@
 //! with Smithay's GLES renderer (llvmpipe in the dev VM).
 //!
 //! Pacing: winit is created with vsync off (Smithay's default), so frames are
-//! paced by a calloop timer at the output refresh (60 Hz). A frame is only
+//! paced by a calloop timer at the parent monitor refresh rate. A frame is only
 //! rendered when something is dirty (client commit, input, layout change) or
 //! an animation is running; the damage tracker limits each frame to what
 //! changed. The DRM backend will pace on real vblank events instead.
 
+use std::fs::OpenOptions;
 use std::io;
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use calloop::timer::{TimeoutAction, Timer};
+use smithay::backend::input::InputEvent;
+use smithay::backend::libinput::LibinputInputBackend;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend};
-use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
+use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
+use smithay::reexports::input::{Libinput, LibinputInterface};
 use smithay::reexports::winit::dpi::LogicalSize;
 use smithay::reexports::winit::window::Window as WinitWindow;
 use smithay::utils::Transform;
@@ -24,13 +31,70 @@ use crate::backend::BackendData;
 use crate::state::State;
 
 pub const OUTPUT_NAME: &str = "Glaze-nested-1";
-const REFRESH_MHZ: i32 = 60_000;
-const FRAME: Duration = Duration::from_micros(16_667);
+const MONITOR_RECHECK: Duration = Duration::from_millis(250);
 const STATS_EVERY: Duration = Duration::from_secs(5);
 
 pub struct WinitData {
     pub backend: WinitGraphicsBackend<GlesRenderer>,
     pub damage_tracker: OutputDamageTracker,
+}
+
+fn monitor_refresh(window: &WinitWindow) -> Option<i32> {
+    let refresh = window.current_monitor()?.refresh_rate_millihertz()?;
+    i32::try_from(refresh).ok().filter(|rate| *rate > 0)
+}
+
+fn frame_period(refresh_mhz: i32) -> Duration {
+    Duration::from_secs_f64(1000.0 / f64::from(refresh_mhz))
+}
+
+struct TouchpadDevice;
+
+impl LibinputInterface for TouchpadDevice {
+    fn open_restricted(&mut self, path: &Path, flags: i32) -> Result<OwnedFd, i32> {
+        let access = flags & libc::O_ACCMODE;
+        OpenOptions::new()
+            .read(access != libc::O_WRONLY)
+            .write(access != libc::O_RDONLY)
+            .custom_flags(flags & !libc::O_ACCMODE)
+            .open(path)
+            .map(OwnedFd::from)
+            .map_err(|e| -e.raw_os_error().unwrap_or(libc::EIO))
+    }
+
+    fn close_restricted(&mut self, fd: OwnedFd) {
+        drop(fd);
+    }
+}
+
+fn add_touchpad_source(state: &mut State) -> io::Result<()> {
+    let Ok(path) = std::env::var("GLAZE_NESTED_TOUCHPAD") else {
+        return Ok(());
+    };
+    let mut input = Libinput::new_from_path(TouchpadDevice);
+    if input.path_add_device(&path).is_none() {
+        warn!(%path, "nested touchpad unavailable");
+        return Ok(());
+    }
+    state
+        .loop_handle
+        .insert_source(LibinputInputBackend::new(input), |event, _, state| {
+            let focused = matches!(&state.backend,
+            Some(BackendData::Winit(data)) if data.backend.window().has_focus());
+            if focused
+                && matches!(
+                    event,
+                    InputEvent::GestureSwipeBegin { .. }
+                        | InputEvent::GestureSwipeUpdate { .. }
+                        | InputEvent::GestureSwipeEnd { .. }
+                )
+            {
+                crate::input::process_input_event(state, event);
+            }
+        })
+        .map_err(|e| io::Error::other(format!("nested touchpad source: {e}")))?;
+    info!(%path, "nested live touchpad swipes enabled");
+    Ok(())
 }
 
 /// Create the winit window, the output, and the event and frame sources.
@@ -44,10 +108,16 @@ pub fn init(state: &mut State, size: (i32, i32)) -> io::Result<()> {
     let gl_name = crate::render::gl_renderer_name(backend.renderer());
     state.set_renderer(&gl_name);
 
+    let scale_override = std::env::var("GLAZE_NESTED_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|scale| scale.is_finite() && *scale > 0.0);
+    let output_scale =
+        move |parent_scale| Scale::Fractional(scale_override.unwrap_or(parent_scale));
     let size = backend.window_size();
     let mode = Mode {
         size,
-        refresh: REFRESH_MHZ,
+        refresh: monitor_refresh(backend.window()).unwrap_or(0),
     };
     let output = Output::new(
         OUTPUT_NAME.to_owned(),
@@ -62,7 +132,7 @@ pub fn init(state: &mut State, size: (i32, i32)) -> io::Result<()> {
     output.change_current_state(
         Some(mode),
         Some(Transform::Flipped180),
-        None,
+        Some(output_scale(backend.scale_factor())),
         Some((0, 0).into()),
     );
     output.set_preferred(mode);
@@ -73,6 +143,7 @@ pub fn init(state: &mut State, size: (i32, i32)) -> io::Result<()> {
     info!(
         width = size.w,
         height = size.h,
+        refresh_mhz = mode.refresh,
         renderer = "gles",
         "winit backend ready"
     );
@@ -85,38 +156,85 @@ pub fn init(state: &mut State, size: (i32, i32)) -> io::Result<()> {
     state
         .loop_handle
         .insert_source(winit_loop, move |event, _, state| match event {
-            WinitEvent::Resized { size, .. } => {
+            WinitEvent::Resized { size, scale_factor } => {
                 let Some(output) = state.output.clone() else {
                     return;
                 };
                 let mode = Mode {
                     size,
-                    refresh: REFRESH_MHZ,
+                    refresh: output.current_mode().map_or(0, |m| m.refresh),
                 };
-                output.change_current_state(Some(mode), None, None, None);
+                output.change_current_state(
+                    Some(mode),
+                    None,
+                    Some(output_scale(scale_factor)),
+                    None,
+                );
                 output.set_preferred(mode);
                 info!(width = size.w, height = size.h, "nested window resized");
                 state.update_work_area();
                 state.needs_redraw = true;
             }
             WinitEvent::Input(event) => crate::input::process_input_event(state, event),
-            WinitEvent::Redraw => state.needs_redraw = true,
+            WinitEvent::Redraw => {
+                state.needs_redraw = true;
+                if awaiting_refresh(state) {
+                    render_frame(state);
+                }
+            }
             WinitEvent::CloseRequested => {
                 info!("parent closed the nested window");
                 state.request_exit();
             }
-            WinitEvent::Focus(_) => {}
+            WinitEvent::Focus(false) => {
+                crate::input::swipe_end(state, true);
+                crate::input::release_nested_keys(state);
+            }
+            WinitEvent::Focus(true) => {}
         })
         .map_err(|e| io::Error::other(format!("winit source: {e}")))?;
 
     state
         .loop_handle
-        .insert_source(Timer::from_duration(FRAME), |_, _, state| {
+        .insert_source(Timer::immediate(), |deadline, _, state| {
+            let Some(output) = state.output.as_ref() else {
+                return TimeoutAction::Drop;
+            };
+            let Some(mut mode) = output.current_mode() else {
+                return TimeoutAction::Drop;
+            };
+            if let Some(BackendData::Winit(data)) = state.backend.as_ref() {
+                if let Some(refresh) = monitor_refresh(data.backend.window()) {
+                    if refresh != mode.refresh {
+                        mode.refresh = refresh;
+                        output.change_current_state(Some(mode), None, None, None);
+                        output.set_preferred(mode);
+                        info!(refresh_mhz = refresh, "nested monitor refresh changed");
+                    }
+                }
+            }
+            if mode.refresh == 0 {
+                return TimeoutAction::ToDuration(MONITOR_RECHECK);
+            }
             render_frame(state);
-            TimeoutAction::ToDuration(FRAME)
+            TimeoutAction::ToInstant((deadline + frame_period(mode.refresh)).max(Instant::now()))
         })
         .map_err(|e| io::Error::other(format!("frame timer: {e}")))?;
-    Ok(())
+    add_touchpad_source(state)
+}
+
+fn awaiting_refresh(state: &State) -> bool {
+    state
+        .output
+        .as_ref()
+        .and_then(Output::current_mode)
+        .is_some_and(|mode| mode.refresh == 0)
+}
+
+pub fn request_redraw_before_monitor_is_known(state: &State, data: &WinitData) {
+    if awaiting_refresh(state) && state.wants_tick() {
+        data.backend.window().request_redraw();
+    }
 }
 
 /// Render and present one frame if anything is dirty or animating.
@@ -169,6 +287,7 @@ pub fn render_frame(state: &mut State) {
     if rendered {
         state.frame_stats.push(ms);
         state.frames_total += 1;
+        tracing::trace!(target: "glaze_frames", frame = state.frames_total, render_ms = ms, "submitted");
     }
     crate::render::send_frames(state, &output, state.now());
     state.after_render(&output);

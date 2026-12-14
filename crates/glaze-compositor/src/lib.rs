@@ -50,6 +50,8 @@ pub mod screencopy;
 #[cfg(target_os = "linux")]
 pub mod state;
 #[cfg(target_os = "linux")]
+mod workspace_slide;
+#[cfg(target_os = "linux")]
 pub mod xwayland;
 
 #[cfg(test)]

@@ -163,6 +163,10 @@ impl Backend for GlazeBackend {
         parse_workspaces(&self.call("list-workspaces", json!({}))?)
     }
 
+    fn toggle_overview(&self) -> Result<(), BackendError> {
+        self.call_ok("toggle-overview", json!({}))
+    }
+
     fn activate_window(&self, id: &str) -> Result<(), BackendError> {
         self.call_ok("activate-window", json!({ "id": id }))
     }
