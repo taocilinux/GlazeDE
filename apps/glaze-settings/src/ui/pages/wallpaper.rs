@@ -20,37 +20,69 @@ pub(super) const THUMB_W: i32 = 200;
 pub(super) const THUMB_H: i32 = 113;
 
 pub(super) fn load_thumb(app: &App, path: PathBuf, pic: &gtk::Picture) {
-    let key = path.display().to_string();
-    if let Some(t) = app.thumbs.borrow().get(&key) {
-        pic.set_paintable(Some(t));
+    // Decode one wallpaper at a time. Parallel full-size SVG decodes
+    // otherwise leave a separate working set in every GLib worker.
+    let mut queue = app.thumb_queue.borrow_mut();
+    queue.retain(|(_, w)| w.upgrade().is_some_and(|widget| widget != *pic));
+    queue.push_back((path, pic.downgrade()));
+    drop(queue);
+    if app.loading_thumb.replace(true) {
         return;
     }
-    let a = app.clone();
-    let pic = pic.clone();
-    let p2 = path.clone();
-    let handle = gio::spawn_blocking(move || {
-        let pb = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(&p2, THUMB_W * 2, THUMB_H * 2, true)
-            .ok()?;
-        Some((
-            pb.read_pixel_bytes(),
-            pb.width(),
-            pb.height(),
-            pb.rowstride(),
-            pb.has_alpha(),
-        ))
-    });
+    let app = app.clone();
     glib::spawn_future_local(async move {
-        if let Ok(Some((bytes, w, h, stride, alpha))) = handle.await {
-            let fmt = if alpha {
-                gdk::MemoryFormat::R8g8b8a8
-            } else {
-                gdk::MemoryFormat::R8g8b8
-            };
-            let t: gdk::Texture =
-                gdk::MemoryTexture::new(w, h, fmt, &bytes, stride as usize).upcast();
-            a.thumbs.borrow_mut().insert(key, t.clone());
-            pic.set_paintable(Some(&t));
+        loop {
+            let next = app.thumb_queue.borrow_mut().pop_front();
+            let Some((p2, picture)) = next else { break };
+            if picture.upgrade().is_none() {
+                continue;
+            }
+            let key = p2.display().to_string();
+            if let Some(t) = app.thumbs.borrow().get(&key) {
+                if let Some(pic) = picture.upgrade() {
+                    pic.set_paintable(Some(t));
+                }
+                continue;
+            }
+            let handle = gio::spawn_blocking(move || {
+                let pb = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(
+                    &p2,
+                    THUMB_W * 2,
+                    THUMB_H * 2,
+                    true,
+                )
+                .ok()?;
+                Some((
+                    pb.read_pixel_bytes(),
+                    pb.width(),
+                    pb.height(),
+                    pb.rowstride(),
+                    pb.has_alpha(),
+                ))
+            });
+            if let Ok(Some((bytes, w, h, stride, alpha))) = handle.await {
+                let Some(pic) = picture.upgrade() else {
+                    continue;
+                };
+                if !app
+                    .stack
+                    .visible_child()
+                    .is_some_and(|page| pic.is_ancestor(&page))
+                {
+                    continue;
+                }
+                let fmt = if alpha {
+                    gdk::MemoryFormat::R8g8b8a8
+                } else {
+                    gdk::MemoryFormat::R8g8b8
+                };
+                let t: gdk::Texture =
+                    gdk::MemoryTexture::new(w, h, fmt, &bytes, stride as usize).upcast();
+                app.thumbs.borrow_mut().insert(key, t.clone());
+                pic.set_paintable(Some(&t));
+            }
         }
+        app.loading_thumb.set(false);
     });
 }
 
@@ -224,43 +256,34 @@ pub fn build(app: &App) -> gtk::Widget {
     }
 
     let buttons: Vec<gtk::Button> = tiles.iter().map(|(b, ..)| b.clone()).collect();
+    let weak_buttons: std::rc::Rc<Vec<_>> =
+        std::rc::Rc::new(buttons.iter().map(|b| b.downgrade()).collect());
     for (b, id, _, _) in &tiles {
         flow.insert(b, -1);
         let a = app.clone();
         let id = id.clone();
-        let all = buttons.clone();
-        let me = b.clone();
-        let titles: Vec<(String, String)> = man
-            .sets
-            .iter()
-            .map(|s| (s.id.clone(), s.title.clone()))
-            .collect();
-        b.connect_clicked(move |_| {
-            let select = |a: &App| {
-                for x in &all {
-                    if x == &me {
-                        x.add_css_class("fs-selected");
-                    } else {
-                        x.remove_css_class("fs-selected");
-                    }
-                }
-                let _ = a;
-            };
+        let all = weak_buttons.clone();
+        let title = man
+            .set(&id)
+            .map(|set| set.title.clone())
+            .unwrap_or_else(|| "Plain paper".into());
+        b.connect_clicked(move |me| {
             if id == "\u{0}custom" {
                 choose_custom(&a);
                 return;
             }
-            let title = titles
-                .iter()
-                .find(|(i, _)| *i == id)
-                .map(|(_, t)| t.clone())
-                .unwrap_or_else(|| "Plain paper".into());
             let ch = vec![
                 Change::Set(Doc::Main, "desktop.wallpaper_set".into(), id.clone().into()),
                 Change::Remove(Doc::Main, "desktop.wallpaper".into()),
             ];
             if a.apply(ch, &format!("Wallpaper: {title}"), false).is_ok() {
-                select(&a);
+                for button in all.iter().filter_map(|w| w.upgrade()) {
+                    if &button == me {
+                        button.add_css_class("fs-selected");
+                    } else {
+                        button.remove_css_class("fs-selected");
+                    }
+                }
             }
         });
     }

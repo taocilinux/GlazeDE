@@ -102,11 +102,8 @@ pub fn attach(
     }
     let width = (width - 16).max(1);
     let height = (height - 16).max(1);
-    if ctx.cfg.launcher.style == glaze_common::config::MenuStyle::TwoPane
-        && width >= crate::start_pane::WIDTH
-        && height >= crate::start_pane::MIN_HEIGHT
-    {
-        return crate::start_pane::attach(button, ctx, position, height);
+    if ctx.cfg.launcher.style == glaze_common::config::MenuStyle::TwoPane {
+        return crate::start_pane::attach(button, ctx, position, monitor);
     }
     if ctx.cfg.launcher.style == glaze_common::config::MenuStyle::Classic {
         return crate::classic_menu::attach(button, ctx, position);

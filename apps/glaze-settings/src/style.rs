@@ -142,7 +142,7 @@ list.fs-nav {{ background: none; }}
 list.fs-nav > row.fs-nav-heading {{ min-height: 0; background: none; box-shadow: none; }}
 list.fs-nav > row.fs-nav-heading:hover {{ background: none; }}
 list.fs-nav > row {{
-  margin: 1px 8px; padding: 0; border-radius: {r}px; min-height: 30px;
+  background: none; margin: 1px 8px; padding: 0; border-radius: {r}px; min-height: 30px;
   transition: background-color {micro}ms {ease}, box-shadow {micro}ms {ease};
 }}
 list.fs-nav > row > box {{ padding: 5px 10px; }}
@@ -375,6 +375,7 @@ button.fs-swatch.fs-selected {{ box-shadow: 0 0 0 2px @glaze_surface_raised, 0 0
 .fs-thumb-frame.fs-thumb-black {{ background-color: rgb(0,0,0); }}
 /* Miniature of LightDM GTK greeter's default look: dark top bar, white box. */
 .fs-greeter-bar {{ background-color: rgb(46,46,46); min-height: 4px; }}
+.fs-login-preview {{ background: rgb(42,39,38); border-radius: 8px; padding: 10px 16px; }}
 .fs-greeter-box {{ background-color: rgb(255,255,255); border-radius: 2px; padding: 5px 6px; }}
 .fs-greeter-avatar {{ background-color: rgb(223,230,240); border-radius: 999px; min-width: 12px; min-height: 12px; }}
 .fs-greeter-field {{ border: 1px solid rgb(53,132,228); border-radius: 1px; min-width: 26px; min-height: 4px; }}
@@ -382,7 +383,7 @@ button.fs-swatch.fs-selected {{ box-shadow: 0 0 0 2px @glaze_surface_raised, 0 0
 
 /* Scrollbars: thin ink rails */
 scrollbar {{ background: none; border: none; }}
-scrollbar slider {{ background-color: alpha(@glaze_ink, 0.28); min-width: 5px; min-height: 5px; border-radius: 3px; border: none; }}
+scrollbar slider {{ margin: 0; background-color: alpha(@glaze_ink, 0.28); min-width: 5px; min-height: 5px; border-radius: 3px; border: none; }}
 scrollbar slider:hover {{ background-color: alpha(@glaze_ink, 0.45); }}
 
 /* Dialogs */
@@ -403,6 +404,36 @@ text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-
         seg = (h - 6).max(18),
         mono = t.typography.mono_stack(),
     ));
+    if !classic {
+        let card_radius = if r == 0 { 0 } else { 11 };
+        out.push_str(&format!(r#"
+.fs-window .fs-nav-heading {{ margin: 8px 20px; }}
+.fs-nav-heading separator {{ min-height: 1px; background: alpha(@glaze_ink, 0.14); }}
+.fs-window .fs-search {{ margin: 10px 12px; border: none; background: alpha(@glaze_ink,0.06); border-radius: 7px; min-height: 34px; }}
+.fs-window list.fs-nav > row:not(.fs-nav-heading) {{ margin: 0 12px; border-radius: 6px; min-height: 33px; }}
+.fs-window list.fs-nav > row:selected {{ background: alpha(@glaze_ink,0.12); box-shadow: none; }}
+.fs-window list.fs-nav > row:selected label {{ color: @glaze_text_primary; font-weight: 600; }}
+.fs-window .fs-page {{ margin: 15px 28px 24px; }}
+.fs-window .fs-page-title {{ font-family: {ui}; font-size: {title:.2}pt; font-weight: 600; margin-bottom: 6px; }}
+.fs-window .fs-card {{ background: mix(@glaze_canvas,@glaze_ink,0.055); border: none; border-radius: {card_radius}px; }}
+.fs-window .fs-section {{ margin: 10px 2px 0; font-weight: 600; font-size: {small:.2}pt; }}
+.fs-window .fs-sep {{ background: alpha(@glaze_ink,0.12); min-height: 1px; }}
+.fs-window .fs-row {{ min-height: 35px; }}
+.fs-window .fs-advanced > title {{ font-family: {ui}; font-size: {small:.2}pt; }}
+.fs-window .fs-page .fs-card .fs-row dropdown > button {{ border: none; background: alpha(@glaze_ink,0.085); box-shadow:none; }}
+.fs-window .fs-page .fs-card .fs-row dropdown > button:hover {{ background: alpha(@glaze_ink,0.14); }}
+.fs-window .fs-page switch {{ min-width: 34px; min-height: 18px; border: none; box-shadow:none; background: alpha(@glaze_ink,0.23); }}
+.fs-window .fs-page switch:checked {{ background: @glaze_accent; }}
+.fs-window .fs-page switch slider {{ min-width: 15px; min-height: 15px; border:none; background: white; margin:2px; }}
+"#,title=fs+3.0));
+    }
+    out.push_str(r#"
+.fs-window .fs-page .fs-card .fs-row .fs-schemes > button { padding: 4px; border: 0; background:none; box-shadow:none; color:@glaze_text_secondary; }
+.fs-schemes .fs-scheme-preview { border-radius: 7px; }
+.fs-schemes button:hover .fs-scheme-preview { box-shadow: 0 0 0 2px alpha(@glaze_ink,0.35); }
+.fs-schemes button:checked .fs-scheme-preview { box-shadow: 0 0 0 2px @glaze_surface_raised, 0 0 0 4px @glaze_accent; }
+.fs-schemes button:checked label { color:@glaze_text_primary; font-weight:600; }
+"#);
     out
 }
 

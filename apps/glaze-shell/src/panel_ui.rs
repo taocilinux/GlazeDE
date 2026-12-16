@@ -114,6 +114,14 @@ impl Panel {
         }
     }
 
+    pub fn notification_center_visible(&self) -> bool {
+        self.tray
+            .as_ref()
+            .and_then(|t| t.bell.as_ref())
+            .and_then(|b| b.popover())
+            .is_some_and(|p| p.is_mapped())
+    }
+
     pub fn apply_status(&self, snapshot: &glaze_shell_core::status_feed::StatusSnapshot) {
         if let Some(t) = &self.tray {
             t.apply_status(snapshot);
@@ -1896,6 +1904,7 @@ struct Tray {
     sni: gtk4::Box,
     bell: Option<gtk4::MenuButton>,
     bell_list: gtk4::Box,
+    dnd: gtk4::CheckButton,
     ctx: Ctx,
     unread: Cell<usize>,
 }
@@ -1909,22 +1918,28 @@ impl Tray {
         let sni = gtk4::Box::new(orient, 2);
         let bell_list = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
         let mut bell = None;
-        for item in &pcfg.tray_items {
-            match item {
+        let dnd = gtk4::CheckButton::with_label("Do Not Disturb");
+        dnd.set_sensitive(false);
+        let f = ctx.notification_action.clone();
+        dnd.connect_toggled(move |b| {
+            if b.is_sensitive() {
+                f(glaze_common::ipc::Request::SetDoNotDisturb {
+                    enabled: b.is_active(),
+                })
+            }
+        });
+        // Keep custom ordering, grouping only adjacent system indicators.
+        let system = |item: &TrayItem| {
+            matches!(
+                item,
+                TrayItem::Network | TrayItem::Volume | TrayItem::Battery
+            )
+        };
+        for group in pcfg.tray_items.chunk_by(|a, b| system(a) && system(b)) {
+            match group[0] {
                 TrayItem::StatusNotifier => root.append(&sni),
-                TrayItem::Network => {
-                    let (name, tip) = network_state();
-                    root.append(&tray_button(ctx, name, &tip));
-                }
-                TrayItem::Volume => {
-                    if let Some((name, tip)) = volume_state() {
-                        root.append(&tray_button(ctx, name, &tip));
-                    }
-                }
-                TrayItem::Battery => {
-                    if let Some((name, tip)) = battery_state() {
-                        root.append(&tray_button(ctx, name, &tip));
-                    }
+                TrayItem::Network | TrayItem::Volume | TrayItem::Battery => {
+                    root.append(&tray_button(ctx, pcfg.position, orient, group));
                 }
                 TrayItem::Notifications => {
                     let mb = gtk4::MenuButton::new();
@@ -1946,7 +1961,16 @@ impl Tray {
                     let title = gtk4::Label::new(Some("Notifications"));
                     title.add_css_class("glaze-card-title");
                     title.set_xalign(0.0);
-                    content.append(&title);
+                    content.set_margin_start(12);
+                    content.set_margin_end(12);
+                    content.set_margin_top(10);
+                    content.set_margin_bottom(8);
+                    let head = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+                    title.set_hexpand(true);
+                    head.append(&title);
+                    head.append(&dnd);
+                    content.append(&head);
+                    content.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
                     let sc = gtk4::ScrolledWindow::new();
                     sc.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
                     sc.set_min_content_height(100);
@@ -1965,8 +1989,10 @@ impl Tray {
                         f(glaze_common::ipc::Request::DismissNotifications { id: None })
                     }));
                     content.append(&actions);
+                    content.set_width_request(330);
+                    pop.connect_map(|_| crate::toast::hide_notifications());
                     pop.set_child(Some(&content));
-                    mb.set_popover(Some(&pop));
+                    attach_tray_popup(&mb, &pop, pcfg.position, ctx);
                     root.append(&mb);
                     bell = Some(mb);
                 }
@@ -1980,6 +2006,7 @@ impl Tray {
             sni,
             bell,
             bell_list,
+            dnd,
             ctx: ctx.clone(),
             unread: Cell::new(0),
         }
@@ -1995,7 +2022,14 @@ impl Tray {
             img.set_tooltip_text(Some(&item.title));
             self.sni.append(&img);
         }
-        let unread = snapshot.badge.unread_count();
+        self.dnd.set_sensitive(false);
+        self.dnd.set_active(snapshot.dnd);
+        self.dnd.set_sensitive(true);
+        let unread = if snapshot.dnd {
+            0
+        } else {
+            snapshot.badge.unread_count()
+        };
         if let Some(mb) = &self.bell {
             if unread != self.unread.get() {
                 self.unread.set(unread);
@@ -2068,6 +2102,38 @@ impl Tray {
                 body.add_css_class("glaze-card-sub");
                 row.append(&body);
             }
+            if !n.actions.is_empty() {
+                let actions = gtk4::FlowBox::new();
+                actions.set_selection_mode(gtk4::SelectionMode::None);
+                actions.set_min_children_per_line(1);
+                actions.set_max_children_per_line(3);
+                for (key, label) in &n.actions {
+                    let key = key.clone();
+                    let f = self.ctx.notification_action.clone();
+                    let b = gtk4::Button::with_label(if label.trim().is_empty() {
+                        "Open"
+                    } else {
+                        label
+                    });
+                    b.add_css_class("glaze-menu-item");
+                    if let Some(l) = b.child().and_downcast::<gtk4::Label>() {
+                        l.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                        l.set_max_width_chars(18);
+                    }
+                    b.connect_clicked(move |_| {
+                        f(glaze_common::ipc::Request::InvokeNotificationAction {
+                            id,
+                            key: key.clone(),
+                        })
+                    });
+                    actions.insert(&b, -1);
+                }
+                row.append(&actions);
+            }
+            if self.bell_list.first_child().is_some() {
+                self.bell_list
+                    .append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+            }
             self.bell_list.append(&row);
         }
     }
@@ -2076,20 +2142,118 @@ impl Tray {
 #[path = "quick_settings.rs"]
 mod quick_settings;
 
-fn tray_button(ctx: &Ctx, name: &str, tip: &str) -> gtk4::MenuButton {
+// All tray surfaces open away from the panel. Glaze drives the native
+// animation; other compositors use the same frame-clock fallback.
+fn attach_tray_popup(
+    button: &gtk4::MenuButton,
+    pop: &gtk4::Popover,
+    position: PanelPosition,
+    ctx: &Ctx,
+) {
+    pop.add_css_class("glaze-tray-popup");
+    let (direction, offset) = match position {
+        PanelPosition::Top => (gtk4::ArrowType::Down, (0, 8)),
+        PanelPosition::Bottom => (gtk4::ArrowType::Up, (0, -8)),
+        PanelPosition::Left => (gtk4::ArrowType::Right, (8, 0)),
+        PanelPosition::Right => (gtk4::ArrowType::Left, (-8, 0)),
+    };
+    button.set_direction(direction);
+    button.set_popover(Some(pop));
+    pop.set_position(popover_position(position));
+    pop.set_offset(offset.0, offset.1);
+
+    let host = button.downgrade();
+    let motion = ctx.motion;
+    let log = ctx.cfg.motion.log_frame_times;
+    let duration = f64::from(ctx.tokens.metrics.motion_menu_ms);
+    pop.connect_map(move |pop| {
+        if crate::backend::in_glaze_session() {
+            return;
+        }
+        let Some(host) = host.upgrade() else { return };
+        let Some(card) = pop.child() else { return };
+        Animator::new("tray", &host, motion, log).animate(
+            "opacity",
+            0.0,
+            1.0,
+            duration,
+            move |v| card.set_opacity(v),
+            None,
+        );
+    });
+}
+fn tray_button(
+    ctx: &Ctx,
+    position: PanelPosition,
+    orient: gtk4::Orientation,
+    items: &[TrayItem],
+) -> gtk4::MenuButton {
     let b = gtk4::MenuButton::new();
     b.set_has_frame(false);
     b.set_always_show_arrow(false);
-    b.set_popover(Some(&quick_settings::popover()));
+    let pop = quick_settings::popover();
+    attach_tray_popup(&b, &pop, position, ctx);
     b.add_css_class("glaze-tray-button");
-    b.set_tooltip_text(Some(tip));
-    b.set_child(Some(&icons::icon(
-        name,
-        icons::fallback_for(name),
-        18,
-        ctx.ink(),
-        ctx.stroke(),
-    )));
+    b.update_property(&[gtk4::accessible::Property::Label("Quick Settings")]);
+    let group = gtk4::Box::new(orient, 4);
+    b.set_child(Some(&group));
+    b.set_visible(false);
+    let items = items.to_vec();
+    let weak = b.downgrade();
+    let (ink, stroke) = (ctx.ink(), ctx.stroke());
+    let busy = Rc::new(Cell::new(false));
+    let last = Rc::new(RefCell::new(Vec::new()));
+    let refresh = move || {
+        if busy.replace(true) {
+            return;
+        }
+        let (weak, items, busy, last) = (weak.clone(), items.clone(), busy.clone(), last.clone());
+        glib::spawn_future_local(async move {
+            let states = gtk4::gio::spawn_blocking(move || {
+                items
+                    .iter()
+                    .filter_map(|item| match item {
+                        TrayItem::Network => Some(network_state()),
+                        TrayItem::Volume => volume_state(),
+                        TrayItem::Battery => battery_state(),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await;
+            busy.set(false);
+            let (Some(b), Ok(states)) = (weak.upgrade(), states) else {
+                return;
+            };
+            if *last.borrow() == states {
+                return;
+            }
+            let Some(group) = b.child().and_downcast::<gtk4::Box>() else {
+                return;
+            };
+            while let Some(child) = group.first_child() {
+                group.remove(&child);
+            }
+            for (name, tip) in &states {
+                let icon = icons::icon(name, icons::fallback_for(name), 18, ink, stroke);
+                icon.set_tooltip_text(Some(tip));
+                group.append(&icon);
+            }
+            b.set_visible(!states.is_empty());
+            *last.borrow_mut() = states;
+        });
+    };
+    refresh();
+    let on_close = refresh.clone();
+    pop.connect_closed(move |_| on_close());
+    let weak = b.downgrade();
+    glib::timeout_add_seconds_local(10, move || {
+        if weak.upgrade().is_none() {
+            return ControlFlow::Break;
+        }
+        refresh();
+        ControlFlow::Continue
+    });
     b
 }
 
@@ -2215,13 +2379,6 @@ fn clock(ctx: &Ctx, pcfg: &PanelConfig, vertical: bool) -> gtk4::MenuButton {
         col.append(&date);
     }
     button.set_child(Some(&col));
-    let (direction, offset) = match pcfg.position {
-        PanelPosition::Top => (gtk4::ArrowType::Down, (0, 8)),
-        PanelPosition::Bottom => (gtk4::ArrowType::Up, (0, -8)),
-        PanelPosition::Left => (gtk4::ArrowType::Right, (8, 0)),
-        PanelPosition::Right => (gtk4::ArrowType::Left, (-8, 0)),
-    };
-    button.set_direction(direction);
     let cal = gtk4::Calendar::new();
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     card.add_css_class("glaze-menu-card");
@@ -2231,29 +2388,7 @@ fn clock(ctx: &Ctx, pcfg: &PanelConfig, vertical: bool) -> gtk4::MenuButton {
     pop.add_css_class("glaze-calendar-popover");
     pop.set_has_arrow(false);
     pop.set_child(Some(&card));
-    button.set_popover(Some(&pop));
-    pop.set_position(popover_position(pcfg.position));
-    pop.set_offset(offset.0, offset.1);
-
-    let host = button.downgrade();
-    let motion = ctx.motion;
-    let log = ctx.cfg.motion.log_frame_times;
-    let duration = f64::from(ctx.tokens.metrics.motion_menu_ms);
-    pop.connect_map(move |_| {
-        if crate::backend::in_glaze_session() {
-            return;
-        }
-        let Some(host) = host.upgrade() else { return };
-        let card = card.clone();
-        Animator::new("calendar", &host, motion, log).animate(
-            "opacity",
-            0.0,
-            1.0,
-            duration,
-            move |v| card.set_opacity(v),
-            None,
-        );
-    });
+    attach_tray_popup(&button, &pop, pcfg.position, ctx);
     let pcfg = pcfg.clone();
     let tip_target = button.clone();
     let last = RefCell::new(String::new());

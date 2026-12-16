@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use glib::variant::{FromVariant, ObjectPath, ToVariant};
 use glib::Variant;
-use gtk4::{gio, glib};
 
 const NM: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
@@ -304,17 +303,26 @@ impl Service {
         Ok(())
     }
 
+    /// Read power without fetching access points or saved connection profiles.
+    pub async fn power(&self) -> Result<Option<Radio>, String> {
+        Ok(self.snapshot(false).await?.radio)
+    }
+
     pub async fn state(&self) -> Result<State, String> {
+        self.snapshot(true).await
+    }
+
+    async fn snapshot(&self, details: bool) -> Result<State, String> {
         if self.name == NM {
-            self.wifi_state().await
+            self.wifi_state(details).await
         } else if self.name == iwd::IWD {
-            self.iwd_state().await
+            self.iwd_state(details).await
         } else {
-            self.bluetooth_state().await
+            self.bluetooth_state(details).await
         }
     }
 
-    async fn wifi_state(&self) -> Result<State, String> {
+    async fn wifi_state(&self, details: bool) -> Result<State, String> {
         let enabled = self
             .property::<bool>(NM_PATH, NM, "WirelessEnabled")
             .await?;
@@ -338,7 +346,7 @@ impl Service {
                 enabled,
                 available,
             };
-            let devices = if enabled && available {
+            let devices = if details && enabled && available {
                 self.access_points(&radio.path).await?
             } else {
                 Vec::new()
@@ -497,7 +505,7 @@ impl Service {
         Ok(profiles)
     }
 
-    async fn bluetooth_state(&self) -> Result<State, String> {
+    async fn bluetooth_state(&self, details: bool) -> Result<State, String> {
         let result = self
             .call(
                 "/",
@@ -521,7 +529,7 @@ impl Service {
             })
             .min_by_key(|radio| radio.path.as_str().to_owned());
         let mut devices = Vec::new();
-        if let Some(radio) = radio.as_ref().filter(|radio| radio.enabled) {
+        if let Some(radio) = radio.as_ref().filter(|radio| details && radio.enabled) {
             for (path, interfaces) in objects {
                 let Some(props) = interfaces.get(BT_DEVICE) else {
                     continue;

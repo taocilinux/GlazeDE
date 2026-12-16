@@ -40,6 +40,7 @@ glaze-session = { path = "../../crates/glaze-session" }
 #   (init_layer_shell/set_namespace/set_anchor/set_exclusive_zone/set_layer/
 #   set_keyboard_mode). `v4_12` needs GTK >= 4.12; Fedora 40+ satisfies it.
 gtk4 = { version = "0.11", features = ["v4_12"] }
+glaze-radios = { path = "../../crates/glaze-radios" }
 gtk4-layer-shell = "0.8"
 glib = "0.22"
 libc = "0.2"

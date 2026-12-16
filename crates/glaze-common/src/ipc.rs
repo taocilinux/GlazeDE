@@ -22,31 +22,52 @@ pub const SOCKET_NAME: &str = "control.sock";
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Request {
     /// Handshake. Returns [`Response::Hello`] or a version error.
-    Hello { protocol: u32, client: String },
+    Hello {
+        protocol: u32,
+        client: String,
+    },
     /// Liveness check.
     Ping,
     /// Full application registry snapshot.
     ListApps,
     /// Launch a registered application by its desktop id.
-    LaunchApp { id: String },
+    LaunchApp {
+        id: String,
+    },
     /// Search the registry; `limit == 0` means "use the service default".
-    SearchApps { query: String, limit: usize },
+    SearchApps {
+        query: String,
+        limit: usize,
+    },
     /// List live toplevel windows from the compositor backend.
     ListWindows,
     /// List workspaces.
     ListWorkspaces,
     /// Focus a window by backend id.
-    ActivateWindow { id: String },
+    ActivateWindow {
+        id: String,
+    },
     /// Close a window by backend id (asks the client politely).
-    CloseWindow { id: String },
+    CloseWindow {
+        id: String,
+    },
     /// Real StatusNotifier tray items the service knows about.
     ListTray,
     /// The notification history plus which ids are still unread.
     ListNotifications,
     /// Mark every stored notification as read (badge clears).
     MarkNotificationsRead,
+    SetDoNotDisturb {
+        enabled: bool,
+    },
+    InvokeNotificationAction {
+        id: u32,
+        key: String,
+    },
     /// Dismiss a single entry, or clear the entire history.
-    DismissNotifications { id: Option<u32> },
+    DismissNotifications {
+        id: Option<u32>,
+    },
     /// Ask the service to reload its registry / configuration.
     Reload,
     /// Aggregate health/telemetry for the settings "About" page.

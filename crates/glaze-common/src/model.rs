@@ -198,6 +198,10 @@ pub struct NotificationInfo {
     /// Unix seconds the server recorded it.
     #[serde(default)]
     pub received_at_unix: u64,
+    #[serde(default)]
+    pub actions: Vec<(String, String)>,
+    #[serde(default)]
+    pub silent: bool,
 }
 
 /// A ranked search result over the application registry.

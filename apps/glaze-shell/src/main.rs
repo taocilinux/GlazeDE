@@ -315,30 +315,33 @@ fn install_basic_css(cfg: &GlazeConfig, tokens: &ThemeTokens) {
     }
 }
 
-/// Poll the service for tray/notification state every 2 s.
+/// Keep socket waits off the GTK thread and avoid overlapping polls.
 #[cfg(unix)]
 fn spawn_status_poller(shell: Rc<shell::Shell>) {
     use glaze_shell_core::socket_client::UnixSocketClient;
     use glaze_shell_core::status_feed::poll_status;
-    let mut client = UnixSocketClient::new();
-    let mut announced = false;
-    let mut tick = move || {
-        match poll_status(&mut client) {
-            Ok(snapshot) => shell.apply_status(snapshot),
-            Err(error) => {
-                if !announced {
-                    eprintln!(
-                        "[glaze-shell] status feed unavailable ({}): {error}",
-                        client.socket_path().display()
-                    );
+    glib::spawn_future_local(async move {
+        let mut announced = false;
+        loop {
+            match gtk4::gio::spawn_blocking(|| poll_status(&mut UnixSocketClient::new())).await {
+                Ok(Ok(snapshot)) => {
+                    shell.apply_status(snapshot);
+                    announced = false;
+                }
+                Ok(Err(e)) if !announced => {
+                    eprintln!("[glaze-shell] status feed unavailable: {e}");
                     announced = true;
                 }
+                _ => {}
             }
+            glib::timeout_future(std::time::Duration::from_millis(if announced {
+                2000
+            } else {
+                700
+            }))
+            .await;
         }
-        glib::ControlFlow::Continue
-    };
-    tick();
-    glib::timeout_add_seconds_local(2, tick);
+    });
 }
 
 #[cfg(not(unix))]

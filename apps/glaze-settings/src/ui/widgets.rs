@@ -346,7 +346,23 @@ pub fn choice<F>(
 where
     F: Fn(&App, usize) -> Result<(), String> + 'static,
 {
+    styled_choice(app, id, labels, selected, sub, on, |_, _| {})
+}
+
+pub fn styled_choice<F>(
+    app: &App,
+    id: &'static str,
+    labels: &[&str],
+    selected: usize,
+    sub: Option<&str>,
+    on: F,
+    style: impl FnOnce(&gtk::Box, &[gtk::ToggleButton]),
+) -> Row
+where
+    F: Fn(&App, usize) -> Result<(), String> + 'static,
+{
     let (bx, btns) = segmented(labels, selected);
+    style(&bx, &btns);
     let r = row(app, id, sub, &bx);
     if let Some(selected) = btns.get(selected) {
         app.register(id, &r.root, selected);

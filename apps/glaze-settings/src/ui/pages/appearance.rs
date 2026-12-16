@@ -528,6 +528,91 @@ fn theme_colour(app: &App, id: &'static str, role: ThemeRole, label: &'static st
 /// Applies an accent hex and syncs the swatches, picker and entry.
 type AccentCommit = std::rc::Rc<dyn Fn(&App, &str)>;
 
+// Draw at thumbnail size. Never decode a desktop-sized wallpaper on this page.
+fn scheme_tiles(group: &gtk::Box, buttons: &[gtk::ToggleButton]) {
+    group.remove_css_class("fs-segmented");
+    group.add_css_class("fs-schemes");
+    group.set_spacing(8);
+    for (i, button) in buttons.iter().enumerate() {
+        let name = button.label().unwrap_or_default();
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 5);
+        let preview = gtk::DrawingArea::new();
+        preview.add_css_class("fs-scheme-preview");
+        preview.set_content_width(104);
+        preview.set_content_height(64);
+        preview.set_draw_func(move |_, cr, w, h| {
+            cr.scale(w as f64 / 104., h as f64 / 64.);
+            rounded(cr, 0., 0., 104., 64., 6.);
+            cr.clip();
+            for dark in [false, true] {
+                if i != 2 && dark != (i == 1) {
+                    continue;
+                }
+                let _ = cr.save();
+                if i == 2 {
+                    cr.rectangle(if dark { 52. } else { 0. }, 0., 52., 64.);
+                    cr.clip();
+                }
+                let p = ThemeTokens::for_kind(
+                    ThemeKind::Clay,
+                    if dark {
+                        ColorScheme::Dark
+                    } else {
+                        ColorScheme::Light
+                    },
+                )
+                .palette;
+                let rect = |x, y, w, h, r, c| {
+                    source(cr, c);
+                    rounded(cr, x, y, w, h, r);
+                    let _ = cr.fill();
+                };
+                rect(0., 0., 104., 64., 0., p.canvas);
+                rect(67., 7., 24., 24., 12., p.accent);
+                for (j, colour) in [0xc17a54, 0x98563d, 0x673f32].iter().enumerate() {
+                    let y = 32. + j as f64 * 11.;
+                    let k = if dark { 0.0019 } else { 0.0039 };
+                    cr.set_source_rgb(
+                        (colour >> 16) as f64 * k,
+                        ((colour >> 8) & 255) as f64 * k,
+                        (colour & 255) as f64 * k,
+                    );
+                    cr.move_to(0., y);
+                    cr.curve_to(34., y + 7., 58., y - 10., 104., y - 2.);
+                    cr.line_to(104., 64.);
+                    cr.line_to(0., 64.);
+                    let _ = cr.fill();
+                }
+                for (x, y, c) in [(12., 9., p.panel), (31., 21., p.surface_raised)] {
+                    cr.set_source_rgba(0., 0., 0., 0.14);
+                    rounded(cr, x - 1., y, 65., 37., 4.);
+                    let _ = cr.fill();
+                    rect(x, y, 63., 35., 3., c);
+                }
+                rect(31., 21., 15., 35., 2., p.panel);
+                rect(52., 28., 28., 2., 1., p.border);
+                rect(52., 33., 23., 2., 1., p.border);
+                rect(52., 42., 14., 5., 1., p.accent);
+                let _ = cr.restore();
+            }
+        });
+        content.append(&preview);
+        content.append(&gtk::Label::new(Some(&name)));
+        button.update_property(&[gtk::accessible::Property::Label(&name)]);
+        button.set_child(Some(&content));
+    }
+    group.reorder_child_after(&buttons[2], None::<&gtk::Widget>);
+    buttons[2].set_tooltip_text(Some("Light at 07:00, dark at 19:00"));
+}
+
+fn section(page: &PageBuilder, title: &str) {
+    let l = gtk::Label::new(Some(title));
+    l.set_xalign(0.);
+    l.add_css_class("fs-section");
+    l.set_accessible_role(gtk::AccessibleRole::Heading);
+    page.add(&l);
+}
+
 pub fn build(app: &App) -> gtk::Widget {
     let cfg = app.cfg();
     let ap = &cfg.appearance;
@@ -535,9 +620,11 @@ pub fn build(app: &App) -> gtk::Widget {
     let page = PageBuilder::new(app, Page::Appearance);
 
     // Theme -------------------------------------------------------------------
-    let theme = Card::new("Theme", None);
+    let theme = Card::new("Theme library", None);
+    let schemes = Card::new("", None);
+    let everyday = Card::new("", None);
     let advanced = widgets::Advanced::new(app, Page::Appearance);
-    let accessibility = Card::new("Accessibility", None);
+    let accessibility = Card::new("", None);
     theme.add(&desktop_preview(app));
     theme_gallery(app, ap, &theme);
     {
@@ -549,12 +636,12 @@ pub fn build(app: &App) -> gtk::Widget {
         } else {
             0
         };
-        let r = widgets::choice(
+        let r = widgets::styled_choice(
             app,
             "appearance.scheme",
             &["Light", "Dark", "Automatic"],
             sel,
-            Some("Automatic switches to Light at 07:00 and Dark at 19:00."),
+            None,
             |a, i| {
                 let mut ch = vec![Change::Remove(Doc::Extra, "appearance.scheme_mode".into())];
                 match i {
@@ -587,10 +674,50 @@ pub fn build(app: &App) -> gtk::Widget {
                 a.rebuild(Some("appearance.scheme"));
                 Ok(())
             },
+            scheme_tiles,
         );
-        theme.add(&r.root);
+        schemes.add(&r.root);
     }
-    page.add(&theme.frame);
+    page.add(&schemes.frame);
+    section(&page, "Theme");
+    advanced.add(&theme.frame);
+    let mut presets = vec!["Glaze Clay".to_string(), "Classic".to_string()];
+    let selected = if let Some(file) = ap.theme_file.as_ref() {
+        presets.push(
+            std::path::Path::new(file)
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        );
+        2
+    } else {
+        usize::from(ap.theme == ThemeKind::Classic)
+    };
+    let (preset, _) = widgets::dropdown(
+        app,
+        "appearance.theme",
+        &presets,
+        selected,
+        None,
+        false,
+        |a, i| {
+            let kind = if i == 0 {
+                ThemeKind::Clay
+            } else {
+                ThemeKind::Classic
+            };
+            let mut changes = vec![
+                Change::Set(Doc::Main, "appearance.theme".into(), value_of(&kind)),
+                Change::Remove(Doc::Main, "appearance.theme_file".into()),
+            ];
+            themeio::clear_colour_overrides(&mut changes);
+            a.apply(changes, "Theme preset", false)?;
+            a.rebuild(Some("appearance.theme"));
+            Ok(())
+        },
+    );
+    everyday.add(&preset.root);
 
     // Accent ------------------------------------------------------------------
     let colour = Card::new("Theme colours", Some(""));
@@ -609,7 +736,6 @@ pub fn build(app: &App) -> gtk::Widget {
             .accent
             .clone()
             .unwrap_or_else(|| tokens.palette.accent.to_rgb().to_hex());
-        let bx = gtk::Box::new(gtk::Orientation::Vertical, 8);
         let sw_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let mut swatches = Vec::new();
         for (name, hex) in PRESETS {
@@ -639,7 +765,7 @@ pub fn build(app: &App) -> gtk::Widget {
         picker.add_css_class("fs-colour-picker");
         picker.set_rgba(&rgba(&current));
         picker.update_property(&[gtk::accessible::Property::Label("Custom accent colour")]);
-        sw_row.append(&picker);
+
         let hex_entry = gtk::Entry::new();
         hex_entry.set_text(&current);
         hex_entry.set_width_chars(8);
@@ -653,6 +779,7 @@ pub fn build(app: &App) -> gtk::Widget {
         hex_label.set_xalign(0.0);
         hex_label.set_hexpand(true);
         hex_row.append(&hex_label);
+        hex_row.append(&picker);
         hex_row.append(&hex_entry);
         let err = gtk::Label::new(None);
         err.add_css_class("fs-error");
@@ -668,20 +795,14 @@ pub fn build(app: &App) -> gtk::Widget {
             let _ = a.remove(Doc::Main, "appearance.accent", "Accent: theme default");
             a.rebuild(Some("appearance.accent"));
         });
-        sw_row.append(&reset);
-        bx.append(&sw_row);
+        hex_row.append(&reset);
         let warn = gtk::Label::new(None);
         warn.add_css_class("fs-warn");
         warn.set_xalign(0.0);
         warn.set_wrap(true);
-        bx.append(&warn);
-        let r = widgets::row(
-            app,
-            "appearance.accent",
-            None,
-            &gtk::Box::new(gtk::Orientation::Horizontal, 0),
-        );
-        r.root.append(&bx);
+
+        let r = widgets::row(app, "appearance.accent", None, &sw_row);
+        r.root.append(&warn);
         app.register("appearance.accent", &r.root, &swatches[0].0);
         let show_warn = {
             let warn = warn.clone();
@@ -814,7 +935,7 @@ pub fn build(app: &App) -> gtk::Widget {
                 }
             });
         }
-        colour.add(&r.root);
+        everyday.add(&r.root);
     }
     colour.add(
         &theme_colour(
@@ -826,14 +947,37 @@ pub fn build(app: &App) -> gtk::Widget {
         .root,
     );
     colour.add(&theme_colour(app, "theme.taskbar", ThemeRole::Panel, "Taskbar colour").root);
-    page.add(&colour.frame);
+    advanced.add(&colour.frame);
     advanced.add(&custom_accent.frame);
+
+    let left = app
+        .extra("appearance.controls_left")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let (position, side) = widgets::dropdown(
+        app,
+        "appearance.controls_left",
+        &["Right".into(), "Left".into()],
+        usize::from(left),
+        None,
+        false,
+        |a, i| {
+            a.set(
+                Doc::Extra,
+                "appearance.controls_left",
+                (i == 1).into(),
+                "Settings window controls",
+            )
+        },
+    );
+    side.set_tooltip_text(Some("Position of the buttons in Glaze Settings"));
+    accessibility.add(&position.root);
 
     // Shape ---------------------------------------------------------------------
     let shape = Card::new("Shape", None);
     {
         let v = ap.radius.unwrap_or(tokens.metrics.control_radius) as f64;
-        let (r, _) = widgets::slider(
+        let (r, radius) = widgets::slider(
             app,
             "appearance.radius",
             0.0,
@@ -852,6 +996,30 @@ pub fn build(app: &App) -> gtk::Widget {
             },
         );
         shape.add(&r.root);
+        let rounded = gtk::Switch::new();
+        rounded.set_active(v > 0.);
+        let quick = widgets::row(app, "appearance.rounded", None, &rounded);
+        accessibility.add(&quick.root);
+        // Share the underlying slider so undo and the custom radius stay in sync.
+        let last = std::rc::Rc::new(std::cell::Cell::new(if v > 0. { v } else { 5. }));
+        let weak = rounded.downgrade();
+        let remembered = last.clone();
+        radius.connect_value_changed(move |slider| {
+            if slider.value() > 0. {
+                remembered.set(slider.value());
+            }
+            if let Some(sw) = weak.upgrade() {
+                sw.set_active(slider.value() > 0.);
+            }
+        });
+        let weak = radius.downgrade();
+        rounded.connect_active_notify(move |sw| {
+            if let Some(slider) = weak.upgrade() {
+                if sw.is_active() != (slider.value() > 0.) {
+                    slider.set_value(if sw.is_active() { last.get() } else { 0. });
+                }
+            }
+        });
         let v = ap.stroke_weight.unwrap_or(tokens.metrics.stroke_width);
         let (r, _) = widgets::slider(
             app,
@@ -943,40 +1111,30 @@ pub fn build(app: &App) -> gtk::Widget {
             },
         );
         paper.add(&r.root);
-        accessibility.add(
-            &widgets::switch(
-                app,
-                "appearance.reduced_effects",
-                Doc::Main,
-                "appearance.reduced_effects",
-                ap.reduced_effects,
-                Some("Use plain backgrounds and remove shadows."),
-            )
-            .root,
-        );
     }
     advanced.add(&paper.frame);
 
     // Icons ---------------------------------------------------------------------
-    let icons = Card::new("Icons", None);
-    icons.add(
-        &widgets::enum_choice(
-            app,
-            "appearance.icon_style",
-            Doc::Main,
-            "appearance.icon_style",
-            &[
-                (IconStyle::Paper, "Paper"),
-                (IconStyle::Ink, "Glaze ink"),
-                (IconStyle::System, "System theme"),
-            ],
-            ap.icon_style,
-            Some("Choose the icon style for apps, folders, and the taskbar."),
-        )
-        .root,
+    let styles = [IconStyle::Paper, IconStyle::Ink, IconStyle::System];
+    let (style, _) = widgets::dropdown(
+        app,
+        "appearance.icon_style",
+        &["Paper".into(), "Glaze ink".into(), "System theme".into()],
+        styles.iter().position(|v| *v == ap.icon_style).unwrap_or(0),
+        None,
+        false,
+        move |a, i| {
+            a.set(
+                Doc::Main,
+                "appearance.icon_style",
+                value_of(&styles[i]),
+                "Icon style",
+            )
+        },
     );
-    advanced.add(&icons.frame);
-
+    everyday.add(&style.root);
+    page.add(&everyday.frame);
+    section(&page, "Windows");
     // Fonts ---------------------------------------------------------------------
     let fonts = Card::new("Fonts", None);
     {
@@ -1061,7 +1219,7 @@ pub fn build(app: &App) -> gtk::Widget {
                 )
             },
         );
-        accessibility.add(&r.root);
+        fonts.add(&r.root);
         let (r, _) = widgets::slider(
             app,
             "appearance.scale",
@@ -1083,6 +1241,17 @@ pub fn build(app: &App) -> gtk::Widget {
         fonts.add(&r.root);
     }
     advanced.add(&fonts.frame);
+    accessibility.add(
+        &widgets::switch(
+            app,
+            "appearance.reduced_effects",
+            Doc::Main,
+            "appearance.reduced_effects",
+            ap.reduced_effects,
+            None,
+        )
+        .root,
+    );
     page.add(&accessibility.frame);
 
     let display = Card::new("Dark mode", None);

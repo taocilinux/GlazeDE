@@ -133,7 +133,9 @@ fn attach_backend() -> Option<Box<dyn glaze_backend::Backend>> {
 /// on the bus, so the caller keeps them for the lifetime of the serve loop. A
 /// name already owned by another daemon is reported, not fought over.
 #[cfg(all(unix, feature = "dbus"))]
-fn start_bus_adapters(server: &glaze_service::IpcServer) -> Vec<zbus::blocking::Connection> {
+fn start_bus_adapters(
+    server: &glaze_service::IpcServer,
+) -> Vec<std::sync::Arc<zbus::blocking::Connection>> {
     let state = server.state();
     let mut connections = Vec::new();
 
@@ -147,7 +149,7 @@ fn start_bus_adapters(server: &glaze_service::IpcServer) -> Vec<zbus::blocking::
     match glaze_service::dbus::start_status_notifier_watcher(state) {
         Ok(connection) => {
             eprintln!("glaze-service: serving org.kde.StatusNotifierWatcher");
-            connections.push(connection);
+            connections.push(std::sync::Arc::new(connection));
         }
         Err(error) => eprintln!("glaze-service: StatusNotifier watcher not started: {error}"),
     }

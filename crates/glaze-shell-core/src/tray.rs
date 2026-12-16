@@ -66,7 +66,7 @@ impl TrayItem {
 /// Order is **stable**: [`TrayModel::upsert`] on an existing id updates the item
 /// in place without moving it, so icons never jump around when an app refreshes
 /// its metadata (`GLAZE.md` §3.4: "No layout jumps when apps start/close").
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TrayModel {
     items: Vec<TrayItem>,
 }

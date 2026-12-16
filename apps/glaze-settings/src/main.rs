@@ -21,8 +21,9 @@ mod cli;
 mod colourscheme;
 mod desktop_apps;
 mod keys;
+mod login;
 #[cfg(target_os = "linux")]
-mod radios;
+use glaze_radios as radios;
 mod search;
 mod store;
 mod style;

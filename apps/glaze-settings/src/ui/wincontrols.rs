@@ -118,20 +118,52 @@ pub fn build(window: &gtk::ApplicationWindow, header: &gtk::HeaderBar) -> gtk::B
     let set_icon = {
         let max = max.clone();
         move |maximised: bool| {
-            let (icon, name) = if maximised {
-                ("window-restore-symbolic", "Restore")
-            } else {
-                ("window-maximize-symbolic", "Maximise")
-            };
-            max.set_icon_name(icon);
+            let name = if maximised { "Restore" } else { "Maximise" };
+            let glyph = gtk::DrawingArea::new();
+            glyph.set_content_width(16);
+            glyph.set_content_height(16);
+            glyph.set_draw_func(move |area, cr, w, h| {
+                let colour = area.color();
+                cr.set_source_rgba(
+                    colour.red() as f64,
+                    colour.green() as f64,
+                    colour.blue() as f64,
+                    1.,
+                );
+                cr.translate((w - 16) as f64 / 2., (h - 16) as f64 / 2.);
+                cr.set_line_width(1.4);
+                if maximised {
+                    cr.move_to(5., 3.5);
+                    cr.line_to(5., 2.5);
+                    cr.line_to(13.5, 2.5);
+                    cr.line_to(13.5, 11.);
+                    cr.line_to(12.5, 11.);
+                    cr.rectangle(2.5, 5.5, 8., 8.);
+                } else {
+                    cr.rectangle(3., 3., 10., 10.);
+                }
+                let _ = cr.stroke();
+            });
+            max.set_child(Some(&glyph));
             max.set_tooltip_text(Some(name));
             max.update_property(&[gtk::accessible::Property::Label(name)]);
         }
     };
+    set_icon(window.is_maximized());
+    let set_icon = Rc::new(set_icon);
+    if !on_sway() {
+        let update = set_icon.clone();
+        window.connect_maximized_notify(move |w| update(w.is_maximized()));
+    }
     let toggle: Rc<dyn Fn()> = {
         let w = window.clone();
         let saved = saved.clone();
-        Rc::new(move || set_icon(toggle_maximize(&w, &saved)))
+        Rc::new(move || {
+            let target = toggle_maximize(&w, &saved);
+            if on_sway() {
+                set_icon(target);
+            }
+        })
     };
     {
         let t = toggle.clone();

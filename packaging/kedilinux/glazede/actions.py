@@ -20,7 +20,7 @@ WorkDir = "GlazeDE-%s" % get.srcVERSION()
 
 def build():
     # Portable workspace: session, service, compositor and the glaze CLI.
-    shelltools.system("cargo build --release --locked --workspace")
+    shelltools.system("cargo build --release --locked --workspace --features glaze-service/dbus")
     # The GTK4 apps are separate workspaces (system GTK4 + gtk4-layer-shell).
     for app in APPS:
         shelltools.cd("apps/%s" % app)
@@ -50,7 +50,7 @@ def install():
 
     pisitools.insinto("/usr/share/icons/hicolor/scalable/apps", "assets/icons/glaze-settings.svg")
 
-    # Login screen look for the LightDM GTK greeter. Nothing is active until
+    # Login themes for supported display managers. Nothing is active until
     # the user picks it in Settings > Login screen (glaze-login-theme via pkexec).
     pisitools.insinto("/usr/share/themes", "data/login/GlazeDE")
     for f in ("greeter.conf", "background.png", "preview.png", "avatar.svg"):

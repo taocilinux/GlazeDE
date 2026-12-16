@@ -28,7 +28,7 @@ Wayland display), the app prints
 
 | Category | Page | Controls |
 |---|---|---|
-| Personalise | Appearance | Theme gallery (Terracotta, Grey, Orange, Green, Blue and imported themes), colour scheme, theme colours, text size and reduced effects. Advanced holds exact accent colour, shape, paper texture, icons, fonts, interface scale and OLED black. |
+| Personalise | Appearance | Scheme previews, theme preset, accent, icon style, Settings button position, rounded corners and reduced effects. Advanced holds the theme library, custom colours, shape, paper texture, fonts, scaling and OLED black. |
 | | Wallpaper | Bundled wallpapers with light and dark previews, custom images, solid colour, dimming and desktop icons. |
 | | Animation | Preview, style, speed, window movement and reduced motion. Frame-time logging is under Advanced. |
 | Desktop | Taskbar | Edge, density, auto-hide, window buttons and clock. Advanced holds thickness, section order, tray contents, date format, layout switch and per-display overrides. |
@@ -56,13 +56,15 @@ Glaze does not install, start or replace a network daemon when you open the pane
 To check the backend without changing the machine's Wi-Fi, run the integration test from the repository root with Python GObject bindings and dbus-daemon available.
 
 ```sh
-cargo test --locked --manifest-path apps/glaze-settings/Cargo.toml standalone_iwd_round_trip -- --ignored
+cargo test --locked --manifest-path crates/glaze-radios/Cargo.toml standalone_iwd_round_trip -- --ignored
 ```
 
 ## Edit a theme
 
-In Appearance, choose a theme and use **Theme colours** to change the accent,
-background or taskbar. Changes apply as you make them. Background and taskbar
+In Appearance, choose a preset and an accent swatch. Open **Advanced** for the
+theme library, custom accent, background and taskbar colours. The window
+control position selector moves the buttons in Glaze Settings only.
+Use **Advanced → Shape** to set the exact corner radius. Changes apply as you make them. Background and taskbar
 colours are saved for the current light or dark scheme. The desktop preview transitions as colours change and respects reduced motion. A reset button restores
 the selected theme’s colour for that control. The pickers keep the current
 colour when a new background or taskbar colour would make text hard to read.
@@ -169,3 +171,26 @@ a headless Sway has no input devices, so pointer input comes from a
 wlr-virtual-pointer helper. Keys go through `wtype`.
 
 Screenshots: `docs/screens/settings/`.
+
+### Login screen
+
+Settings detects the configured display manager when you open this page.
+On GDM, **Open Users** opens GNOME’s account panel when installed. Glaze
+does not change GDM branding or authentication settings.
+
+The packaged helper uses polkit for the following optional changes.
+
+| Manager | Control |
+| --- | --- |
+| LightDM GTK | Choose the distribution style or the bundled greeter theme. |
+| LightDM Slick | Set the login background when no existing configuration takes precedence. |
+| SDDM | Select a theme installed under `/usr/share/sddm/themes`. |
+| greetd with ReGreet | Set the background when ReGreet has no existing configuration. |
+
+**Use system default** removes the Glaze override. The helper refuses to
+replace an existing administrator configuration. Changes apply at next
+sign-in. Glaze never starts, restarts or replaces a display manager.
+
+For other greeters, save the background image and configure it using the
+greeter’s own tools. For gtkgreet, supply the saved path with
+`--background`. Text-only greeters may not support images.
