@@ -214,7 +214,7 @@ mod tests {
         assert!(TAOCI_LOCKUP_FULL.contains("Taoci GNU/Linux"));
         // about.rs rescales the lockup by replacing this exact size.
         for svg in [TAOCI_LOCKUP_FULL, TAOCI_LOCKUP_FULL_ON_DARK] {
-            assert!(svg.contains("width=\"1385\" height=\"256\""));
+            assert!(svg.contains("width=\"1016\" height=\"256\""));
         }
     }
 }
