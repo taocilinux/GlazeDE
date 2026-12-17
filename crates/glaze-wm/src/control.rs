@@ -10,9 +10,9 @@
 
 use std::path::PathBuf;
 
+use crate::{LayoutScope, ModeRequest};
 use glaze_common::ipc::{ErrorCode, Request, Response, PROTOCOL_VERSION};
 use glaze_common::model::{WindowInfo, WorkspaceInfo};
-use crate::{LayoutScope, ModeRequest};
 
 /// Environment variable the compositor exports to its children.
 pub const SOCKET_ENV: &str = "GLAZE_COMPOSITOR_SOCKET";

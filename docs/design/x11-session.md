@@ -4,7 +4,7 @@ An X11 session for GlazeDE, with our own small window manager, `glaze-x11`, so t
 
 ## Why
 
-Some people need X11: tools that only work there, old or legacy NVIDIA GPUs that Wayland can't drive well, remote desktop through xrdp or VNC. They should still get Glaze, not a different desktop with Glaze's taskbar stuck on top.
+Some people just prefer Xorg and want it as their everyday desktop (the first one to ask did, for exactly that reason). Others need X11: tools that only work there, old or legacy NVIDIA GPUs that Wayland can't drive well, remote desktop through xrdp or VNC. They should still get Glaze, not a different desktop with Glaze's taskbar stuck on top.
 
 ## Goals
 

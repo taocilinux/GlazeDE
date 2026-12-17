@@ -60,4 +60,3 @@ pub fn drag_zone(p: (i32, i32), work_area: Rect) -> Option<crate::SnapZone> {
         z => Some(z),
     }
 }
-

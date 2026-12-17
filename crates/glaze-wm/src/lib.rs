@@ -39,8 +39,8 @@ pub mod geometry;
 pub mod keybindings;
 pub mod layout_mode;
 pub mod tiling;
-pub mod workspaces;
 pub mod wm;
+pub mod workspaces;
 
 pub use alt_tab::AltTab;
 pub use geometry::{detect_zone, snap_zone, Rect, SnapZone, SNAP_CORNER_SIZE, SNAP_EDGE_THRESHOLD};

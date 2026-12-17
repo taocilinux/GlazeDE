@@ -1,0 +1,28 @@
+[package]
+name = "glaze-x11"
+description = "Glaze's X11 window manager: the same windows, frames and keys as glaze-compositor, on Xorg."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+glaze-common = { workspace = true }
+# Window policy, frames, animation and the control protocol, shared with
+# glaze-compositor so both sessions behave the same.
+glaze-wm = { path = "../glaze-wm" }
+serde_json = { workspace = true }
+ab_glyph = "0.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# X11 and Unix sockets: the binary is a stub elsewhere, so the workspace still
+# builds and tests on the Windows development host.
+[target.'cfg(unix)'.dependencies]
+# Pure-Rust X11 protocol (no Xlib).
+x11rb = { version = "0.13", features = ["randr", "composite", "render", "damage", "xfixes", "shape", "cursor", "resource_manager"] }
+libc = "0.2"
+
+[[bin]]
+name = "glaze-x11"
+path = "src/main.rs"

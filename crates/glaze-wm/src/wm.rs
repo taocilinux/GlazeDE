@@ -12,13 +12,13 @@
 //! coordinates (title bar and border included). The backends convert to
 //! and from client geometry with [`crate::frame::Insets`].
 
-use glaze_common::model::{WindowInfo, WindowKind, WorkspaceInfo};
 use crate::geometry::{snap_zone, SnapZone};
 use crate::keybindings::{Key, Keymap, Mods, WmAction};
 use crate::{
     arrange, AltTab, ArrangeInput, LayoutMode, LayoutPolicy, LayoutScope, ModeRequest, Rect,
     WorkspaceModel,
 };
+use glaze_common::model::{WindowInfo, WindowKind, WorkspaceInfo};
 
 /// Number of workspaces the compositor starts with.
 pub const DEFAULT_WORKSPACES: u32 = 4;
