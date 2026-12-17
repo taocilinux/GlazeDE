@@ -61,7 +61,9 @@ cargo test --locked --manifest-path crates/glaze-radios/Cargo.toml standalone_iw
 
 ## Edit a theme
 
-In Appearance, choose a preset and an accent swatch. Open **Advanced** for the
+In **Appearance → Preset**, choose Glaze Clay, Classic, Fern, Tide or Ember.
+Switching presets clears custom colours and keeps your colour scheme.
+You can then choose an accent swatch. Open **Advanced** for the
 theme library, custom accent, background and taskbar colours. The window
 control position selector moves the buttons in Glaze Settings only.
 Use **Advanced → Shape** to set the exact corner radius. Changes apply as you make them. Background and taskbar
