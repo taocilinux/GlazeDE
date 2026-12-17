@@ -16,6 +16,8 @@ serde_json = { workspace = true }
 # Pure-Rust glyph rasteriser for Glaze-drawn title bars (portable, so the frame
 # painter is unit-tested on the macOS host too).
 ab_glyph = "0.2"
+# Glaze Core: the compositor-drawn taskbar, Start menu and wallpaper.
+glaze-core-shell = { path = "../glaze-core-shell" }
 
 # Heavy Wayland/Smithay dependencies are only pulled in on the Linux target so
 # that `cargo test --workspace` still works on the Windows development host.

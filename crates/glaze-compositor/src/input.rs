@@ -322,6 +322,13 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
             } else {
                 None
             };
+            if !state.locked
+                && handle.modified_sym().raw() == keysyms::KEY_Escape
+                && crate::core_shell::escape(state)
+            {
+                state.suppressed_keys.push(keycode);
+                return FilterResult::Intercept(KeyAction::Swallow);
+            }
             // Locked: only VT switching is handled here; every other key goes
             // to the lock surface (no shortcut can bypass the locker).
             if state.locked {
@@ -412,7 +419,9 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
     }
     if std::mem::take(&mut state.lone_super_fire) {
         info!("lone Super: toggle Start");
-        state.spawn("glaze-shell --toggle-start");
+        if !crate::core_shell::toggle_start(state) {
+            state.spawn("glaze-shell --toggle-start");
+        }
     }
     match action {
         Some(KeyAction::Wm(action)) => state.apply_action(action),
@@ -499,6 +508,10 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
         return None;
     }
     if state.snap_panel.is_some() || state.overview || state.workspace_slide.is_some() {
+        return None;
+    }
+    // Glaze Core: the compositor-drawn taskbar and menus take the pointer.
+    if crate::core_shell::covers(state, pos) {
         return None;
     }
     let output = state.output.as_ref()?;
@@ -588,6 +601,7 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
 
 fn on_motion(state: &mut State, pos: Point<f64, Logical>, time: u32) {
     state.pointer_location = pos;
+    crate::core_shell::motion(state, pos);
     let serial = SERIAL_COUNTER.next_serial();
     let hit = under(state, pos);
     // Title-bar button hover.
@@ -659,6 +673,12 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
         return;
     }
     if state.workspace_slide.is_some() && !state.locked {
+        return;
+    }
+    if !state.locked
+        && !state.overview
+        && crate::core_shell::button(state, button, button_state == ButtonState::Pressed)
+    {
         return;
     }
     if state.overview && !state.locked {
@@ -868,6 +888,15 @@ fn on_axis<B: InputBackend>(state: &mut State, event: B::PointerAxisEvent) {
         return;
     }
     let source = event.source();
+    if !state.locked {
+        let dy = event
+            .amount(Axis::Vertical)
+            .or_else(|| event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0))
+            .unwrap_or(0.0);
+        if dy != 0.0 && crate::core_shell::axis(state, dy * 2.0) {
+            return;
+        }
+    }
     let mut frame = AxisFrame::new(Event::time_msec(&event)).source(source);
     for axis in [Axis::Horizontal, Axis::Vertical] {
         let amount = event

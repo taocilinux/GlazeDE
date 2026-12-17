@@ -193,6 +193,80 @@ pub fn default_components_with(
     comps
 }
 
+/// DRM drivers that only scan out a framebuffer, so Mesa renders on the CPU.
+const SOFTWARE_GL_DRIVERS: &[&str] = &[
+    "simpledrm",
+    "simple-framebuffer",
+    "efifb",
+    "vesafb",
+    "bochs",
+    "bochs-drm",
+    "cirrus",
+    "cirrus-qemu",
+    "vboxvideo",
+    "qxl",
+    "virtio_gpu",
+    "virtio-pci",
+    "hyperv_drm",
+];
+
+/// Inputs for resolving `profile = "auto"`: whether GL will be software
+/// (no render node, or only framebuffer-style DRM drivers) and MemTotal in kB.
+pub fn machine_profile_inputs() -> (bool, u64) {
+    let mut drivers = Vec::new();
+    if let Ok(dir) = std::fs::read_dir("/sys/class/drm") {
+        for e in dir.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("renderD") {
+                continue;
+            }
+            if let Ok(link) = std::fs::read_link(e.path().join("device/driver")) {
+                if let Some(d) = link.file_name() {
+                    drivers.push(d.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    let mem = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|m| parse_mem_total_kb(&m))
+        .unwrap_or(u64::MAX);
+    (software_gl(&drivers), mem)
+}
+
+/// True when none of the render-node drivers can do hardware GL.
+pub fn software_gl(render_drivers: &[String]) -> bool {
+    render_drivers
+        .iter()
+        .all(|d| SOFTWARE_GL_DRIVERS.contains(&d.as_str()))
+}
+
+/// `MemTotal` from `/proc/meminfo`, in kB.
+pub fn parse_mem_total_kb(meminfo: &str) -> Option<u64> {
+    meminfo
+        .lines()
+        .find_map(|l| l.strip_prefix("MemTotal:"))
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|v| v.parse().ok())
+}
+
+/// Glaze Core leaves screen sharing out: mask xdg-desktop-portal-wlr for this
+/// boot only (`--runtime`), so D-Bus activation never starts it.
+pub fn mask_portal_wlr() {
+    let _ = Command::new("systemctl")
+        .args([
+            "--user",
+            "mask",
+            "--runtime",
+            "--now",
+            "xdg-desktop-portal-wlr.service",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
 /// The Glaze-owned sway config, `$XDG_CONFIG_HOME/glaze/sway.conf`, when it
 /// exists (installed by `scripts/install-session.sh`). `None` means sway would
 /// fall back to the distribution config, which the caller should log.
@@ -792,6 +866,20 @@ mod tests {
     fn plan_generates_session_id_when_missing() {
         let plan = SessionPlan::build(None, "auto");
         assert!(plan.session_id.starts_with("glaze-"));
+    }
+
+    #[test]
+    fn auto_profile_inputs() {
+        assert!(software_gl(&[]));
+        assert!(software_gl(&["virtio_gpu".to_string()]));
+        assert!(!software_gl(&[
+            "i915".to_string(),
+            "virtio_gpu".to_string()
+        ]));
+        assert_eq!(
+            parse_mem_total_kb("MemTotal:        2020400 kB\nMemFree: 1 kB\n"),
+            Some(2_020_400)
+        );
     }
 
     #[test]

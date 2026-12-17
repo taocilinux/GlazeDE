@@ -24,7 +24,7 @@ glaze-session — Glaze Wayland session launcher
 USAGE:
     glaze-session env [--backend <auto|sway|glaze|none>]
     glaze-session check [--backend <...>]
-    glaze-session run [--backend <...>] [--nested]
+    glaze-session run [--backend <...>] [--profile <auto|full|core>] [--nested]
 
   run --backend glaze starts glaze-compositor on this tty and falls back to Sway
   (logged with the reason) when it is missing, produces no Wayland socket
@@ -34,6 +34,9 @@ USAGE:
 
 OPTIONS:
     --backend <name>  Compositor backend to plan for (default: auto)
+    --profile <name>  auto, full or core (default: `profile` in config.toml).
+                      core runs glaze-compositor with its own shell, no
+                      glaze-shell process, lazy Xwayland and no portal-wlr
     --nested          Run the compositor nested inside the current session
     -h, --help        Show this help
 ";
@@ -48,6 +51,31 @@ fn parse_backend(args: &[String]) -> String {
         }
     }
     "auto".to_string()
+}
+
+fn parse_flag(args: &[String], flag: &str) -> Option<String> {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == flag {
+            return it.next().cloned();
+        }
+    }
+    None
+}
+
+/// The profile for this session: `--profile`, else config.toml, with `auto`
+/// resolved from the machine.
+fn session_profile(args: &[String]) -> glaze_common::config::Profile {
+    use glaze_common::config::{GlazeConfig, Profile};
+    let p = parse_flag(args, "--profile")
+        .and_then(|v| Profile::parse(&v))
+        .unwrap_or_else(|| {
+            GlazeConfig::load_from(&glaze_common::paths::config_file())
+                .map(|c| c.profile)
+                .unwrap_or_default()
+        });
+    let (soft, mem) = glaze_session::machine_profile_inputs();
+    p.resolve(soft, mem)
 }
 
 fn has_flag(args: &[String], flag: &str) -> bool {
@@ -186,6 +214,13 @@ fn start_glaze_compositor(supervisor: &mut Supervisor) -> Result<String, String>
 fn cmd_run(args: &[String]) -> ExitCode {
     let mut backend = parse_backend(args);
     let nested = has_flag(args, "--nested");
+    let profile = session_profile(args);
+    let core = profile == glaze_common::config::Profile::Core;
+    if core {
+        // Glaze Core: the shell is drawn by glaze-compositor itself.
+        backend = "glaze".to_string();
+    }
+    eprintln!("glaze-session: profile {}", profile.id());
 
     let mut plan = SessionPlan::build(std::env::var("XDG_SESSION_ID").ok(), &backend);
     plan.apply();
@@ -199,6 +234,13 @@ fn cmd_run(args: &[String]) -> ExitCode {
             .chain(plan.vars.iter().map(|(k, v)| (k.clone(), v.clone()))),
     );
     supervisor.update_activation_env = !nested;
+    supervisor.extend_env([("GLAZE_PROFILE".to_string(), profile.id().to_string())]);
+    if core {
+        supervisor.extend_env([("GLAZE_XWAYLAND".to_string(), "lazy".to_string())]);
+        if !nested {
+            glaze_session::mask_portal_wlr();
+        }
+    }
 
     // `--backend glaze`: the Glaze compositor owns the session. Sway is the
     // fallback when glaze-compositor is missing, produces no Wayland socket in
@@ -274,6 +316,9 @@ fn cmd_run(args: &[String]) -> ExitCode {
     let mut components = default_components_with(&backend, sway_config.as_deref());
     if compositor_up {
         components.retain(|c| c.name != "glaze-compositor");
+    }
+    if core && backend == "glaze" {
+        components.retain(|c| c.name != "glaze-shell");
     }
     let agent = polkit_agent(|p| std::path::Path::new(p).is_file());
     if let (false, Some(agent)) = (nested, agent) {

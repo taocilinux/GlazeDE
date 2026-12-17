@@ -758,9 +758,11 @@ pub fn output_elements(
         &mut state.popup_frames,
         &mut state.ghosts,
     );
+    crate::core_shell::shell_elements(renderer, state, output, &mut out, scale);
 
     if !state.overview && state.workspace_slide.is_some() && state.output.as_ref() == Some(output) {
         workspace_slide_elements(renderer, state, output, &mut out, scale, off);
+        crate::core_shell::wallpaper_element(renderer, state, output, &mut out, scale);
         return out;
     }
 
@@ -779,6 +781,7 @@ pub fn output_elements(
             &mut state.popup_frames,
             &mut state.ghosts,
         );
+        crate::core_shell::wallpaper_element(renderer, state, output, &mut out, scale);
         return out;
     }
 
@@ -997,6 +1000,7 @@ pub fn output_elements(
         &mut state.popup_frames,
         &mut state.ghosts,
     );
+    crate::core_shell::wallpaper_element(renderer, state, output, &mut out, scale);
     let _ = TITLE_H;
     out
 }
