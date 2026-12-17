@@ -324,10 +324,11 @@ fn cmd_run(args: &[String]) -> ExitCode {
     if let (false, Some(agent)) = (nested, agent) {
         // Start after the display and before the shell so the Store and
         // installer can request administrator access through PolicyKit.
+        // Glaze Core has no glaze-shell component: the agent goes last.
         let before_shell = components
             .iter()
             .position(|c| c.name == "glaze-shell")
-            .unwrap();
+            .unwrap_or(components.len());
         components.insert(
             before_shell,
             glaze_session::Component::new("polkit-agent", agent).no_respawn(),
