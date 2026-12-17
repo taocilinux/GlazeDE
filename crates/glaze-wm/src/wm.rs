@@ -1,20 +1,21 @@
-//! The compositor's window-management brain, portable and unit-tested.
+//! The window-management brain shared by glaze-compositor and glaze-x11,
+//! portable and unit-tested.
 //!
 //! [`WindowManager`] is the single source of truth for *policy* state: which
 //! windows exist, their stacking order, focus, workspace, minimised/maximised
 //! flags, the remembered stacking geometry, and the stacking <-> tiling mode
-//! ([`glaze_wm::LayoutPolicy`]). The Smithay side (`crate::state`) only mirrors
-//! it onto real surfaces: after every mutation it asks [`WindowManager::targets`]
+//! ([`crate::LayoutPolicy`]). The backends (glaze-compositor's `state`,
+//! glaze-x11's `apply`) only mirror it onto real windows: after every mutation it asks [`WindowManager::targets`]
 //! where each visible window goes and maps/unmaps/configures accordingly.
 //!
 //! All rectangles here are **outer frame rectangles** in logical output
-//! coordinates (title bar and border included). The Smithay side converts to
+//! coordinates (title bar and border included). The backends convert to
 //! and from client geometry with [`crate::frame::Insets`].
 
 use glaze_common::model::{WindowInfo, WindowKind, WorkspaceInfo};
-use glaze_wm::geometry::{snap_zone, SnapZone};
-use glaze_wm::keybindings::{Key, Keymap, Mods, WmAction};
-use glaze_wm::{
+use crate::geometry::{snap_zone, SnapZone};
+use crate::keybindings::{Key, Keymap, Mods, WmAction};
+use crate::{
     arrange, AltTab, ArrangeInput, LayoutMode, LayoutPolicy, LayoutScope, ModeRequest, Rect,
     WorkspaceModel,
 };
