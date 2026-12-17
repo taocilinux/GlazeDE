@@ -126,6 +126,40 @@ impl WindowEntry {
         }
     }
 
+    /// Keep the pre-resize texture while shrinking. A fast client can
+    /// commit the smaller layout on frame two; stretching that layout back
+    /// to the old bounds would enlarge its contents before shrinking them.
+    pub(crate) fn start_resize(
+        &mut self,
+        anim: WindowAnim,
+        insets: Insets,
+        backend: Option<&mut crate::backend::BackendData>,
+        now: Duration,
+    ) {
+        if anim.is_done(now) {
+            self.anim = None;
+            self.morph = None;
+            return;
+        }
+        if !self
+            .anim
+            .is_some_and(|a| matches!(a.kind, AnimKind::Move | AnimKind::Unsnap) && !a.is_done(now))
+        {
+            self.morph = None;
+        }
+        if self.morph.is_none() && (anim.to.w < anim.from.w || anim.to.h < anim.from.h) {
+            let size = self.window.geometry().size;
+            if let Some(backend) = backend.filter(|_| size.w > 0 && size.h > 0) {
+                let surfaces = backend.capture_window(&self.window);
+                if !surfaces.is_empty() {
+                    let source = insets.outer(Rect::new(0, 0, size.w, size.h));
+                    self.morph = Some((source, surfaces));
+                }
+            }
+        }
+        self.anim = Some(anim);
+    }
+
     /// The xdg toplevel (`None` for an X11 window).
     pub fn toplevel(&self) -> Option<&ToplevelSurface> {
         self.window.toplevel()
@@ -1122,7 +1156,12 @@ impl State {
                                 Some(a) => a.sample(now).rect,
                                 None => RectF::from(entry.rest.unwrap_or(rect)),
                             };
-                            entry.anim = Some(WindowAnim::moving(from, rect, now, &motion));
+                            entry.start_resize(
+                                WindowAnim::moving(from, rect, now, &motion),
+                                insets,
+                                self.backend.as_mut(),
+                                now,
+                            );
                         }
                     }
                     entry.rest = Some(rect);

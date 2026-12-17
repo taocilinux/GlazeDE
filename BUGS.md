@@ -1,6 +1,6 @@
 # Glaze desktop bugs
 
-Last reviewed 16 December 2026. Done means verified locally. Release status is tracked separately.
+Last reviewed 17 December 2026. Done means verified locally. Release status is tracked separately.
 
 ## In progress
 
@@ -21,6 +21,7 @@ Last reviewed 16 December 2026. Done means verified locally. Release status is t
 
 | Issue | Fix and checks |
 | --- | --- |
+| Restore and edge snap briefly enlarged the window | Keep the previous texture during shrink and hold the destination until the client responds. Reproduced and checked both transitions with Settings paused in nested Glaze. |
 | Quick Settings obscured the clock | Shared taskbar popup placement with the calendar and notifications. Checked in nested Glaze. |
 | Power mode moved the sliders while loading | Reserved the picker’s height. Verified with a three-second mock delay. |
 | Notification banners covered actions and duplicated updates | Hide banners while history is open and update existing banners by ID. Verified on a private D-Bus session. |
