@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::surface::{Edge, KeyboardMode, Layer, LayerShell};
 use glaze_backend::{Backend, BackendEvent};
 use glaze_common::config::{Autohide, GlazeConfig, MotionStyle, PanelPosition};
 use glaze_common::config_check::{self, Loaded};
@@ -27,7 +28,6 @@ use glaze_design::texture;
 use glaze_service::registry::AppRegistry;
 use gtk4::prelude::*;
 use gtk4::{gdk, gdk_pixbuf, gio, glib};
-use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::anim::Animator;
 use crate::panel_ui::{self, Ctx, Panel};
@@ -467,7 +467,7 @@ impl Shell {
         window.add_css_class("glaze-panel-window");
         window.set_child(Some(content));
         let thickness = panel_ui::panel_thickness(ctx);
-        if !self.windowed && gtk4_layer_shell::is_supported() {
+        if !self.windowed && crate::surface::is_supported() {
             window.init_layer_shell();
             window.set_namespace(Some("glaze-panel"));
             window.set_layer(Layer::Top);

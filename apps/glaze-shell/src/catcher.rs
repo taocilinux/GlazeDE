@@ -14,8 +14,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::surface::{Edge, KeyboardMode, Layer, LayerShell};
 use gtk4::prelude::*;
-use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 thread_local! {
     static CATCHER: RefCell<Option<gtk4::Window>> = const { RefCell::new(None) };
@@ -23,7 +23,7 @@ thread_local! {
 }
 
 fn window() -> Option<gtk4::Window> {
-    if !gtk4_layer_shell::is_supported() {
+    if !crate::surface::is_supported() {
         return None;
     }
     CATCHER.with(|c| {

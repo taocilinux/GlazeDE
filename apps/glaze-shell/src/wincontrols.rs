@@ -21,9 +21,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
+use crate::surface::{Edge, KeyboardMode, Layer, LayerShell};
 use gtk4::glib;
 use gtk4::prelude::*;
-use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::icons;
 use crate::ink::Glyph;
@@ -103,7 +103,7 @@ pub fn layout(views: &[View]) -> Vec<(i64, Option<(i32, i32)>)> {
 impl WinControls {
     pub fn new(ctx: &Ctx) -> Option<Rc<Self>> {
         let sway = ctx.backend.as_ref().map(|b| b.name()) == Some("sway-ipc");
-        if !gtk4_layer_shell::is_supported() || !sway || !swayipc::available() {
+        if !crate::surface::is_supported() || !sway || !swayipc::available() {
             return None;
         }
         install_css(ctx);

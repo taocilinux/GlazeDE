@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::surface::Edge;
 use glaze_common::config::GlazeConfig;
 use glaze_common::theme::ThemeTokens;
 use glaze_i18n::{tr, Keys};
@@ -16,7 +17,6 @@ use glaze_shell_core::mobile::{
     NavAction, NavEffect, Swipe,
 };
 use gtk4::prelude::*;
-use gtk4_layer_shell::Edge;
 
 /// Fallback surface size before GTK reports one (typical phone, logical px).
 const FALLBACK_W: i32 = 360;
@@ -48,7 +48,7 @@ pub fn build(
 ) -> MobileShell {
     let bar_h = nav_bar_height(&tokens.metrics);
     let touch = tokens.metrics.touch_target;
-    let layer = !force_windowed && gtk4_layer_shell::is_supported();
+    let layer = !force_windowed && crate::surface::is_supported();
 
     // --- app grid window ---------------------------------------------------
     let title = gtk4::Label::new(Some("Apps"));
@@ -86,7 +86,7 @@ pub fn build(
     nav.set_decorated(false);
 
     if layer {
-        use gtk4_layer_shell::{KeyboardMode, Layer, LayerShell};
+        use crate::surface::{KeyboardMode, Layer, LayerShell};
         grid_window.init_layer_shell();
         grid_window.set_namespace(Some("glaze-app-grid"));
         grid_window.set_layer(Layer::Top);

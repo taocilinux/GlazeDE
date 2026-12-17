@@ -42,6 +42,8 @@ glaze-session = { path = "../../crates/glaze-session" }
 gtk4 = { version = "0.11", features = ["v4_12"] }
 glaze-radios = { path = "../../crates/glaze-radios" }
 gtk4-layer-shell = "0.8"
+# X11 session (glaze-x11): `_GLAZE_LAYER` is set through GDK on the X window.
+gdk4-x11 = "0.11"
 glib = "0.22"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
