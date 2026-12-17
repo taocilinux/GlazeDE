@@ -76,6 +76,8 @@ Core users keep the full shell layout, Start menu, taskbar, tray, Settings, them
 6. Core package list and ISO. A `taoci-core.list.chroot` without the extras in the research doc, a `build.sh --core` variant (or `--slim` becomes Core, see questions), a "Glaze Core" boot menu entry.
 7. A repeatable measurement script under `scripts/vm/` that boots an ISO with 2 GB and prints the table above, so the targets stay checked.
 
+Milestone 1 of step 0 (profile, compositor-drawn taskbar and Start, right-click options, lazy Xwayland) is in, with screenshots from the 2 GB VM in `glaze-core-m1/`: [desktop](glaze-core-m1/desktop.png), [Start](glaze-core-m1/start.png), [right-click menu](glaze-core-m1/menu.png), [search as an icon](glaze-core-m1/search-icon.png).
+
 Steps 1 and 2 alone get most of the win. Steps 3 and 4 also make GlazeDE lighter on real hardware.
 
 ## Open questions

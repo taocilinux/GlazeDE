@@ -62,6 +62,7 @@ mod ico {
     pub const ACCOUNT: &str =
         "<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6\"/>";
     pub const SETTINGS: &str = "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1\"/>";
+    pub const RING: &str = "<circle cx=\"12\" cy=\"12\" r=\"8\"/>";
     pub const POWER: &str = "<path d=\"M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0\"/>";
     pub const APP: &str =
         "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"1\"/><path d=\"M3 9h18\"/>";
@@ -369,11 +370,15 @@ fn icon_path(name: &str) -> Option<PathBuf> {
     cands.into_iter().find(|p| p.is_file())
 }
 
-/// The distribution's mark from os-release `LOGO=`, drawn white.
+/// The Start mark, drawn white: the Taoci brush mark on Taoci, the
+/// os-release `LOGO=` image elsewhere, and a plain O ring (like Plasma's
+/// neutral launcher) when the os-release is not recognised.
 fn load_logo() -> Option<Pixmap> {
     let os = glaze_common::brand::OsRelease::load();
     let mut pm = None;
-    if !os.logo.is_empty() {
+    if os.is_taoci() {
+        pm = draw::svg(TAOCI_MARK, 20);
+    } else if !os.logo.is_empty() {
         for p in [
             format!("/usr/share/pixmaps/{}.svg", os.logo),
             format!("/usr/share/pixmaps/{}.png", os.logo),
@@ -389,7 +394,7 @@ fn load_logo() -> Option<Pixmap> {
             }
         }
     }
-    let mut pm = pm.or_else(|| draw::svg(TAOCI_MARK, 20))?;
+    let mut pm = pm.or_else(|| draw::line_icon(ico::RING, 20, 2.2))?;
     draw::whiten(&mut pm);
     Some(pm)
 }
