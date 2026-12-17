@@ -14,7 +14,6 @@ Last reviewed 16 December 2026. Done means verified locally. Release status is t
 | Issue | Plan |
 | --- | --- |
 | Live greeter testing | Verify the installed helper, administrator prompt, login appearance and reset in separate VMs for each supported greeter. |
-| Displays unavailable in nested Glaze | Read output dimensions, scale and refresh rate from Glaze when Sway and wlr-randr are unavailable. Expose supported changes and verify resize and rollback in a nested session. |
 | Physical iwd testing | Repeat the mock connection and disconnect tests on an iwd-managed adapter. |
 | Native Kedi package verification | Build the recipe on an x86_64 PISI builder and check the installed desktop session. |
 
@@ -32,3 +31,4 @@ Last reviewed 16 December 2026. Done means verified locally. Release status is t
 | Maximize and Restore icons looked reversed | Glaze's GTK 4 styling shows one square when windowed and overlapping squares when maximized. Verified both clicks and the restored state in GNOME System Monitor. Settings also tracks GTK state changes. |
 | Settings appearance | Implemented the reviewed Clay sidebar and Appearance groups. Verified light and dark schemes, left-side controls, maximize, restore and disabling corners with automated input in nested Glaze. |
 | Login screen showed an unavailable page | Restored navigation and search. Verified the GDM account link is visible in nested Glaze. Tested LightDM GTK, Slick, SDDM and ReGreet apply/reset in a temporary filesystem. |
+| Displays unavailable in nested Glaze | Report the live nested window mode and session scale through Glaze IPC. Verified 120 Hz on the Sway host. Automated input verified resize, Keep and the 15-second scale rollback in isolated Glaze. |

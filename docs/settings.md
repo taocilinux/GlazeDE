@@ -34,7 +34,7 @@ Wayland display), the app prints
 | Desktop | Taskbar | Edge, density, auto-hide, window buttons and clock. Advanced holds thickness, section order, tray contents, date format, layout switch and per-display overrides. |
 | | Launcher | Apps and tiles, Classic menu or Compact grid, and pinned apps. Advanced holds layout-specific options and the search result limit. |
 | | Windows | Stacking, tiling, desktop gestures and snapping shortcuts. Advanced holds per-desktop layouts and the other shortcuts. In a Sway session, this page shows Sway's window controls. |
-| System | Displays | Per output: resolution, scale, rotation and position through Sway IPC (`swaymsg output`), or `wlr-randr` as a fallback. Apply, then keep or revert within 15 s |
+| System | Displays | Glaze, Sway and wlr-randr support per-display settings. In nested Glaze, resize the host window to change resolution. Refresh follows the host monitor and scale applies to this session. Keep or revert changes within 15 seconds. |
 | | Keyboard | Search and select a layout, then try it in the typing field. Glaze starts with the system layout and applies changes to running apps. |
 | | Sound | Volume and mute through `wpctl` (or `pactl` as a fallback). Without a sound server it shows a "No sound server found" state |
 | | Network | Wi-Fi power, scan, join, disconnect and forget. The active manager appears beside Scan. NetworkManager saves new connections for the current user. Standalone iwd manages its own profiles. Wired connections show addresses. |

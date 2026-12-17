@@ -250,11 +250,11 @@ window.fs-dialog button, headerbar.fs-headerbar button.fs-btn {{
 }}
 headerbar.fs-headerbar button.fs-btn {{ background-color: transparent; border-color: transparent; box-shadow: none; padding: 0 9px; }}
 headerbar.fs-headerbar button.fs-btn:hover {{ background-color: @glaze_surface_sunken; border-color: @glaze_border; }}
-button.fs-primary, .fs-page button.fs-primary, window.fs-dialog button.fs-primary {{
+button.fs-primary, .fs-page .fs-card button.fs-primary:not(.fs-danger), window.fs-dialog button.fs-primary {{
   background-color: @glaze_accent; color: @glaze_accent_text; border-color: shade(@glaze_accent, 0.85);
 }}
 button.fs-primary label {{ color: @glaze_accent_text; }}
-.fs-page button.fs-primary:hover, window.fs-dialog button.fs-primary:hover {{ background-color: shade(@glaze_accent, 1.06); }}
+.fs-page .fs-card button.fs-primary:not(.fs-danger):hover, window.fs-dialog button.fs-primary:hover {{ background-color: shade(@glaze_accent, 1.06); }}
 button.fs-danger, .fs-page button.fs-danger, window.fs-dialog button.fs-danger {{ color: @glaze_danger; }}
 window.fs-dialog button.fs-danger.fs-primary {{ background-color: @glaze_danger; color: @glaze_canvas; border-color: @glaze_danger; }}
 window.fs-dialog button.fs-danger.fs-primary label {{ color: @glaze_canvas; }}
