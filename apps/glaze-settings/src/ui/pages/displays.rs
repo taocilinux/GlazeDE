@@ -1,4 +1,4 @@
-//! Displays: outputs from `swaymsg -t get_outputs` (Sway) or
+//! Displays: outputs from Glaze IPC, `swaymsg -t get_outputs` (Sway) or
 //! `wlr-randr --json`; resolution, scale, rotation and position are staged
 //! per output and applied with a 15-second "keep or revert" confirmation.
 //! Changes last for the session (persisting needs shell/compositor support).
@@ -8,8 +8,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gtk4 as gtk;
-use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::{gio, glib};
 
 use crate::catalog::Page;
 use crate::sysinfo::{self, DisplayTool, Mode, Output, OutputChange};
@@ -87,6 +87,59 @@ fn arrangement(app: &App, outs: &[Output]) -> gtk::DrawingArea {
     d
 }
 
+// The host owns the window dimensions and refresh rate. Keep the readout
+// live without rebuilding the page or discarding a staged scale on resize.
+fn nested_mode(app: &App, out: &Output) -> gtk::Box {
+    let value = gtk::Label::new(None);
+    value.set_selectable(true);
+    let update = |value: &gtk::Label, mode: &Mode| {
+        value.set_text(&mode.label());
+    };
+    if let Some(mode) = out.current.as_ref() {
+        update(&value, mode);
+    }
+    let row=widgets::row(app,"displays.resolution",Some("Resize the Glaze window to change its resolution. Refresh rate follows the host display."),&value);
+    let monitors = gtk::prelude::WidgetExt::display(&app.window).monitors();
+    if let Some(monitor) = monitors.item(0).and_downcast::<gtk::gdk::Monitor>() {
+        let weak = value.downgrade();
+        let pending = Rc::new(Cell::new(false));
+        let refresh = move |_: &gtk::gdk::Monitor| {
+            if pending.replace(true) {
+                return;
+            }
+            let weak = weak.clone();
+            let pending = pending.clone();
+            glib::timeout_add_local_once(Duration::from_millis(100), move || {
+                pending.set(false);
+                let Some(value) = weak.upgrade() else { return };
+                glib::spawn_future_local(async move {
+                    if let Ok(Some(outputs)) = gio::spawn_blocking(sysinfo::glaze_outputs).await {
+                        if let Some(mode) = outputs
+                            .iter()
+                            .find(|o| o.nested)
+                            .and_then(|o| o.current.as_ref())
+                        {
+                            update(&value, mode);
+                        }
+                    }
+                });
+            });
+        };
+        let handlers = Cell::new(Some([
+            monitor.connect_geometry_notify(refresh.clone()),
+            monitor.connect_refresh_rate_notify(refresh),
+        ]));
+        value.connect_destroy(move |_| {
+            if let Some(ids) = handlers.take() {
+                for id in ids {
+                    monitor.disconnect(id);
+                }
+            }
+        });
+    }
+    row.root
+}
+
 pub fn build(app: &App) -> gtk::Widget {
     let page = PageBuilder::new(app, Page::Displays);
     let Some((tool, outs)) = sysinfo::probe_outputs() else {
@@ -109,20 +162,23 @@ pub fn build(app: &App) -> gtk::Widget {
         page.add(&c.frame);
         return page.finish();
     };
-    let arr = Card::new("Arrangement", Some("Changes last until you log out."));
-    let d = arrangement(app, &outs);
-    let bx = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    bx.set_margin_start(16);
-    bx.set_margin_end(16);
-    bx.set_margin_bottom(10);
-    bx.append(&d);
-    arr.add(&bx);
-    page.add(&arr.frame);
-
+    if !outs.iter().any(|o| o.nested) {
+        let arr = Card::new("Arrangement", Some("Changes last until you log out."));
+        let d = arrangement(app, &outs);
+        let bx = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        bx.set_margin_start(16);
+        bx.set_margin_end(16);
+        bx.set_margin_bottom(10);
+        bx.append(&d);
+        arr.add(&bx);
+        page.add(&arr.frame);
+    }
     for (i, o) in outs.iter().enumerate() {
         // The description falls back to the connector name when the monitor
         // gives no make or model; don't print it twice.
-        let title = if o.description.is_empty() || o.description == o.name {
+        let title = if o.nested {
+            "Nested display".to_owned()
+        } else if o.description.is_empty() || o.description == o.name {
             o.name.clone()
         } else {
             format!("{} · {}", o.name, o.description)
@@ -146,54 +202,63 @@ pub fn build(app: &App) -> gtk::Widget {
                 app.register(id, &r.root, w);
             }
         };
-        // Resolution.
-        let mut modes: Vec<Mode> = o.modes.clone();
-        if let Some(c) = &o.current {
-            if !modes.contains(c) {
-                modes.insert(0, c.clone());
-            }
-        }
-        if modes.len() <= 1 {
-            // Headless or virtual outputs often report no mode list.
-            for (w, h) in [(1280, 800), (1366, 768), (1600, 900), (1920, 1080)] {
-                let m = Mode {
-                    width: w,
-                    height: h,
-                    refresh: 0,
-                };
-                if !modes.iter().any(|x| x.width == w && x.height == h) {
-                    modes.push(m);
+        if o.nested {
+            card.add(&nested_mode(app, o));
+        } else {
+            // Resolution.
+            let mut modes: Vec<Mode> = o.modes.clone();
+            if let Some(c) = &o.current {
+                if !modes.contains(c) {
+                    modes.insert(0, c.clone());
                 }
             }
+            if modes.len() <= 1 {
+                // Headless or virtual outputs often report no mode list.
+                for (w, h) in [(1280, 800), (1366, 768), (1600, 900), (1920, 1080)] {
+                    let m = Mode {
+                        width: w,
+                        height: h,
+                        refresh: 0,
+                    };
+                    if !modes.iter().any(|x| x.width == w && x.height == h) {
+                        modes.push(m);
+                    }
+                }
+            }
+            let labels: Vec<String> = modes.iter().map(|m| m.label()).collect();
+            let sel = o
+                .current
+                .as_ref()
+                .and_then(|c| modes.iter().position(|m| m == c))
+                .unwrap_or(0);
+            let st = staged.clone();
+            let m2 = modes.clone();
+            let (r, dd) = widgets::dropdown(
+                app,
+                "displays.resolution",
+                &labels,
+                sel,
+                None,
+                false,
+                move |_, k| {
+                    st.borrow_mut().mode = Some(m2[k].clone());
+                    Ok(())
+                },
+            );
+            reg("displays.resolution", &r, dd.upcast_ref());
+            card.add(&r.root);
         }
-        let labels: Vec<String> = modes.iter().map(|m| m.label()).collect();
-        let sel = o
-            .current
-            .as_ref()
-            .and_then(|c| modes.iter().position(|m| m == c))
-            .unwrap_or(0);
-        let st = staged.clone();
-        let m2 = modes.clone();
-        let (r, dd) = widgets::dropdown(
-            app,
-            "displays.resolution",
-            &labels,
-            sel,
-            None,
-            false,
-            move |_, k| {
-                st.borrow_mut().mode = Some(m2[k].clone());
-                Ok(())
-            },
-        );
-        reg("displays.resolution", &r, dd.upcast_ref());
-        card.add(&r.root);
         // Scale.
-        let labels: Vec<String> = SCALES
+        let mut scales = SCALES.to_vec();
+        if !scales.contains(&o.scale) {
+            scales.push(o.scale);
+            scales.sort_by(f64::total_cmp);
+        }
+        let labels: Vec<String> = scales
             .iter()
             .map(|s| format!("{:.0} %", s * 100.0))
             .collect();
-        let sel = SCALES
+        let sel = scales
             .iter()
             .position(|s| (s - o.scale).abs() < 0.01)
             .unwrap_or(0);
@@ -206,61 +271,63 @@ pub fn build(app: &App) -> gtk::Widget {
             None,
             false,
             move |_, k| {
-                st.borrow_mut().scale = Some(SCALES[k]);
+                st.borrow_mut().scale = Some(scales[k]);
                 Ok(())
             },
         );
         reg("displays.scale", &r, dd.upcast_ref());
         card.add(&r.root);
-        // Rotation.
-        let sel = ROTATIONS
-            .iter()
-            .position(|(v, _)| *v == o.transform)
-            .unwrap_or(0);
-        let st = staged.clone();
-        let r = widgets::choice(
-            app,
-            "displays.rotation",
-            &ROTATIONS.map(|(_, l)| l),
-            sel,
-            None,
-            move |_, k| {
-                st.borrow_mut().transform = Some(ROTATIONS[k].0.to_string());
-                Ok(())
-            },
-        );
-        card.add(&r.root);
-        // Position.
-        let x = gtk::SpinButton::with_range(-8192.0, 16384.0, 1.0);
-        x.set_value(o.x as f64);
-        x.update_property(&[gtk::accessible::Property::Label("X position")]);
-        let y = gtk::SpinButton::with_range(-8192.0, 16384.0, 1.0);
-        y.set_value(o.y as f64);
-        y.update_property(&[gtk::accessible::Property::Label("Y position")]);
-        let pb = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        pb.append(&gtk::Label::new(Some("x")));
-        pb.append(&x);
-        pb.append(&gtk::Label::new(Some("y")));
-        pb.append(&y);
-        let r = widgets::row(
-            app,
-            "displays.position",
-            Some("Move this display relative to your other displays."),
-            &pb,
-        );
-        reg("displays.position", &r, x.upcast_ref());
-        for sb in [&x, &y] {
-            let (st, x2, y2) = (staged.clone(), x.clone(), y.clone());
-            sb.connect_value_changed(move |_| {
-                st.borrow_mut().position = Some((x2.value() as i32, y2.value() as i32));
-            });
+        if !o.nested {
+            // Rotation.
+            let sel = ROTATIONS
+                .iter()
+                .position(|(v, _)| *v == o.transform)
+                .unwrap_or(0);
+            let st = staged.clone();
+            let r = widgets::choice(
+                app,
+                "displays.rotation",
+                &ROTATIONS.map(|(_, l)| l),
+                sel,
+                None,
+                move |_, k| {
+                    st.borrow_mut().transform = Some(ROTATIONS[k].0.to_string());
+                    Ok(())
+                },
+            );
+            card.add(&r.root);
+            // Position.
+            let x = gtk::SpinButton::with_range(-8192.0, 16384.0, 1.0);
+            x.set_value(o.x as f64);
+            x.update_property(&[gtk::accessible::Property::Label("X position")]);
+            let y = gtk::SpinButton::with_range(-8192.0, 16384.0, 1.0);
+            y.set_value(o.y as f64);
+            y.update_property(&[gtk::accessible::Property::Label("Y position")]);
+            let pb = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            pb.append(&gtk::Label::new(Some("x")));
+            pb.append(&x);
+            pb.append(&gtk::Label::new(Some("y")));
+            pb.append(&y);
+            let r = widgets::row(
+                app,
+                "displays.position",
+                Some("Move this display relative to your other displays."),
+                &pb,
+            );
+            reg("displays.position", &r, x.upcast_ref());
+            for sb in [&x, &y] {
+                let (st, x2, y2) = (staged.clone(), x.clone(), y.clone());
+                sb.connect_value_changed(move |_| {
+                    st.borrow_mut().position = Some((x2.value() as i32, y2.value() as i32));
+                });
+            }
+            let advanced = widgets::Advanced::new(app, Page::Displays);
+            advanced.add(&r.root);
+            // Inside a card: line the expander up with the card's rows.
+            advanced.root.set_margin_start(16);
+            advanced.root.set_margin_end(16);
+            card.add(&advanced.root);
         }
-        let advanced = widgets::Advanced::new(app, Page::Displays);
-        advanced.add(&r.root);
-        // Inside a card: line the expander up with the card's rows.
-        advanced.root.set_margin_start(16);
-        advanced.root.set_margin_end(16);
-        card.add(&advanced.root);
         // Apply.
         let apply = gtk::Button::with_label("Apply");
         apply.add_css_class("fs-primary");
@@ -348,13 +415,14 @@ fn apply_with_revert(app: &App, tool: DisplayTool, out: &Output, ch: OutputChang
     }
     {
         let (a, done, w) = (app.clone(), done.clone(), w.clone());
+        let persist = tool == DisplayTool::Glaze && !out.nested;
         let (name, kept) = (out.name.clone(), ch.clone());
         keep.connect_clicked(move |_| {
             done.set(true);
             w.close();
             // Glaze remembers a kept change for the next session; the other
             // tools only change the running session.
-            let msg = if tool == DisplayTool::Glaze {
+            let msg = if persist {
                 match sysinfo::glaze_set_output(&name, &kept, true) {
                     Ok(()) => "Display settings saved",
                     Err(_) => "Display settings kept for this session",

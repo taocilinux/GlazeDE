@@ -7,7 +7,7 @@ use gtk4::prelude::*;
 use glaze_common::config::{MenuAnchor, MenuStyle};
 
 use crate::catalog::Page;
-use crate::desktop_apps::{self, App as DesktopApp};
+use crate::desktop_apps::App as DesktopApp;
 use crate::store::{value_of, Doc};
 use crate::ui::widgets::{self, Card, OrderItem, PageBuilder};
 use crate::ui::App;
@@ -181,7 +181,7 @@ pub fn build(app: &App) -> gtk::Widget {
         .root,
     );
     advanced.add(&place.frame);
-    let apps = desktop_apps::scan(&desktop_apps::app_dirs());
+    let apps = app.installed_apps();
     let name_of = |id: &str| -> String {
         apps.iter()
             .find(|a| a.id == id)

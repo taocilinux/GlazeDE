@@ -1,0 +1,35 @@
+# Glaze desktop bugs
+
+Last reviewed 17 December 2026. Done means verified locally. Release status is tracked separately.
+
+## In progress
+
+| Issue | Fix and verification plan |
+| --- | --- |
+| Pink flash on tile click | Replaced index-based accent fills with neutral tiles and a pressed outline. Holding Foot stayed neutral in the nested dark session. Check for a transient flash on release with a physical pointer. |
+| Search coverage | Repeat file, calculator and keyboard checks in light mode and verify contrast after changing themes with Search open. |
+
+## Not done
+
+| Issue | Plan |
+| --- | --- |
+| Live greeter testing | Verify the installed helper, administrator prompt, login appearance and reset in separate VMs for each supported greeter. |
+| Physical iwd testing | Repeat the mock connection and disconnect tests on an iwd-managed adapter. |
+| Native Kedi package verification | Build the recipe on an x86_64 PISI builder and check the installed desktop session. |
+
+## Done
+
+| Issue | Fix and checks |
+| --- | --- |
+| Restore and edge snap briefly enlarged the window | Keep the previous texture during shrink and hold the destination until the client responds. Reproduced and checked both transitions with Settings paused in nested Glaze. |
+| Quick Settings obscured the clock | Shared taskbar popup placement with the calendar and notifications. Checked in nested Glaze. |
+| Power mode moved the sliders while loading | Reserved the picker’s height. Verified with a three-second mock delay. |
+| Notification banners covered actions and duplicated updates | Hide banners while history is open and update existing banners by ID. Verified on a private D-Bus session. |
+| Start disappears on short outputs | Recompute bounds when opening and resizing, scroll the rail and collapse the tiles. Opened Start and Search at 423 × 400 logical pixels after live resize. |
+| Dark Search had white rows | Applied explicit row colours, added category tabs and a result preview that hides on small outputs. Verified dark rows and Down selection with the query `fo` using automated input. |
+| Chromium showed only Close in the demo | Loaded the packaged button layout into the isolated session. Verified all three controls with a fresh Chromium profile. The host profile was unchanged. |
+| Settings retained inactive pages | Release inactive views, break wallpaper callback cycles and queue thumbnail loads. After visiting all 15 pages in nested debug builds, PSS fell from 78 to 63 MiB. A second pass reached 66 MiB. Verified wallpaper previews after returning. |
+| Maximize and Restore icons looked reversed | Glaze's GTK 4 styling shows one square when windowed and overlapping squares when maximized. Verified both clicks and the restored state in GNOME System Monitor. Settings also tracks GTK state changes. |
+| Settings appearance | Implemented the reviewed Clay sidebar and Appearance groups. Verified light and dark schemes, left-side controls, maximize, restore and disabling corners with automated input in nested Glaze. |
+| Login screen showed an unavailable page | Restored navigation and search. Verified the GDM account link is visible in nested Glaze. Tested LightDM GTK, Slick, SDDM and ReGreet apply/reset in a temporary filesystem. |
+| Displays unavailable in nested Glaze | Report the live nested window mode and session scale through Glaze IPC. Verified 120 Hz on the Sway host. Automated input verified resize, Keep and the 15-second scale rollback in isolated Glaze. |

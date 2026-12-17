@@ -232,11 +232,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "glaze-radios"
+version = "0.1.0"
+dependencies = [
+ "gio",
+ "glib",
+]
+
+[[package]]
 name = "glaze-settings"
 version = "0.2.0"
 dependencies = [
  "glaze-common",
  "glaze-design",
+ "glaze-radios",
  "glaze-wm",
  "gtk4",
  "serde",

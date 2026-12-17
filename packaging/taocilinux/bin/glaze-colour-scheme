@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# glaze-colour-scheme dark|light|toggle|status
+# glaze-colour-scheme dark|light|toggle|status|controls
 # Applies the light/dark scheme to GTK 3/4 (incl. libadwaita), portal-aware apps (Firefox, Flatpak) and Qt 5/6
 # (via the GTK platform theme). Called by Glaze Settings / glaze-shell when the scheme changes, and at session start.
 # Running GTK4/libadwaita and portal-aware apps switch live; GTK3 and Qt apps pick it up the next time they start.
@@ -17,6 +17,39 @@ set_ini() { # file key value
   if grep -q "^$2=" "$1"; then sed -i "s|^$2=.*|$2=$3|" "$1"; else sed -i "/^\[Settings\]/a $2=$3" "$1"; fi
 }
 
+# Use the window state for GTK 4 client decorations. Preserve GTK's button,
+# accessible action, hit target and hover background.
+controls() {
+  local dir="$cfg/gtk-4.0" file="$cfg/gtk-4.0/gtk.css"
+  local begin='/* >>> Glaze window controls >>> */' end='/* <<< Glaze window controls <<< */'
+  mkdir -p "$dir"
+  cat > "$dir/glaze-maximize.svg" <<'SVG'
+<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><path fill='#2e3436' fill-rule='evenodd' d='M3 3h10v10H3Z M4.5 4.5v7h7v-7Z'/></svg>
+SVG
+  cat > "$dir/glaze-restore.svg" <<'SVG'
+<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><path fill='#2e3436' fill-rule='evenodd' d='M2 5h9v9H2Z M3.5 6.5v6h6v-6Z M5 2h9v9h-1.5V3.5H5Z'/></svg>
+SVG
+  # Leave unrelated GTK rules and symlinks intact, including a file
+  # without a trailing newline. Never append a second copy.
+  if [ -f "$file" ] && grep -Fxq "$begin" "$file"; then
+    grep -Fxq "$end" "$file" || return 1
+    return 0
+  fi
+  if [ -s "$file" ]; then printf '\n' >> "$file"; fi
+  cat >> "$file" <<'CSS'
+/* >>> Glaze window controls >>> */
+windowcontrols > button.maximize > image {
+ -gtk-icon-filter: opacity(0);
+ background-image: -gtk-recolor(url("glaze-maximize.svg"));
+ background-position:center;
+ background-repeat:no-repeat;
+ background-size:16px 16px;
+}
+window.maximized windowcontrols > button.maximize > image {background-image: -gtk-recolor(url("glaze-restore.svg"));}
+/* <<< Glaze window controls <<< */
+CSS
+}
+
 apply() {
   local scheme="$1" prefer theme
   if [ "$scheme" = dark ]; then prefer=1; theme=Adwaita-dark; gs=prefer-dark; else prefer=0; theme=Adwaita; gs=default; fi
@@ -32,6 +65,7 @@ apply() {
   # Compatibility: apps built before the FeDe -> Glaze rename (taoci-terminal,
   # taoci-files) still read ~/.config/fede/colour-scheme.
   [ -d "$cfg/fede" ] && echo "$scheme" > "$cfg/fede/colour-scheme"
+  if [[ ":${XDG_CURRENT_DESKTOP:-}:" == *:Glaze:* ]]; then controls; fi
   # AMOLED black overrides (GTK css, foot, sway frames) follow config + scheme.
   command -v glaze-amoled >/dev/null && glaze-amoled sync "$scheme" || true
   command -v taoci-terminal-scheme >/dev/null && taoci-terminal-scheme "$scheme" || true
@@ -53,8 +87,9 @@ apply() {
 }
 
 case "$cmd" in
+  controls) controls ;;
   dark|light) apply "$cmd" ;;
   toggle) if [ "$(current)" = prefer-dark ]; then apply light; else apply dark; fi ;;
   status) echo "$(current)" ;;
-  *) echo "usage: glaze-colour-scheme dark|light|toggle|status" >&2; exit 2 ;;
+  *) echo "usage: glaze-colour-scheme dark|light|toggle|status|controls" >&2; exit 2 ;;
 esac

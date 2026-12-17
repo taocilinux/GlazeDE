@@ -1184,12 +1184,13 @@ impl PointerGrab<State> for MoveGrab {
                 .filter(|a| !a.is_done(now))
                 .map(|a| a.sample(now).rect)
                 .unwrap_or_else(|| RectF::from(entry.rest.unwrap_or(self.start)));
-            entry.anim = None;
-            entry.morph = None;
             if source.w != f64::from(rect.w) || source.h != f64::from(rect.h) {
                 let from = source.shifted(delta.x, delta.y);
                 let anim = WindowAnim::unsnap(from, rect, now, &data.motion);
-                entry.anim = (!anim.is_done(now)).then_some(anim);
+                entry.start_resize(anim, entry.insets(&data.wm), data.backend.as_mut(), now);
+            } else {
+                entry.anim = None;
+                entry.morph = None;
             }
         } else if let Some(anim) = entry.anim.as_mut().filter(|a| a.kind == AnimKind::Unsnap) {
             anim.follow_drag(rect);

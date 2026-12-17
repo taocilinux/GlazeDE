@@ -962,16 +962,21 @@ impl Shell {
     }
 
     pub fn apply_status(&self, snapshot: glaze_shell_core::status_feed::StatusSnapshot) {
-        // The feed is polled every 2 s; rebuilding the tray and the
-        // notification list each time cost redraws for nothing.
-        let same = self
-            .last_status
-            .borrow()
-            .as_ref()
-            .map(|old| format!("{old:?}") == format!("{snapshot:?}"))
-            .unwrap_or(false);
-        if same {
-            return;
+        if let Some(old) = self.last_status.borrow().as_ref() {
+            if old == &snapshot {
+                return;
+            }
+            // Do not replay existing history at startup or when DND ends.
+            if snapshot.dnd {
+                crate::toast::hide_notifications();
+            } else if !self
+                .panels
+                .borrow()
+                .iter()
+                .any(|p| p.notification_center_visible())
+            {
+                crate::toast::sync_notifications(&snapshot, old);
+            }
         }
         for p in self.panels.borrow().iter() {
             p.apply_status(&snapshot);
@@ -1076,10 +1081,12 @@ fn is_config_like(p: &Path) -> bool {
 
 fn notification_action(request: glaze_common::ipc::Request) {
     #[cfg(unix)]
-    std::thread::spawn(move || {
+    glib::spawn_future_local(async move {
         use glaze_shell_core::socket_client::{ControlClient, UnixSocketClient};
-        if let Err(e) = UnixSocketClient::new().request_expect_ok(&request) {
-            eprintln!("[glaze-shell] notification action failed: {e}");
+        if let Ok(Err(e)) =
+            gio::spawn_blocking(move || UnixSocketClient::new().request_expect_ok(&request)).await
+        {
+            crate::toast::show("Notification action failed", &e.to_string());
         }
     });
 }

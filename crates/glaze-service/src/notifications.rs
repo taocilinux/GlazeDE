@@ -59,6 +59,7 @@ pub struct NotifyRequest {
     pub body: String,
     /// Flat `[key, label, key, label, …]` action list from the caller.
     pub actions: Vec<String>,
+    pub silent: bool,
     pub urgency: Urgency,
     /// Milliseconds; `-1` means "server default", `0` means "never expire".
     pub expire_timeout: i32,
@@ -75,6 +76,7 @@ pub struct Notification {
     pub summary: String,
     pub body: String,
     pub actions: Vec<String>,
+    pub silent: bool,
     pub urgency: Urgency,
     pub expire_timeout: i32,
     /// Unix seconds the server recorded it (injected so tests stay deterministic).
@@ -283,6 +285,7 @@ impl NotificationServer {
                 existing.summary = request.summary;
                 existing.body = request.body;
                 existing.actions = request.actions;
+                existing.silent = request.silent;
                 existing.urgency = request.urgency;
                 existing.expire_timeout = request.expire_timeout;
                 existing.received_at_unix = now_unix;
@@ -301,6 +304,7 @@ impl NotificationServer {
             summary: request.summary,
             body: request.body,
             actions: request.actions,
+            silent: request.silent,
             urgency: request.urgency,
             expire_timeout: request.expire_timeout,
             received_at_unix: now_unix,
@@ -401,6 +405,7 @@ mod tests {
                 summary: format!("n{i}"),
                 body: String::new(),
                 actions: vec![],
+                silent: false,
                 urgency: Urgency::Normal,
                 expire_timeout: 0,
                 received_at_unix: 0,
@@ -422,6 +427,7 @@ mod tests {
             summary: "x".into(),
             body: String::new(),
             actions: vec![],
+            silent: false,
             urgency: Urgency::Normal,
             expire_timeout: 0,
             received_at_unix: 0,

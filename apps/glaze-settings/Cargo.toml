@@ -39,6 +39,7 @@ glaze-common = { path = "../../crates/glaze-common", features = ["keyboard-valid
 # floor to GTK 4.14 (Taoci/Debian 13 ships 4.18): FileDialog, ColorDialogButton,
 # AlertDialog and CssProvider::load_from_string.
 gtk4 = { version = "0.11", features = ["v4_14"] }
+glaze-radios = { path = "../../crates/glaze-radios" }
 
 [profile.release]
 lto = "thin"

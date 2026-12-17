@@ -42,7 +42,15 @@ const CELL: i32 = 100;
 const GAP: i32 = 4;
 const COLS: usize = 3;
 pub const WIDTH: i32 = RAIL + LIST_W + COLS as i32 * CELL + (COLS as i32 - 1) * GAP + 32;
-pub const MIN_HEIGHT: i32 = 420;
+// Use logical pixels from the current monitor, including after a nested resize.
+fn pane_size(width: i32, height: i32, position: PanelPosition, bar: i32) -> (i32, i32) {
+    let (w, h) = if position.is_vertical() {
+        (width - bar, height)
+    } else {
+        (width, height - bar)
+    };
+    ((w - 16).clamp(1, WIDTH), (h - 16).clamp(1, 720))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -224,6 +232,14 @@ fn pack(tiles: &[Tile]) -> Vec<(usize, usize)> {
 mod search_targets;
 use search_targets::Target;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    All,
+    Apps,
+    Settings,
+    Files,
+}
+
 struct Pane {
     pop: gtk4::Popover,
     card: gtk4::Box,
@@ -234,6 +250,12 @@ struct Pane {
     search_entry: gtk4::Entry,
     search_status: gtk4::Label,
     search_results: gtk4::ListBox,
+    scopes: Vec<gtk4::ToggleButton>,
+    scope: Cell<Scope>,
+    top: gtk4::Grid,
+    top_index: Cell<i32>,
+    split: gtk4::Box,
+    preview: gtk4::Box,
     search_ids: RefCell<Vec<Target>>,
     search_generation: Cell<u64>,
     list_box: gtk4::Box,
@@ -261,7 +283,7 @@ pub fn attach(
     button: &gtk4::Button,
     ctx: &Ctx,
     position: PanelPosition,
-    available_height: i32,
+    monitor: Option<&gdk::Monitor>,
 ) -> Box<dyn Fn()> {
     let pop = gtk4::Popover::new();
     pop.add_css_class("glaze-popover");
@@ -275,11 +297,8 @@ pub fn attach(
     pop.set_position(panel_ui::popover_position(position));
     pop.set_halign(gtk4::Align::Start);
 
-    let height = available_height.min(720);
-
     let card = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     card.add_css_class("glaze-start-pane-card");
-    card.set_size_request(WIDTH, height);
 
     let overlay = gtk4::Overlay::new();
     let content = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -308,7 +327,11 @@ pub fn attach(
     rail.add_css_class("glaze-start-rail");
     rail.set_halign(gtk4::Align::Start);
     rail.set_size_request(RAIL, -1);
-    overlay.add_overlay(&rail);
+    let rail_scroll = gtk4::ScrolledWindow::new();
+    rail_scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    rail_scroll.set_halign(gtk4::Align::Start);
+    rail_scroll.set_child(Some(&rail));
+    overlay.add_overlay(&rail_scroll);
 
     // Letter grid for jump-to-letter (hidden until a header is clicked).
     let jump = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -335,29 +358,128 @@ pub fn attach(
         "Search apps, settings and files",
     )]);
     search_field.append(&search_entry);
-    search.append(&search_field);
+    let tabs = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    let mut scopes: Vec<gtk4::ToggleButton> = Vec::new();
+    for name in ["All", "Apps", "Settings", "Files"] {
+        let tab = gtk4::ToggleButton::with_label(name);
+        tab.add_css_class("search-tab");
+        if let Some(first) = scopes.first() {
+            tab.set_group(Some(first));
+        }
+        tabs.append(&tab);
+        scopes.push(tab);
+    }
+    scopes[0].set_active(true);
+    search.append(&tabs);
 
     let search_status = gtk4::Label::new(None);
     search_status.set_xalign(0.0);
+    search_status.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     search_status.add_css_class("glaze-start-letter-label");
     search_status.set_visible(false);
     search.append(&search_status);
 
     let search_results = gtk4::ListBox::new();
+    search_results.add_css_class("search-hits");
     search_results.set_activate_on_single_click(true);
     let results_scroll = gtk4::ScrolledWindow::new();
     results_scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     results_scroll.set_vexpand(true);
     results_scroll.set_child(Some(&search_results));
-    search.append(&results_scroll);
+    let top = gtk4::Grid::new();
+    top.set_column_homogeneous(true);
+    top.set_column_spacing(6);
+    top.set_row_spacing(6);
+    top.set_valign(gtk4::Align::Start);
+    let grid_scroll = gtk4::ScrolledWindow::new();
+    grid_scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    grid_scroll.set_vexpand(true);
+    grid_scroll.set_child(Some(&top));
+    search.append(&grid_scroll);
+    let split = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    split.set_homogeneous(true);
+    let preview = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    preview.add_css_class("search-preview");
+    preview.set_valign(gtk4::Align::Start);
+    split.append(&results_scroll);
+    let preview_scroll = gtk4::ScrolledWindow::new();
+    preview_scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    preview_scroll.set_child(Some(&preview));
+    split.append(&preview_scroll);
+    search.append(&split);
+    search.append(&search_field);
 
     let pages = gtk4::Stack::new();
+    pages.set_vhomogeneous(false);
     pages.set_hexpand(true);
     pages.add_named(&overlay, Some("start"));
     pages.add_named(&search, Some("search"));
     card.append(&pages);
     let slide = SlideBin::new(&card);
     pop.set_child(Some(&slide));
+
+    // A popover sized for the old output can be dismissed immediately by GTK.
+    let bar = panel_ui::panel_thickness(ctx);
+    let fit = {
+        let card = card.downgrade();
+        let list = list_scroll.downgrade();
+        let tiles = tiles_scroll.downgrade();
+        let detail = preview_scroll.downgrade();
+        let search = search.downgrade();
+        move |width, height| {
+            let (w, h) = pane_size(width, height, position, bar);
+            let (Some(card), Some(list), Some(tiles), Some(detail), Some(search)) = (
+                card.upgrade(),
+                list.upgrade(),
+                tiles.upgrade(),
+                detail.upgrade(),
+                search.upgrade(),
+            ) else {
+                return;
+            };
+            let two_columns = w >= WIDTH - LIST_W + 160;
+            tiles.set_visible(two_columns);
+            list.set_hexpand(!two_columns);
+            list.set_width_request(if two_columns { LIST_W + w - WIDTH } else { 1 });
+            detail.set_visible(w >= 500 && h >= 380);
+            if h < 340 || w < 400 {
+                search.add_css_class("compact-search");
+                search.set_spacing(4);
+            } else {
+                search.remove_css_class("compact-search");
+                search.set_spacing(12);
+            }
+            card.set_size_request(w, h);
+            if let Some(pages) = card.first_child().and_downcast::<gtk4::Stack>() {
+                if pages.visible_child_name().as_deref() == Some("search") {
+                    card.set_height_request(h.min(520));
+                }
+            }
+        }
+    };
+    if let Some(monitor) = monitor {
+        let refresh = move |m: &gdk::Monitor| {
+            let g = m.geometry();
+            fit(g.width(), g.height());
+        };
+        refresh(monitor);
+        let weak = monitor.downgrade();
+        let on_page = refresh.clone();
+        pages.connect_visible_child_name_notify(move |_| {
+            if let Some(m) = weak.upgrade() {
+                on_page(&m);
+            }
+        });
+        let handler = Cell::new(Some(monitor.connect_geometry_notify(refresh)));
+        let m = monitor.clone();
+        button.connect_destroy(move |_| {
+            if let Some(id) = handler.take() {
+                m.disconnect(id);
+            }
+        });
+    } else {
+        fit(1280, 800);
+    }
 
     let me = Rc::new(Pane {
         pop: pop.clone(),
@@ -369,6 +491,12 @@ pub fn attach(
         search_entry,
         search_status,
         search_results,
+        scopes,
+        scope: Cell::new(Scope::All),
+        top,
+        top_index: Cell::new(0),
+        split,
+        preview,
         search_ids: RefCell::new(Vec::new()),
         search_generation: Cell::new(0),
         list_box,
@@ -418,8 +546,36 @@ pub fn attach(
 
     let weak = Rc::downgrade(&me);
     me.search_entry.connect_changed(move |entry| {
-        if let Some(m) = weak.upgrade() {
+        if let Some(m) = weak
+            .upgrade()
+            .filter(|m| m.pages.visible_child_name().as_deref() == Some("search"))
+        {
             m.update_search(&entry.text());
+        }
+    });
+    for (button, scope) in
+        me.scopes
+            .iter()
+            .zip([Scope::All, Scope::Apps, Scope::Settings, Scope::Files])
+    {
+        let weak = Rc::downgrade(&me);
+        button.connect_toggled(move |b| {
+            if !b.is_active() {
+                return;
+            }
+            if let Some(m) = weak.upgrade() {
+                m.scope.set(scope);
+                if m.pages.visible_child_name().as_deref() == Some("search") {
+                    m.update_search(&m.search_entry.text());
+                    m.search_entry.grab_focus_without_selecting();
+                }
+            }
+        });
+    }
+    let weak = Rc::downgrade(&me);
+    me.search_results.connect_row_selected(move |_, row| {
+        if let (Some(m), Some(r)) = (weak.upgrade(), row) {
+            m.show_match(r.index());
         }
     });
     let weak = Rc::downgrade(&me);
@@ -431,7 +587,11 @@ pub fn attach(
     let weak = Rc::downgrade(&me);
     me.search_entry.connect_activate(move |_| {
         if let Some(m) = weak.upgrade() {
-            if let Some(row) = m.search_results.selected_row() {
+            if !m.split.is_visible() {
+                if let Some(b) = m.top_button(m.top_index.get()) {
+                    b.emit_clicked();
+                }
+            } else if let Some(row) = m.search_results.selected_row() {
                 m.launch_search_row(&row);
             }
         }
@@ -484,6 +644,8 @@ pub fn attach(
             m.set_rail(false);
             m.jump.set_visible(false);
             m.pages.set_visible_child_name("start");
+            m.search_generation.set(m.search_generation.get() + 1);
+            m.scopes[0].set_active(true);
             m.search_entry.set_text("");
         });
     }
@@ -941,6 +1103,160 @@ impl Pane {
         self.search_entry.grab_focus();
     }
 
+    fn top_button(&self, index: i32) -> Option<gtk4::Button> {
+        if index < 0 {
+            return None;
+        }
+        self.top.child_at(index % 4, index / 4).and_downcast()
+    }
+
+    fn select_top(&self, index: i32) {
+        let Some(b) = self.top_button(index) else {
+            return;
+        };
+        if let Some(prev) = self.top_button(self.top_index.get()) {
+            prev.remove_css_class("glaze-selected");
+        }
+        self.top_index.set(index);
+        b.add_css_class("glaze-selected");
+        if let Some(viewport) = b
+            .ancestor(gtk4::Viewport::static_type())
+            .and_downcast::<gtk4::Viewport>()
+        {
+            viewport.scroll_to(&b, None);
+        }
+    }
+
+    fn top_apps(self: &Rc<Self>) {
+        // Reuse the grid on every open until pinning or sorting changes it.
+        if self.top.first_child().is_none() {
+            let mut seen = std::collections::HashSet::new();
+            let groups = self.groups.borrow();
+            let apps = groups
+                .iter()
+                .flat_map(|g| &g.tiles)
+                .filter_map(|t| self.ctx.registry.get(&t.app))
+                .filter(|a| !a.no_display && seen.insert(&a.id))
+                .take(self.ctx.cfg.launcher.search_limit.clamp(1, 8));
+            for (i, a) in apps.enumerate() {
+                let b = gtk4::Button::new();
+                b.add_css_class("search-tile");
+                let col = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+                let icon = panel_ui::app_icon_sized(&self.ctx, &a.id, Some(a), 34);
+                icon.set_halign(gtk4::Align::Center);
+                col.append(&icon);
+                let label = gtk4::Label::new(Some(&a.name));
+                label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                label.set_max_width_chars(15);
+                col.append(&label);
+                b.set_child(Some(&col));
+                b.set_tooltip_text(Some(&a.name));
+                let weak = Rc::downgrade(self);
+                let id = a.id.clone();
+                b.connect_clicked(move |_| {
+                    if let Some(m) = weak.upgrade() {
+                        m.launch(&id)
+                    }
+                });
+                self.top.attach(&b, i as i32 % 4, i as i32 / 4, 1, 1);
+            }
+        }
+        self.select_top(0);
+    }
+
+    fn show_match(self: &Rc<Self>, index: i32) {
+        let Some(target) = self.search_ids.borrow().get(index as usize).cloned() else {
+            return;
+        };
+        while let Some(w) = self.preview.first_child() {
+            self.preview.remove(&w);
+        }
+        let icon = |n, g| icons::icon(n, g, 48, self.ctx.ink(), self.ctx.stroke());
+        let (image, title, kind) = match &target {
+            Target::App(id) => {
+                let app = self.ctx.registry.get(id);
+                (
+                    panel_ui::app_icon_sized(&self.ctx, id, app, 48),
+                    app.map_or(id.as_str(), |a| &a.name).to_owned(),
+                    "App",
+                )
+            }
+            Target::Page(_, title) => (
+                icon("settings", Glyph::Settings),
+                title.to_string(),
+                "Settings",
+            ),
+            Target::File(path) => (
+                icon("folder", Glyph::Folder),
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                "File or folder",
+            ),
+            Target::Copy(value) => (
+                icon("edit-copy", Glyph::Window),
+                value.clone(),
+                "Calculation",
+            ),
+        };
+        image.set_halign(gtk4::Align::Center);
+        self.preview.append(&image);
+        let name = gtk4::Label::new(Some(&title));
+        name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        name.set_max_width_chars(26);
+        name.set_tooltip_text(Some(&title));
+        name.add_css_class("search-heading");
+        self.preview.append(&name);
+        self.preview.append(&gtk4::Label::new(Some(kind)));
+        let weak = Rc::downgrade(self);
+        let open = panel_ui::menu_item(
+            if matches!(target, Target::Copy(_)) {
+                "Copy result"
+            } else {
+                "Open"
+            },
+            move || {
+                if let Some(m) = weak.upgrade() {
+                    if let Some(row) = m.search_results.selected_row() {
+                        m.launch_search_row(&row)
+                    }
+                }
+            },
+        );
+        self.preview.append(&open);
+        if let Target::App(id) = target {
+            let pinned = self
+                .groups
+                .borrow()
+                .iter()
+                .any(|g| g.tiles.iter().any(|t| t.app == id));
+            let weak = Rc::downgrade(self);
+            let pin = panel_ui::menu_item(
+                if pinned {
+                    "Unpin from Start"
+                } else {
+                    "Pin to Start"
+                },
+                move || {
+                    if let Some(m) = weak.upgrade() {
+                        let pos = m.groups.borrow().iter().enumerate().find_map(|(i, g)| {
+                            g.tiles.iter().position(|t| t.app == id).map(|j| (i, j))
+                        });
+                        if let Some((i, j)) = pos {
+                            m.unpin_tile(i, j)
+                        } else {
+                            m.pin_tile(&id)
+                        }
+                        m.show_match(index);
+                    }
+                },
+            );
+            self.preview.append(&pin);
+        }
+        self.preview.set_visible(true);
+    }
+
     fn extra_result(&self, name: &str, glyph: Glyph, title: &str) {
         let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
         row.append(&icons::icon(
@@ -966,36 +1282,28 @@ impl Pane {
         ids.clear();
         let query = query.trim();
         self.search_status.set_visible(false);
-        // Nothing typed yet (Windows 10): "Top apps", the pinned tiles.
-        let top: Vec<String> = if query.is_empty() {
-            let mut seen = std::collections::HashSet::new();
-            self.groups
-                .borrow()
-                .iter()
-                .flat_map(|g| g.tiles.iter().map(|t| t.app.clone()))
-                .filter(|id| seen.insert(id.clone()))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        if query.is_empty() {
-            self.search_status.set_label("Top apps");
-            self.search_status.set_visible(!top.is_empty());
+        let scope = self.scope.get();
+        let home = query.is_empty() && matches!(scope, Scope::All | Scope::Apps);
+        self.split.set_visible(!home);
+        self.preview.set_visible(false);
+        if let Some(scroll) = self.top.ancestor(gtk4::ScrolledWindow::static_type()) {
+            scroll.set_visible(home);
         }
-        let apps = self.ctx.registry.apps();
-        let hits: Vec<_> = if query.is_empty() {
-            top.iter()
-                .filter_map(|id| self.ctx.registry.get(id))
-                .collect()
-        } else {
-            search_apps(apps, query, apps.len())
-                .into_iter()
-                .filter_map(|hit| self.ctx.registry.get(&hit.app_id))
-                .collect()
-        };
+        self.search_status.set_visible(true);
+        if home {
+            self.top_apps();
+            self.search_status
+                .set_label(if self.top.first_child().is_some() {
+                    "Top apps"
+                } else {
+                    "Type to search apps"
+                });
+            return;
+        }
+        self.search_status.set_label("Results");
         let limit = self.ctx.cfg.launcher.search_limit.max(1);
         let lower = query.to_lowercase();
-        if let Some(value) = search_targets::calculate(query) {
+        if let Some(value) = search_targets::calculate(query).filter(|_| scope == Scope::All) {
             self.extra_result(
                 "edit-copy",
                 Glyph::Window,
@@ -1003,30 +1311,49 @@ impl Pane {
             );
             ids.push(Target::Copy(value));
         }
-        if lower.chars().count() >= 2 {
-            for (slug, title) in search_targets::pages(&lower).take(2.min(limit - ids.len())) {
-                self.extra_result(
-                    "settings",
-                    Glyph::Settings,
-                    &format!("{title}   ·   Settings"),
-                );
-                ids.push(Target::Page(slug));
-            }
-        }
-        let matches = hits
-            .into_iter()
-            .filter(|app| !app.no_display)
-            .take(limit - ids.len());
-        for app in matches {
+        let hits = if matches!(scope, Scope::Apps | Scope::All) && ids.len() < limit {
+            search_apps(self.ctx.registry.apps(), query, limit - ids.len())
+        } else {
+            Vec::new()
+        };
+        let apps: Vec<_> = hits
+            .iter()
+            .filter_map(|hit| self.ctx.registry.get(&hit.app_id))
+            .filter(|a| !a.no_display)
+            .collect();
+        let prefix = apps
+            .iter()
+            .take_while(|app| app.name.to_lowercase().starts_with(&lower))
+            .count();
+        let add_app = |app: &AppEntry| {
             let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
             row.append(&panel_ui::app_icon_sized(&self.ctx, &app.id, Some(app), 24));
             let label = gtk4::Label::new(Some(&app.name));
             label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
             row.append(&label);
             self.search_results.append(&row);
-            ids.push(Target::App(app.id.clone()));
+            Target::App(app.id.clone())
+        };
+        ids.extend(apps[..prefix].iter().map(|a| add_app(a)));
+        if scope == Scope::Settings || (scope == Scope::All && lower.chars().count() >= 2) {
+            for (slug, title) in search_targets::pages(&lower).take(if scope == Scope::Settings {
+                limit
+            } else {
+                2.min(limit - ids.len())
+            }) {
+                self.extra_result(
+                    "settings",
+                    Glyph::Settings,
+                    &format!("{title}   ·   Settings"),
+                );
+                ids.push(Target::Page(slug, title));
+            }
         }
-        let lookup = lower.chars().count() >= 3 && ids.len() < limit;
+        let remaining = limit - ids.len();
+        ids.extend(apps[prefix..].iter().take(remaining).map(|a| add_app(a)));
+        let lookup = matches!(scope, Scope::All | Scope::Files)
+            && lower.chars().count() >= 3
+            && ids.len() < limit;
         if lookup {
             let weak = Rc::downgrade(self);
             glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
@@ -1058,20 +1385,27 @@ impl Pane {
                         m.extra_result("folder", Glyph::Folder, &format!("{name}   ·   {folder}"));
                         ids.push(Target::File(path));
                     }
-                    m.search_status.set_label("No results");
-                    m.search_status.set_visible(ids.is_empty());
-                    if was_empty && !ids.is_empty() {
+                    let empty = ids.is_empty();
+                    drop(ids);
+                    m.search_status
+                        .set_label(if empty { "No results" } else { "Results" });
+                    if was_empty && !empty {
                         m.search_results
                             .select_row(m.search_results.row_at_index(0).as_ref());
                     }
                 });
             });
         }
-        if ids.is_empty() && !query.is_empty() {
+        let empty = ids.is_empty();
+        drop(ids);
+        if scope == Scope::Files && query.chars().count() < 3 {
+            self.search_status
+                .set_label("Type at least three characters to search files");
+        } else if empty {
             self.search_status
                 .set_label(if lookup { "Searching…" } else { "No results" });
             self.search_status.set_visible(true);
-        } else if !ids.is_empty() {
+        } else {
             self.search_results
                 .select_row(self.search_results.row_at_index(0).as_ref());
         }
@@ -1081,7 +1415,7 @@ impl Pane {
         let id = self.search_ids.borrow().get(row.index() as usize).cloned();
         match id {
             Some(Target::App(app)) => return self.launch(&app),
-            Some(Target::Page(page)) => {
+            Some(Target::Page(page, _)) => {
                 crate::classic_menu::run_argv(&["glaze-settings", "--page", page]);
             }
             Some(Target::Copy(value)) => self.search_entry.clipboard().set_text(&value),
@@ -1124,12 +1458,31 @@ impl Pane {
             | gdk::ModifierType::SUPER_MASK
             | gdk::ModifierType::META_MASK;
         if !state.intersects(shortcuts) {
-            if searching && matches!(key, gdk::Key::Up | gdk::Key::Down) {
+            let editing = searching && self.search_entry.focus_child().is_some();
+            if editing && !self.split.is_visible() {
+                let delta = match key {
+                    gdk::Key::Up => -4,
+                    gdk::Key::Down => 4,
+                    gdk::Key::Left => -1,
+                    gdk::Key::Right => 1,
+                    _ => 0,
+                };
+                if delta != 0 {
+                    self.select_top(self.top_index.get() + delta);
+                    return glib::Propagation::Stop;
+                }
+            }
+            if editing && matches!(key, gdk::Key::Up | gdk::Key::Down) {
                 let list = &self.search_results;
                 let step = if key == gdk::Key::Up { -1 } else { 1 };
                 let index = list.selected_row().map_or(0, |row| row.index() + step);
                 if let Some(row) = list.row_at_index(index) {
                     list.select_row(Some(&row));
+                    if let (Some(adj), Some(bounds)) = (list.adjustment(), row.compute_bounds(list))
+                    {
+                        let y = f64::from(bounds.y());
+                        adj.clamp_page(y, y + f64::from(bounds.height()));
+                    }
                 }
                 return glib::Propagation::Stop;
             }
@@ -1202,11 +1555,7 @@ impl Pane {
         let ov = gtk4::Overlay::new();
         let px = if t.size == TileSize::Large { 48 } else { 32 };
         let palette = &self.ctx.tokens.palette;
-        let ink = [
-            palette.accent_text,
-            palette.surface_raised,
-            palette.text_primary,
-        ][tone];
+        let ink = palette.text_primary;
         let icon = panel_ui::app_icon_tinted(&self.ctx, &t.app, app.as_ref(), px, ink);
         icon.set_halign(gtk4::Align::Center);
         icon.set_valign(gtk4::Align::Center);
@@ -1307,6 +1656,9 @@ impl Pane {
     }
 
     fn commit_tiles(self: &Rc<Self>) {
+        while let Some(w) = self.top.first_child() {
+            self.top.remove(&w);
+        }
         save_groups(&self.groups.borrow());
         self.build_tiles();
     }
@@ -1398,6 +1750,16 @@ impl Pane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_fits_resized_output() {
+        assert_eq!(
+            pane_size(1232, 431, PanelPosition::Bottom, 40),
+            (WIDTH, 375)
+        );
+        assert_eq!(pane_size(410, 750, PanelPosition::Left, 40), (354, 720));
+        assert_eq!(pane_size(1920, 1080, PanelPosition::Top, 48), (WIDTH, 720));
+    }
 
     #[test]
     fn packing_fills_rows_and_respects_spans() {

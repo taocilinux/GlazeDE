@@ -281,6 +281,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "glaze-radios"
+version = "0.1.0"
+dependencies = [
+ "gio",
+ "glib",
+]
+
+[[package]]
 name = "glaze-service"
 version = "0.1.0"
 dependencies = [
@@ -309,6 +317,7 @@ dependencies = [
  "glaze-design",
  "glaze-desktop",
  "glaze-i18n",
+ "glaze-radios",
  "glaze-service",
  "glaze-session",
  "glaze-shell-core",
