@@ -36,6 +36,9 @@ Requires:       gtk4
 Requires:       gtk4-layer-shell
 Requires:       paper-icon-theme
 Requires:       polkit
+# The X11 session locks with xsecurelock, and with xss-lock before suspend.
+Recommends:     xsecurelock
+Recommends:     xss-lock
 Suggests:       iwd
 Suggests:       brightnessctl
 # `update-desktop-database` in %%post/%%postun (guarded, so it is optional at
@@ -62,6 +65,7 @@ Requires(postun): desktop-file-utils
 install -Dpm0755 target/release/glaze-session     %{buildroot}%{_bindir}/glaze-session
 install -Dpm0755 target/release/glaze-service     %{buildroot}%{_bindir}/glaze-service
 install -Dpm0755 target/release/glaze-compositor  %{buildroot}%{_bindir}/glaze-compositor
+install -Dpm0755 target/release/glaze-x11         %{buildroot}%{_bindir}/glaze-x11
 install -Dpm0755 target/release/glaze             %{buildroot}%{_bindir}/glaze
 install -Dpm0755 apps/glaze-files/target/release/glaze-files %{buildroot}%{_bindir}/glaze-files
 install -Dpm0644 apps/glaze-files/org.glaze.Files.desktop %{buildroot}%{_datadir}/applications/org.glaze.Files.desktop
@@ -73,6 +77,10 @@ install -Dpm0755 apps/glaze-settings/target/release/glaze-settings %{buildroot}%
 # it again (see packaging/fedora/README.md).
 install -Dpm0644 packaging/fedora/glaze-session.desktop \
     %{buildroot}%{_datadir}/wayland-sessions/glaze.desktop
+
+# The Xorg session (glaze-x11), offered next to the Wayland one.
+install -Dpm0644 packaging/fedora/glaze-x11.desktop \
+    %{buildroot}%{_datadir}/xsessions/glaze-x11.desktop
 
 # An application entry so Glaze Settings appears in any app menu.
 install -Dpm0644 packaging/fedora/glaze-settings.desktop \
@@ -136,12 +144,14 @@ install -Dpm0644 packaging/fedora/README.md \
 %{_bindir}/glaze-session
 %{_bindir}/glaze-service
 %{_bindir}/glaze-compositor
+%{_bindir}/glaze-x11
 %{_bindir}/glaze
 %{_bindir}/glaze-files
 %{_datadir}/applications/org.glaze.Files.desktop
 %{_bindir}/glaze-shell
 %{_bindir}/glaze-settings
 %{_datadir}/wayland-sessions/glaze.desktop
+%{_datadir}/xsessions/glaze-x11.desktop
 %{_datadir}/applications/org.glaze.Settings.desktop
 %{_datadir}/icons/hicolor/scalable/apps/glaze-settings.svg
 %{_libexecdir}/glaze/glaze-login-theme
