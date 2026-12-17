@@ -432,6 +432,7 @@ pub struct State {
     /// Alt+Tab switcher card (painted when its content changes).
     pub switcher: Option<SwitcherCard>,
     pub(crate) overview: bool,
+    pub(crate) overview_labels: crate::render::overview::Labels,
     pub(crate) overview_anim: Option<crate::anim::Tween>,
     pub(crate) overview_swipe: Option<Point<f64, Logical>>,
     pub(crate) workspace_slide: Option<crate::workspace_slide::Slide>,
@@ -647,6 +648,7 @@ impl State {
             preview_parts: FrameParts::default(),
             switcher: None,
             overview: false,
+            overview_labels: Default::default(),
             overview_anim: None,
             overview_swipe: None,
             workspace_slide: None,
@@ -1003,10 +1005,39 @@ impl State {
         let entry = &mut self.windows[index];
         entry.id = Some(id.clone());
         entry.ext_handle = Some(handle);
+        self.update_snap_minimum(index, &id);
         self.ipc_new.push(id.clone());
         self.wlr_foreign_toplevel_new(&id);
         self.apply_layout(true);
         self.restore_window_keyboard_focus();
+    }
+
+    pub(crate) fn update_snap_minimum(&mut self, index: usize, id: &str) {
+        use smithay::wayland::{compositor::with_states, shell::xdg::SurfaceCachedState};
+        let entry = &self.windows[index];
+        let size = if let Some(top) = entry.toplevel() {
+            with_states(top.wl_surface(), |states| {
+                states
+                    .cached_state
+                    .get::<SurfaceCachedState>()
+                    .current()
+                    .min_size
+            })
+        } else {
+            entry.x11().and_then(|x| x.min_size()).unwrap_or_default()
+        };
+        let insets = if entry.ssd {
+            Insets::FRAMED
+        } else {
+            Insets::NONE
+        };
+        self.wm.set_min_outer(
+            id,
+            (
+                size.w.saturating_add(insets.left + insets.right),
+                size.h.saturating_add(insets.top + insets.bottom),
+            ),
+        );
     }
 
     /// The close animation for a window that is going away, or `None` when

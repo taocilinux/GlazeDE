@@ -870,7 +870,20 @@ pub fn output_elements(
             to,
             moving,
         } = geometry;
-        let morphing = moving && entry.morph.is_some();
+        // Bring the resized client in under the snapshot once the frame is
+        // near its destination. Keep the snapshot opaque for late commits.
+        let snapshot_alpha =
+            if let Some(anim) = entry.anim.filter(|_| moving && entry.morph.is_some()) {
+                let ready = rest == target;
+                if ready && !motion.low_power {
+                    let progress = anim.progress.progress(now);
+                    ((0.95 - progress) / 0.3).clamp(0.0, 1.0) as f32
+                } else {
+                    1.0
+                }
+            } else {
+                0.0
+            };
         let prev_title = entry.prev_title.as_ref().and_then(|(b, t0)| {
             let d = motion.duration(crate::anim::durations::FOCUS);
             let t = if d.is_zero() {
@@ -895,7 +908,7 @@ pub fn output_elements(
         let sy = if from.h > 0.0 { to.h / from.h } else { 1.0 };
         let origin = phys((from.x - off.0, from.y - off.1), scale);
         let offset = phys((to.x - off.0, to.y - off.1), scale) - origin;
-        if let (true, Some((old, surfaces))) = (morphing, entry.morph.as_ref()) {
+        if let Some((old, surfaces)) = entry.morph.as_ref().filter(|_| snapshot_alpha > 0.0) {
             let old_client = insets.client(*old);
             let old_f = RectF::from(if frame_rect.is_some() {
                 old_client
@@ -924,7 +937,7 @@ pub fn output_elements(
                         sfc.texture.clone(),
                         sfc.scale,
                         sfc.transform,
-                        Some(visual.alpha),
+                        Some(visual.alpha * snapshot_alpha),
                         Some(sfc.src),
                         Some((r.w.round().max(1.0) as i32, r.h.round().max(1.0) as i32).into()),
                         None,
@@ -932,7 +945,8 @@ pub fn output_elements(
                     ),
                 ));
             }
-        } else {
+        }
+        if snapshot_alpha < 1.0 {
             let elems: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = entry
                 .window
                 .render_elements(renderer, surface_loc, Scale::from(scale), visual.alpha);

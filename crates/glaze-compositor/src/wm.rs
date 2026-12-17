@@ -21,6 +21,7 @@ use glaze_wm::{
 
 /// Number of workspaces the compositor starts with.
 pub const DEFAULT_WORKSPACES: u32 = 4;
+pub const MAX_DESKTOPS: u32 = 9;
 /// Distance between successive cascaded windows.
 pub const CASCADE_STEP: i32 = 28;
 /// Cascade wraps after this many steps.
@@ -40,13 +41,15 @@ pub struct ManagedWindow {
     pub minimized: bool,
     pub maximized: bool,
     pub fullscreen: bool,
-    /// Keep floating on tiled workspaces (dialogs, or dragged out of a tile).
+    /// Keep floating on tiled workspaces (dialogs or explicit user choice).
     pub pinned_floating: bool,
+    transient: bool,
     /// Geometry before the window was snapped (halves, quarters, centre);
     /// dragging it off the snap or Super+Down brings it back.
     pub restore: Option<Rect>,
     /// Edge snaps are tiled from the client's perspective, even in stacking mode.
     pub snapped: Option<SnapZone>,
+    min_outer: (i32, i32),
 }
 
 impl ManagedWindow {
@@ -83,6 +86,7 @@ pub struct WindowManager {
     windows: Vec<ManagedWindow>,
     focused: Option<String>,
     workspaces: WorkspaceModel,
+    manual_desktops: bool,
     pub layout: LayoutPolicy,
     alt_tab: AltTab,
     cycling: bool,
@@ -102,6 +106,7 @@ impl WindowManager {
             windows: Vec::new(),
             focused: None,
             workspaces: WorkspaceModel::new(DEFAULT_WORKSPACES),
+            manual_desktops: false,
             layout: LayoutPolicy::default(),
             alt_tab: AltTab::new(),
             cycling: false,
@@ -122,7 +127,7 @@ impl WindowManager {
         self.work_area = work_area;
         for w in &mut self.windows {
             w.stacking = match w.snapped {
-                Some(zone) => snap_zone(zone, work_area, SNAP_GAP),
+                Some(zone) => constrained_zone(zone, work_area, w.min_outer),
                 None => clamp_visible(w.stacking, work_area),
             };
         }
@@ -182,6 +187,15 @@ impl WindowManager {
         })
     }
 
+    /// A maximized tile still belongs to the tiler. Only an explicit
+    /// floating choice or a dialog may be dragged on a tiled workspace.
+    pub fn can_drag(&self, id: &str) -> bool {
+        self.get(id).is_some_and(|w| {
+            !w.fullscreen
+                && (w.pinned_floating || self.layout.mode_for(w.workspace) == LayoutMode::Stacking)
+        })
+    }
+
     // --- lifecycle --------------------------------------------------------
 
     /// Add a newly mapped window whose client picked `size` (outer, logical).
@@ -196,6 +210,15 @@ impl WindowManager {
         let id = format!("glaze-toplevel-{}", self.next_serial);
         self.next_serial += 1;
         let stacking = self.next_placement(size);
+        // Reveal the existing tiles when a new ordinary app joins them.
+        if !pinned_floating && self.active_mode() == LayoutMode::Tiling {
+            let ws = self.active_workspace();
+            for w in &mut self.windows {
+                if w.workspace == ws && !w.pinned_floating && !w.minimized && !w.fullscreen {
+                    w.maximized = false;
+                }
+            }
+        }
         self.windows.push(ManagedWindow {
             id: id.clone(),
             app_id,
@@ -206,8 +229,10 @@ impl WindowManager {
             maximized: false,
             fullscreen: false,
             pinned_floating,
+            transient: pinned_floating,
             restore: None,
             snapped: None,
+            min_outer: (0, 0),
         });
         self.focus(&id);
         self.sync_desktops();
@@ -350,9 +375,15 @@ impl WindowManager {
         }
     }
 
-    /// The user moved/resized a window interactively. On a tiled workspace this
-    /// pulls it out of the tiling (it becomes pinned floating).
-    pub fn set_stacking_geometry(&mut self, id: &str, rect: Rect) {
+    /// Check again during a grab in case tiling was enabled mid-drag.
+    pub fn drag_geometry(&mut self, id: &str, rect: Rect) {
+        if self.can_drag(id) {
+            self.set_stacking_geometry(id, rect);
+        }
+    }
+
+    /// Explicit snap and centre commands may still request floating geometry.
+    fn set_stacking_geometry(&mut self, id: &str, rect: Rect) {
         let tiled = self.is_tiled(id);
         if let Some(w) = self.get_mut(id) {
             w.stacking = rect;
@@ -472,9 +503,20 @@ impl WindowManager {
         }
     }
 
+    pub fn set_min_outer(&mut self, id: &str, size: (i32, i32)) {
+        if let Some(w) = self.get_mut(id) {
+            w.min_outer = size;
+        }
+    }
+
+    pub fn snap_target(&self, id: &str, zone: SnapZone) -> Rect {
+        let minimum = self.get(id).map_or((0, 0), |w| w.min_outer);
+        constrained_zone(zone, self.work_area, minimum)
+    }
+
     /// Snap a window to a zone of the work area (stacking geometry).
     pub fn snap(&mut self, id: &str, zone: SnapZone) -> bool {
-        let rect = snap_zone(zone, self.work_area, SNAP_GAP);
+        let rect = self.snap_target(id, zone);
         if zone == SnapZone::Maximize {
             let maximized = self.get(id).is_some_and(|w| w.maximized);
             return self.set_maximized(id, !maximized);
@@ -501,6 +543,11 @@ impl WindowManager {
     /// Keep the four familiar slots and one spare beyond the last used
     /// desktop. Nine desktops fit the existing Super+number bindings.
     fn sync_desktops(&mut self) {
+        // After an explicit edit, don't re-create a deleted spare desktop
+        // or trim a newly created empty one on the next focus change.
+        if self.manual_desktops {
+            return;
+        }
         let used = self
             .windows
             .iter()
@@ -511,8 +558,51 @@ impl WindowManager {
             .rev()
             .find(|&n| self.layout.has_override(n) || self.workspaces.name_at(n).is_some())
             .map_or(0, |n| n + 1);
-        self.workspaces
-            .resize((used + 1).clamp(DEFAULT_WORKSPACES, 9).max(named));
+        self.workspaces.resize(
+            (used + 1)
+                .clamp(DEFAULT_WORKSPACES, MAX_DESKTOPS)
+                .max(named),
+        );
+    }
+
+    pub fn add_desktop(&mut self) -> Option<u32> {
+        let index = self.workspace_count();
+        if index >= MAX_DESKTOPS {
+            return None;
+        }
+        self.manual_desktops = true;
+        self.workspaces.resize(index + 1);
+        Some(index)
+    }
+
+    pub fn remove_desktop(&mut self, index: u32) -> bool {
+        let last = self.workspace_count() - 1;
+        if last == 0 || index > last {
+            return false;
+        }
+        self.manual_desktops = true;
+        // Carry names, layout overrides, focus and windows through the same
+        // permutation as a drag. Only the discarded slot needs cleanup.
+        self.reorder_desktop(index, last);
+        let neighbour = index.saturating_sub(1);
+        for window in &mut self.windows {
+            if window.workspace == last {
+                window.workspace = neighbour;
+            }
+        }
+        if self.active_workspace() == last {
+            self.workspaces.switch_to(neighbour);
+        }
+        self.workspaces.resize(last);
+        self.layout.apply(
+            LayoutScope::Workspace(last),
+            ModeRequest::Set(self.layout.global()),
+            &[],
+        );
+        if self.focused.is_none() {
+            self.focus_topmost();
+        }
+        true
     }
 
     pub fn reorder_desktop(&mut self, from: u32, to: u32) -> bool {
@@ -581,7 +671,7 @@ impl WindowManager {
             if changed.contains(&w.workspace)
                 && self.layout.mode_for(w.workspace) == LayoutMode::Tiling
             {
-                w.pinned_floating = false;
+                w.pinned_floating = w.transient;
                 w.maximized = false;
             }
         }
@@ -803,6 +893,27 @@ fn clamp_visible(r: Rect, area: Rect) -> Rect {
     Rect::new(x, y, w, h)
 }
 
+/// A client may refuse a smaller configure. Grow inward from the snapped
+/// edges so the preview, animation endpoint and actual window stay aligned.
+fn constrained_zone(zone: SnapZone, area: Rect, minimum: (i32, i32)) -> Rect {
+    let mut r = snap_zone(zone, area, SNAP_GAP);
+    let w = r.w.max(minimum.0).min(area.w);
+    let h = r.h.max(minimum.1).min(area.h);
+    if matches!(
+        zone,
+        SnapZone::RightHalf | SnapZone::TopRight | SnapZone::BottomRight
+    ) {
+        r.x += r.w - w;
+    }
+    if matches!(
+        zone,
+        SnapZone::BottomHalf | SnapZone::BottomLeft | SnapZone::BottomRight
+    ) {
+        r.y += r.h - h;
+    }
+    Rect::new(r.x, r.y, w, h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -907,18 +1018,39 @@ mod tests {
     }
 
     #[test]
-    fn dragging_a_tiled_window_floats_it() {
+    fn tiled_drag_keeps_new_apps_in_the_layout() {
+        let mut m = wm();
+        let a = m.add_window(None, "Settings", (960, 680), false);
+        let original = rect_of(&m, &a);
+        m.apply(WmAction::ToggleTiling);
+        let moved = Rect::new(100, 100, 400, 300);
+        m.drag_geometry(&a, moved);
+        assert_eq!(m.get(&a).unwrap().stacking, original);
+        assert!(m.is_tiled(&a));
+        let b = m.add_window(None, "Chromium", (960, 680), false);
+        assert!(rect_of(&m, &a).right() <= rect_of(&m, &b).x);
+        assert!(m.toggle_floating(&a));
+        m.drag_geometry(&a, moved);
+        assert_eq!(rect_of(&m, &a), moved);
+        assert!(m.toggle_floating(&a));
+        assert!(m.is_tiled(&a));
+        assert!(rect_of(&m, &a).right() <= rect_of(&m, &b).x);
+    }
+
+    #[test]
+    fn new_tile_reveals_maximized_tile_but_dialog_does_not() {
         let mut m = wm();
         let a = m.add_window(None, "a", (500, 300), false);
-        let _b = m.add_window(None, "b", (500, 300), false);
+        let d = m.add_window(None, "dialog", (200, 100), true);
         m.apply(WmAction::ToggleTiling);
-        m.set_stacking_geometry(&a, Rect::new(100, 100, 400, 300));
-        assert!(!m.is_tiled(&a));
-        assert_eq!(rect_of(&m, &a), Rect::new(100, 100, 400, 300));
-        // Re-toggling tiling on reclaims it.
-        m.apply(WmAction::ToggleTiling);
-        m.apply(WmAction::ToggleTiling);
-        assert!(m.is_tiled(&a));
+        assert!(m.can_drag(&d));
+        m.set_maximized(&a, true);
+        assert!(!m.can_drag(&a));
+        m.add_window(None, "prompt", (200, 100), true);
+        assert!(m.get(&a).unwrap().maximized);
+        let b = m.add_window(None, "b", (500, 300), false);
+        assert!(m.is_tiled(&a) && m.is_tiled(&b));
+        assert!(rect_of(&m, &a).right() <= rect_of(&m, &b).x);
     }
 
     #[test]
@@ -989,6 +1121,54 @@ mod tests {
     }
 
     #[test]
+    fn explicit_desktop_count_survives_focus_changes_and_has_limits() {
+        let mut m = wm();
+        for n in DEFAULT_WORKSPACES..MAX_DESKTOPS {
+            assert_eq!(m.add_desktop(), Some(n));
+            m.switch_workspace(n);
+            m.switch_workspace(0);
+            assert_eq!(m.workspace_count(), n + 1);
+        }
+        assert_eq!(m.add_desktop(), None);
+        assert!(!m.remove_desktop(MAX_DESKTOPS));
+        while m.workspace_count() > 1 {
+            assert!(m.remove_desktop(0));
+        }
+        assert!(!m.remove_desktop(0));
+        let id = m.add_window(None, "a", (300, 300), false);
+        m.remove_window(&id);
+        assert_eq!(m.workspace_count(), 1);
+    }
+
+    #[test]
+    fn removing_a_desktop_moves_clients_and_preserves_surviving_slots() {
+        let mut m = wm();
+        let a = m.add_window(None, "a", (300, 300), false);
+        m.switch_workspace(1);
+        let b = m.add_window(None, "b", (300, 300), false);
+        m.workspaces.set_name(2, Some("Code".into()));
+        m.set_layout(
+            LayoutScope::Workspace(2),
+            ModeRequest::Set(LayoutMode::Tiling),
+        );
+        assert!(m.remove_desktop(1));
+        assert_eq!(m.active_workspace(), 0);
+        assert_eq!(m.focused(), Some(b.as_str()));
+        assert_eq!(m.get(&b).unwrap().workspace, 0);
+        assert_eq!(m.workspaces.name_at(1), Some("Code"));
+        assert_eq!(m.layout.mode_for(1), LayoutMode::Tiling);
+        m.switch_workspace(1);
+        assert!(m.remove_desktop(0));
+        assert_eq!(m.active_workspace(), 0);
+        assert_eq!(m.workspaces.active_name(), Some("Code"));
+        assert_eq!(m.get(&a).unwrap().workspace, 0);
+        assert_eq!(m.get(&b).unwrap().workspace, 0);
+        assert!(m.remove_desktop(0));
+        assert_eq!(m.add_desktop(), Some(1));
+        assert!(!m.layout.has_override(1));
+    }
+
+    #[test]
     fn dynamic_desktops_preserve_identity_and_trim_only_unused_tail() {
         let mut m = wm();
         let a = m.add_window(None, "a", (500, 300), false);
@@ -1010,6 +1190,28 @@ mod tests {
         assert_eq!(m.workspace_count(), 5);
         m.switch_workspace(0);
         assert_eq!(m.workspace_count(), 4);
+    }
+
+    #[test]
+    fn snap_respects_minimum_without_losing_the_anchored_edges() {
+        let mut m = wm();
+        let a = m.add_window(None, "a", (960, 680), false);
+        let original = rect_of(&m, &a);
+        m.set_min_outer(&a, (724, 500));
+        for (zone, expected) in [
+            (SnapZone::LeftHalf, Rect::new(0, 0, 724, 800)),
+            (SnapZone::RightHalf, Rect::new(556, 0, 724, 800)),
+            (SnapZone::BottomRight, Rect::new(556, 300, 724, 500)),
+        ] {
+            assert_eq!(m.snap_target(&a, zone), expected);
+            m.snap(&a, zone);
+            assert_eq!(rect_of(&m, &a), expected);
+        }
+        m.unsnap(&a);
+        assert_eq!(rect_of(&m, &a), original);
+        m.snap(&a, SnapZone::RightHalf);
+        m.set_output(Rect::new(0, 0, 1280, 800), Rect::new(10, 20, 1200, 700));
+        assert_eq!(rect_of(&m, &a), Rect::new(486, 20, 724, 700));
     }
 
     #[test]
