@@ -576,6 +576,36 @@ fn compositing_draws_the_windows() {
     };
     // The open animation fades and scales in, so wait for it to settle.
     wait_until("window colour on screen", || pixel(&x) == 0x336699);
+    // A popup menu (override-redirect) over the window must stay on top,
+    // on screen too, after the WM restacks for a newly mapped window.
+    let (cx, cy, w, h) = x.rect(win);
+    let popup = x.conn.generate_id().unwrap();
+    x.conn
+        .create_window(
+            COPY_DEPTH_FROM_PARENT,
+            popup,
+            x.root,
+            (cx + w / 2 - 20) as i16,
+            (cy + h / 2 - 20) as i16,
+            40,
+            40,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            0,
+            &CreateWindowAux::new()
+                .override_redirect(1)
+                .background_pixel(0xaa3300),
+        )
+        .unwrap();
+    x.map(popup);
+    let other = x.window(200, 150, "other");
+    x.map(other);
+    wait_until("other managed", || x.managed(other));
+    wait_until("popup drawn above the frames", || pixel(&x) == 0xaa3300);
+    x.conn.destroy_window(popup).unwrap();
+    x.conn.destroy_window(other).unwrap();
+    x.conn.flush().unwrap();
+    wait_until("other unmanaged", || !x.managed(other));
     // Minimise (the window flies out as a ghost), restore (flies back in),
     // then close: the animations must not leave the window off screen.
     let list = x.request(r#"{"kind":"list-windows"}"#).to_string();

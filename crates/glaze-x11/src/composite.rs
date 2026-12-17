@@ -43,6 +43,10 @@ struct CWin {
     picture: Option<Picture>,
     damage: u32,
     anim: Option<WindowAnim>,
+    /// InputOnly (the resize bands): never drawn, but kept so the stacking
+    /// order stays whole (a ConfigureNotify names its sibling below, and
+    /// that is often one of these).
+    input_only: bool,
 }
 
 /// A window that is gone (closed, minimised, other workspace) but still
@@ -212,9 +216,7 @@ impl Comp {
         let Ok(Ok(a)) = conn.get_window_attributes(win).map(|c| c.reply()) else {
             return;
         };
-        if a.class == WindowClass::INPUT_ONLY {
-            return;
-        }
+        let input_only = a.class == WindowClass::INPUT_ONLY;
         let Ok(Ok(g)) = conn.get_geometry(win).map(|c| c.reply()) else {
             return;
         };
@@ -223,10 +225,15 @@ impl Comp {
             .get(&a.visual)
             .copied()
             .unwrap_or((self.root_format, 24));
-        let Ok(damage) = conn.generate_id() else {
-            return;
+        let damage = if input_only {
+            NONE
+        } else {
+            let Ok(damage) = conn.generate_id() else {
+                return;
+            };
+            let _ = conn.damage_create(damage, win, damage::ReportLevel::NON_EMPTY);
+            damage
         };
-        let _ = conn.damage_create(damage, win, damage::ReportLevel::NON_EMPTY);
         self.wins.push(CWin {
             win,
             rect: Rect::new(
@@ -242,6 +249,7 @@ impl Comp {
             picture: None,
             damage,
             anim: None,
+            input_only,
         });
         self.dirty = true;
     }
@@ -259,7 +267,9 @@ impl Comp {
         if let Some(i) = self.index(win) {
             let mut w = self.wins.remove(i);
             Self::release(conn, &mut w);
-            let _ = conn.damage_destroy(w.damage);
+            if w.damage != NONE {
+                let _ = conn.damage_destroy(w.damage);
+            }
             self.dirty = true;
         }
     }
@@ -448,7 +458,7 @@ impl Comp {
         if w.picture.is_some() {
             return w.picture;
         }
-        if !w.mapped {
+        if !w.mapped || w.input_only {
             return None;
         }
         let pixmap = conn.generate_id().ok()?;
@@ -492,7 +502,7 @@ impl Comp {
         };
         let _ = conn.render_fill_rectangles(PictOp::SRC, self.back_pic, self.desktop, &[full]);
         for i in 0..self.wins.len() {
-            if !self.wins[i].mapped {
+            if !self.wins[i].mapped || self.wins[i].input_only {
                 continue;
             }
             let Some(pic) = self.ensure_picture(conn, i) else {
@@ -647,7 +657,9 @@ impl Comp {
     pub fn stop(mut self, conn: &RustConnection, root: Window) {
         for mut w in std::mem::take(&mut self.wins) {
             Self::release(conn, &mut w);
-            let _ = conn.damage_destroy(w.damage);
+            if w.damage != NONE {
+                let _ = conn.damage_destroy(w.damage);
+            }
         }
         for g in self.ghosts.drain(..) {
             let _ = conn.render_free_picture(g.picture);

@@ -1080,6 +1080,32 @@ impl Glaze {
             prev = Some(w);
         }
         self.stack = order;
+        self.raise_popups();
+    }
+
+    /// Menus, tooltips and popovers are override-redirect windows the
+    /// clients stack themselves; a restack must never bury them under a
+    /// frame (GTK's Start menu showed up under the terminal).
+    fn raise_popups(&self) {
+        let Ok(Ok(tree)) = self.conn.query_tree(self.root).map(|c| c.reply()) else {
+            return;
+        };
+        let cookies: Vec<_> = tree
+            .children
+            .iter()
+            .filter(|w| Some(**w) != self.snap_preview && **w != self.check_win)
+            .filter_map(|w| self.conn.get_window_attributes(*w).ok().map(|c| (*w, c)))
+            .collect();
+        for (w, c) in cookies {
+            if let Ok(a) = c.reply() {
+                if a.override_redirect && a.map_state == MapState::VIEWABLE {
+                    let _ = self.conn.configure_window(
+                        w,
+                        &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),
+                    );
+                }
+            }
+        }
     }
 
     fn sync_focus(&mut self, focused: Option<&str>) {

@@ -18,6 +18,7 @@ use x11rb::{COPY_DEPTH_FROM_PARENT, CURRENT_TIME, NONE};
 
 use crate::client;
 use crate::keys::{self, key_of, mods_of};
+use crate::layer::Keyboard;
 use crate::state::{pixel, Drag, Glaze};
 
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -331,8 +332,17 @@ impl Glaze {
             if let Some(id) = id {
                 self.activate(&id);
             } else if let Some(i) = self.dock_index(e.window) {
-                let win = self.docks[i].win;
-                self.focus_layer(win);
+                // GTK presents every layer window this way, the click-catcher
+                // included: only ones that take the keyboard get focus.
+                let d = &self.docks[i];
+                let takes_keys = d
+                    .spec
+                    .as_ref()
+                    .is_some_and(|s| s.keyboard != Keyboard::None);
+                if takes_keys {
+                    let win = d.win;
+                    self.focus_layer(win);
+                }
             }
         } else if t == a._NET_CLOSE_WINDOW {
             if let Some(id) = id {
