@@ -67,8 +67,8 @@ pub fn build(app: &App) -> gtk::Widget {
                 crate::assets::TAOCI_LOCKUP_FULL
             };
             let sized = svg.replacen(
-                "width=\"1385\" height=\"256\"",
-                "width=\"1039\" height=\"192\"",
+                "width=\"1016\" height=\"256\"",
+                "width=\"762\" height=\"192\"",
                 1,
             );
             if let Ok(t) = gdk::Texture::from_bytes(&glib::Bytes::from_owned(sized.into_bytes())) {
