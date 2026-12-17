@@ -500,6 +500,26 @@ pub fn resolve_tokens(c: &GlazeConfig, theme_src: Option<&str>) -> (ThemeTokens,
     (tokens, issues)
 }
 
+/// Presets available even when running directly from a build tree.
+pub const BUNDLED_THEMES: &[(&str, &str)] = &[
+    ("fern", include_str!("../../../themes/fern.toml")),
+    ("tide", include_str!("../../../themes/tide.toml")),
+    ("ember", include_str!("../../../themes/ember.toml")),
+];
+
+/// Honour user and system theme files before falling back to bundled data.
+pub fn theme_source(spec: &str, dirs: &[PathBuf]) -> Result<(Option<PathBuf>, String), Issue> {
+    read_theme_file(spec, dirs)
+        .map(|(path, src)| (Some(path), src))
+        .or_else(|issue| {
+            BUNDLED_THEMES
+                .iter()
+                .find(|(key, _)| *key == spec)
+                .map(|(_, src)| (None, (*src).to_owned()))
+                .ok_or(issue)
+        })
+}
+
 /// Read the theme file named in the config (if any) and resolve the tokens.
 pub fn load_tokens(c: &GlazeConfig) -> (ThemeTokens, Vec<Issue>, Option<PathBuf>) {
     match c.appearance.theme_file.as_deref() {
@@ -507,10 +527,10 @@ pub fn load_tokens(c: &GlazeConfig) -> (ThemeTokens, Vec<Issue>, Option<PathBuf>
             let (t, i) = resolve_tokens(c, None);
             (t, i, None)
         }
-        Some(spec) => match read_theme_file(spec, &theme_dirs()) {
+        Some(spec) => match theme_source(spec, &theme_dirs()) {
             Ok((path, src)) => {
                 let (t, i) = resolve_tokens(c, Some(&src));
-                (t, i, Some(path))
+                (t, i, path)
             }
             Err(issue) => {
                 let (t, mut i) = resolve_tokens(c, None);
@@ -734,6 +754,19 @@ panel_height = 38
         std::fs::write(&candidate, "[metrics]\nspacing = 8\n").unwrap();
         assert_eq!(read_theme_file("paper", &dirs).unwrap().0, candidate);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn bundled_presets_resolve_without_an_installation() {
+        for (spec, name) in [("fern", "Fern"), ("tide", "Tide"), ("ember", "Ember")] {
+            let (path, source) = theme_source(spec, &[]).unwrap();
+            assert!(path.is_none());
+            assert_eq!(
+                ThemeOverrides::from_toml_str(&source).0.name.as_deref(),
+                Some(name)
+            );
+            assert!(theme_source(&format!("{spec}.toml"), &[]).is_err());
+        }
     }
 
     #[test]

@@ -357,7 +357,7 @@ pub fn parse_value(raw: &str) -> toml::Value {
 /// Text of the active theme file, if one is configured and readable.
 pub fn active_theme_src(cfg: &glaze_common::config::GlazeConfig) -> Option<String> {
     let spec = cfg.appearance.theme_file.as_deref()?;
-    glaze_common::config_check::read_theme_file(spec, &glaze_common::config_check::theme_dirs())
+    glaze_common::config_check::theme_source(spec, &glaze_common::config_check::theme_dirs())
         .ok()
         .map(|(_, src)| src)
 }
