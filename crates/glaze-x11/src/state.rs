@@ -40,6 +40,10 @@ pub struct Dock {
 }
 
 impl Dock {
+    pub fn keyboard(&self) -> Keyboard {
+        self.spec.as_ref().map_or(Keyboard::None, |s| s.keyboard)
+    }
+
     fn layer(&self) -> Layer {
         match (&self.spec, self.kind) {
             (Some(s), _) => s.layer,
@@ -109,6 +113,8 @@ pub struct Glaze {
     pub ipc_new: Vec<String>,
     pub ipc_last: String,
     pub control: crate::control::Server,
+    pub super_tap: Option<u8>,
+    pub launcher_key: Option<u8>,
     pub cycling_grab: bool,
     /// The compositor, when the server can composite.
     pub comp: Option<Comp>,
@@ -206,6 +212,8 @@ impl Glaze {
             ipc_new: Vec::new(),
             ipc_last: String::new(),
             control: Default::default(),
+            super_tap: None,
+            launcher_key: None,
             cycling_grab: false,
             comp: None,
             last_ws: 0,
@@ -230,6 +238,9 @@ impl Glaze {
             )?;
         }
         g.update_output()?;
+        if let Err(e) = keys::enable_detectable_repeat(&g.conn) {
+            debug!(%e, "could not enable detectable key repeat");
+        }
         g.load_keymap()?;
         g.grab_keys()?;
         g.adopt_existing()?;
@@ -601,6 +612,15 @@ impl Glaze {
             self.wm.set_maximized(&id, true);
         }
         self.wm.focus(&id);
+        // A new app gets the keyboard after a desktop or panel click. A menu
+        // holding exclusive focus keeps it until the shell dismisses it.
+        if self
+            .layer_focus
+            .and_then(|win| self.dock_index(win))
+            .is_some_and(|i| self.docks[i].keyboard() == Keyboard::OnDemand)
+        {
+            self.layer_focus = None;
+        }
         self.ipc_new.push(id);
         self.apply();
         Ok(())
@@ -740,7 +760,6 @@ impl Glaze {
         let d = self.docks.remove(idx);
         if self.layer_focus == Some(d.win) {
             self.layer_focus = None;
-            self.focused_win = None;
         }
         self.relayout_docks();
         self.apply();
@@ -749,13 +768,10 @@ impl Glaze {
     /// A layer window changed its keyboard mode: take or give back focus.
     pub fn layer_keyboard_changed(&mut self, idx: usize) {
         let d = &self.docks[idx];
-        let (win, mode, mapped) = (d.win, d.spec.as_ref().map(|s| s.keyboard), d.mapped);
-        if mapped && mode == Some(Keyboard::Exclusive) {
-            self.focus_layer(win);
-        } else if self.layer_focus == Some(win) && mode != Some(Keyboard::OnDemand) {
+        if d.mapped && d.keyboard() == Keyboard::Exclusive {
+            self.focus_layer(d.win);
+        } else if self.layer_focus == Some(d.win) {
             self.layer_focus = None;
-            self.focused_win = None;
-            self.apply();
         }
     }
 
@@ -765,7 +781,7 @@ impl Glaze {
         self.layer_focus = Some(win);
         let _ = self
             .conn
-            .set_input_focus(InputFocus::POINTER_ROOT, win, self.time);
+            .set_input_focus(InputFocus::POINTER_ROOT, win, CURRENT_TIME);
         self.focused_win = Some(win);
     }
 
@@ -1112,8 +1128,8 @@ impl Glaze {
             return;
         }
         let target = focused.and_then(|id| self.clients.iter().find(|c| c.id == id && c.mapped));
-        let win = target.map(|c| c.win);
-        if win == self.focused_win {
+        let win = target.map_or(self.root, |c| c.win);
+        if Some(win) == self.focused_win {
             return;
         }
         match target {
@@ -1128,14 +1144,12 @@ impl Glaze {
                 }
             }
             None => {
-                let _ = self.conn.set_input_focus(
-                    InputFocus::POINTER_ROOT,
-                    self.check_win,
-                    CURRENT_TIME,
-                );
+                let _ = self
+                    .conn
+                    .set_input_focus(InputFocus::POINTER_ROOT, win, CURRENT_TIME);
             }
         }
-        self.focused_win = win;
+        self.focused_win = Some(win);
     }
 
     fn write_net_state(&mut self, i: usize, focused: bool) {

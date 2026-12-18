@@ -2,7 +2,24 @@
 //! combinations glaze-x11 grabs.
 
 use glaze_wm::{Key, Mods};
+use x11rb::connection::RequestConnection;
+use x11rb::protocol::xkb::{self, BoolCtrl, ConnectionExt, PerClientFlag};
 use x11rb::protocol::xproto::{KeyButMask, ModMask};
+
+/// Keep held keys from generating synthetic releases on our connection.
+pub fn enable_detectable_repeat(conn: &impl RequestConnection) -> crate::state::Res<()> {
+    if conn
+        .extension_information(xkb::X11_EXTENSION_NAME)?
+        .is_some()
+        && conn.xkb_use_extension(1, 0)?.reply()?.supported
+    {
+        let flag = PerClientFlag::DETECTABLE_AUTO_REPEAT;
+        let none = BoolCtrl::from(0u32);
+        conn.xkb_per_client_flags(xkb::ID::USE_CORE_KBD.into(), flag, flag, none, none, none)?
+            .reply()?;
+    }
+    Ok(())
+}
 
 /// Keysyms glaze-x11 cares about.
 pub mod sym {
@@ -25,9 +42,15 @@ pub mod sym {
     pub const F1: u32 = 0xffbe;
     pub const F12: u32 = 0xffc9;
     pub const F4: u32 = 0xffc1;
+    pub const SUPER_L: u32 = 0xffeb;
+    pub const SUPER_R: u32 = 0xffec;
     pub const ALT_L: u32 = 0xffe9;
     pub const ALT_R: u32 = 0xffea;
     pub const T: u32 = 0x74;
+}
+
+pub fn is_super(keysym: u32) -> bool {
+    matches!(keysym, sym::SUPER_L | sym::SUPER_R)
 }
 
 /// Map a keysym to a [`Key`]. Letters are lower-cased like the keymap expects.
@@ -89,6 +112,8 @@ pub fn super_grab_mods() -> Vec<ModMask> {
 /// Non-Super combinations that are grabbed per key: (keysym, modifiers).
 pub fn extra_grabs() -> Vec<(u32, ModMask)> {
     vec![
+        (sym::SUPER_L, ModMask::from(0u16)),
+        (sym::SUPER_R, ModMask::from(0u16)),
         (sym::TAB, ModMask::M1),
         (sym::TAB, ModMask::M1 | ModMask::SHIFT),
         (sym::F4, ModMask::M1),

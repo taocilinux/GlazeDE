@@ -2462,24 +2462,25 @@ fn show_desktop(ctx: &Ctx) -> gtk4::Button {
     let b = gtk4::Button::new();
     b.add_css_class("glaze-show-desktop");
     b.set_tooltip_text(Some("Show desktop"));
-    let hidden: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let desktop = RefCell::new(glaze_common::model::ShowDesktop::default());
     let ctx = ctx.clone();
     b.connect_clicked(move |_| {
         let Some(be) = &ctx.backend else { return };
-        let mut h = hidden.borrow_mut();
-        if h.is_empty() {
-            if let Ok(ws) = be.windows() {
-                for w in ws.iter().filter(|w| !w.minimized && w.workspace.is_some()) {
-                    if be.minimize_window(&w.id).is_ok() {
-                        h.push(w.id.clone());
-                    }
+        let Ok(spaces) = be.workspaces() else { return };
+        let Some(active) = spaces.iter().find(|ws| ws.focused) else {
+            return;
+        };
+        let Ok(windows) = be.windows() else { return };
+        desktop
+            .borrow_mut()
+            .toggle(active.index, &windows, |id, hide| {
+                if hide {
+                    be.minimize_window(id)
+                } else {
+                    be.restore_window(id)
                 }
-            }
-        } else {
-            for id in h.drain(..).rev() {
-                let _ = be.restore_window(&id);
-            }
-        }
+                .is_ok()
+            });
         (ctx.refresh)();
     });
     b

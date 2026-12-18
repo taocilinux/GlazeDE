@@ -20,7 +20,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # builds and tests on the Windows development host.
 [target.'cfg(unix)'.dependencies]
 # Pure-Rust X11 protocol (no Xlib).
-x11rb = { version = "0.13", features = ["randr", "composite", "render", "damage", "xfixes", "shape", "cursor", "resource_manager"] }
+x11rb = { version = "0.13", features = ["randr", "composite", "render", "damage", "xfixes", "shape", "cursor", "resource_manager", "xkb"] }
 libc = "0.2"
 
 [[bin]]

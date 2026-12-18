@@ -113,9 +113,23 @@ fn shortcut_keys(handle: &KeysymHandle<'_>, mods: Mods) -> impl Iterator<Item = 
     raw.into_iter().filter_map(key_of).chain(fallback)
 }
 
+fn core_search_key(sym: Keysym, utf8: &mut [u8; 4]) -> Option<&str> {
+    Some(match sym.raw() {
+        keysyms::KEY_BackSpace => "BackSpace",
+        keysyms::KEY_Return | keysyms::KEY_KP_Enter => "Return",
+        keysyms::KEY_Up | keysyms::KEY_KP_Up => "Up",
+        keysyms::KEY_Down | keysyms::KEY_KP_Down => "Down",
+        _ => sym
+            .key_char()
+            .filter(|c| !c.is_control())?
+            .encode_utf8(utf8),
+    })
+}
+
 enum KeyAction {
     Wm(glaze_wm::WmAction),
     Comp(CompAction),
+    Launch(String),
     Quit,
     /// Ctrl+Alt+F<n>: switch to VT n (session backend).
     Vt(i32),
@@ -366,6 +380,22 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
                     return FilterResult::Intercept(KeyAction::Wm(action));
                 }
             }
+            if let Some(core) = state
+                .core
+                .as_mut()
+                .filter(|c| !m.ctrl && !m.alt && !m.super_ && c.shell.start_open())
+            {
+                let mut utf8 = [0; 4];
+                if let Some(key) = core_search_key(Keysym::new(sym), &mut utf8) {
+                    let action = match core.shell.search_key(key) {
+                        Some(glaze_core_shell::Action::Launch(cmd)) => KeyAction::Launch(cmd),
+                        _ => KeyAction::Swallow,
+                    };
+                    state.needs_redraw = true;
+                    state.suppressed_keys.push(keycode);
+                    return FilterResult::Intercept(action);
+                }
+            }
             FilterResult::Forward
         },
     );
@@ -383,6 +413,7 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
         Some(KeyAction::Swallow) => {}
         Some(KeyAction::Vt(vt)) => crate::backend::change_vt(state, vt),
         Some(KeyAction::Comp(a)) => apply_comp_action(state, a),
+        Some(KeyAction::Launch(cmd)) => state.spawn(&cmd),
         Some(KeyAction::Quit) => {
             info!("Ctrl+Alt+Backspace: exiting");
             state.request_exit();
@@ -615,6 +646,9 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
     let button_state = event.state();
     let time = Event::time_msec(&event);
     state.lone_super = None;
+    if button_state == ButtonState::Released && crate::core_shell::button_release(state, button) {
+        return;
+    }
     if button_state == ButtonState::Released && state.snap_release == Some(button) {
         state.snap_release = None;
         return;
@@ -629,7 +663,8 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
     }
     if !state.locked
         && !state.overview
-        && crate::core_shell::button(state, button, button_state == ButtonState::Pressed)
+        && button_state == ButtonState::Pressed
+        && crate::core_shell::button_press(state, button)
     {
         return;
     }

@@ -180,12 +180,14 @@ impl WindowManager {
 
     /// True when the window is laid out by the tiler right now.
     pub fn is_tiled(&self, id: &str) -> bool {
-        self.get(id).is_some_and(|w| {
-            !w.pinned_floating
-                && !w.maximized
-                && !w.fullscreen
-                && self.layout.mode_for(w.workspace) == LayoutMode::Tiling
-        })
+        self.get(id).is_some_and(|w| self.tiled(w))
+    }
+
+    fn tiled(&self, w: &ManagedWindow) -> bool {
+        !w.pinned_floating
+            && !w.maximized
+            && !w.fullscreen
+            && self.layout.mode_for(w.workspace) == LayoutMode::Tiling
     }
 
     /// A maximized tile still belongs to the tiler. Only an explicit
@@ -858,10 +860,25 @@ impl WindowManager {
         self.windows
             .iter()
             .map(|w| {
-                let floating = !self.is_tiled(&w.id);
+                let floating = !self.tiled(w);
                 w.to_info(self.focused.as_deref() == Some(w.id.as_str()), floating)
             })
             .collect()
+    }
+
+    /// Compare against Core's last frame without cloning window titles or IDs.
+    pub fn matches_window_infos(&self, previous: &[WindowInfo]) -> bool {
+        self.windows.len() == previous.len()
+            && self.windows.iter().zip(previous).all(|(w, old)| {
+                w.id == old.id
+                    && w.title == old.title
+                    && w.app_id == old.app_id
+                    && old.workspace == Some(w.workspace)
+                    && old.minimized == w.minimized
+                    && old.focused == (self.focused() == Some(w.id.as_str()))
+                    && old.floating != self.tiled(w)
+                    && old.kind == WindowKind::Normal
+            })
     }
 
     /// The shell's view of the workspaces.
@@ -973,6 +990,40 @@ mod tests {
         let _b = m.add_window(None, "b", (300, 200), false);
         m.focus(&a);
         assert_eq!(m.windows().last().unwrap().id, a);
+    }
+
+    #[test]
+    fn window_snapshot_is_invalidated_by_focus_without_restacking() {
+        let mut m = wm();
+        let id = m.add_window(None, "a", (300, 200), false);
+        let focused = m.window_infos();
+        assert!(focused[0].focused);
+        assert!(m.matches_window_infos(&focused));
+
+        m.clear_focus();
+        assert!(!m.matches_window_infos(&focused));
+        let unfocused = m.window_infos();
+        assert!(!unfocused[0].focused);
+        assert!(m.matches_window_infos(&unfocused));
+
+        assert!(m.focus(&id));
+        assert!(!m.matches_window_infos(&unfocused));
+        assert!(m.matches_window_infos(&focused));
+    }
+
+    #[test]
+    fn window_snapshot_is_invalidated_by_tiling() {
+        let mut m = wm();
+        m.add_window(None, "a", (300, 200), false);
+        let stacking = m.window_infos();
+        assert!(stacking[0].floating);
+        assert!(m.matches_window_infos(&stacking));
+
+        assert_eq!(m.apply(WmAction::ToggleTiling), Applied::Relayout);
+        assert!(!m.matches_window_infos(&stacking));
+        let tiling = m.window_infos();
+        assert!(!tiling[0].floating);
+        assert!(m.matches_window_infos(&tiling));
     }
 
     #[test]
