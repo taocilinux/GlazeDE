@@ -486,8 +486,7 @@ impl Glaze {
             pinned,
         );
         if adopt || props.hints.user_position {
-            self.wm
-                .set_stacking_geometry(&id, self.wm.clamp_move(outer));
+            self.wm.drag_geometry(&id, self.wm.clamp_move(outer));
         } else if let Some(parent) = props.transient_for.and_then(|p| self.client_index(p)) {
             let p = self.wm.get(&self.clients[parent].id).map(|w| w.stacking);
             if let Some(p) = p {
@@ -497,7 +496,7 @@ impl Glaze {
                     outer.w,
                     outer.h,
                 );
-                self.wm.set_stacking_geometry(&id, self.wm.clamp_move(r));
+                self.wm.drag_geometry(&id, self.wm.clamp_move(r));
             }
         }
 

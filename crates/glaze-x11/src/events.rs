@@ -188,7 +188,7 @@ impl Glaze {
                 };
                 let outer = insets.outer(Rect::new(x, y, cw, ch));
                 let outer = self.wm.clamp_move(outer);
-                self.wm.set_stacking_geometry(&id, outer);
+                self.wm.drag_geometry(&id, outer);
                 self.apply();
             }
             // Always answer, even when nothing changed (ICCCM 4.1.5).
@@ -730,6 +730,9 @@ impl Glaze {
     // --- move / resize ------------------------------------------------------------
 
     pub fn begin_drag(&mut self, id: &str, start: (i32, i32), resize: Option<Edges>) {
+        if !self.wm.can_drag(id) {
+            return;
+        }
         let Some(start_rect) = self.outer_of(id) else {
             return;
         };
@@ -764,6 +767,10 @@ impl Glaze {
         let Some(mut d) = self.drag.clone() else {
             return;
         };
+        if !self.wm.can_drag(&d.id) {
+            self.end_drag(false);
+            return;
+        }
         let (dx, dy) = (px - d.start.0, py - d.start.1);
         if !d.started {
             if dx.abs() < DRAG_THRESHOLD && dy.abs() < DRAG_THRESHOLD {
@@ -774,13 +781,13 @@ impl Glaze {
             // Dragging a maximised or snapped window off brings back its free
             // size under the pointer.
             if let Some(w) = self.wm.get(&d.id).cloned() {
-                if w.maximized || w.snapped.is_some() || self.wm.is_tiled(&d.id) {
+                if w.maximized || w.snapped.is_some() {
                     let free = w.restore.unwrap_or(w.stacking);
                     let cur = d.start_rect;
                     let ratio = (d.start.0 - cur.x) as f32 / cur.w.max(1) as f32;
                     let nx = d.start.0 - (ratio * free.w as f32) as i32;
                     let r = Rect::new(nx, cur.y, free.w, free.h);
-                    self.wm.set_stacking_geometry(&d.id, r);
+                    self.wm.drag_geometry(&d.id, r);
                     d.start_rect = r;
                 }
             }
@@ -791,7 +798,7 @@ impl Glaze {
                 let r = self
                     .wm
                     .clamp_move(Rect::new(r0.x + dx, r0.y + dy, r0.w, r0.h));
-                self.wm.set_stacking_geometry(&d.id, r);
+                self.wm.drag_geometry(&d.id, r);
                 let zone = drag_zone((px, py), self.wm.work_area());
                 if zone != d.zone {
                     d.zone = zone;
@@ -817,7 +824,7 @@ impl Glaze {
                 if e.bottom {
                     r.h = (r0.h + dy).max(min_h);
                 }
-                self.wm.set_stacking_geometry(&d.id, r);
+                self.wm.drag_geometry(&d.id, r);
             }
         }
         self.drag = Some(d);
@@ -842,7 +849,7 @@ impl Glaze {
             return;
         };
         self.show_snap_preview(None);
-        if commit && d.started {
+        if commit && d.started && self.wm.can_drag(&d.id) {
             if let Some(zone) = d.zone {
                 self.wm.snap(&d.id, zone);
             }
