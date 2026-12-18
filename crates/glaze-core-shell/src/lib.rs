@@ -339,35 +339,68 @@ fn local_clock() -> (String, String) {
     )
 }
 
-/// Icon theme lookup for an `Icon=` value: an absolute path, else hicolor,
-/// Adwaita and pixmaps.
+/// Icon themes searched in order. Papirus is the Core app icon set: flat
+/// glyphs with no plate, so they sit on the dark bar the way the mockup does.
+const ICON_THEMES: [&str; 4] = ["Papirus-Dark", "Papirus", "hicolor", "Adwaita"];
+
+/// Generic Papirus names for apps whose own icon is not in Papirus.
+fn icon_aliases(name: &str) -> &'static [&'static str] {
+    match name {
+        "org.taoci.Files" => &["system-file-manager"],
+        "org.taoci.Terminal" => &["utilities-terminal"],
+        "org.taoci.Text" => &["accessories-text-editor"],
+        "org.taoci.Store" => &["system-software-install", "org.gnome.Software"],
+        "org.taoci.Calculator" => &["accessories-calculator"],
+        "org.taoci.Monitor" => &["utilities-system-monitor"],
+        "org.taoci.Viewer" => &["image-viewer"],
+        "glaze-settings" | "org.glaze.Settings" => &["preferences-system"],
+        _ => &[],
+    }
+}
+
+/// Icon theme lookup for an `Icon=` value: an absolute path, else the
+/// themes in [`ICON_THEMES`] (the name, then its Papirus aliases, per
+/// theme, so Papirus wins over a plated hicolor icon), else pixmaps.
 fn icon_path(name: &str) -> Option<PathBuf> {
     let p = PathBuf::from(name);
     if p.is_absolute() {
         return p.is_file().then_some(p);
     }
-    let mut cands = Vec::new();
-    for theme in ["hicolor", "Adwaita"] {
-        for sub in [
-            "scalable/apps",
-            "48x48/apps",
-            "32x32/apps",
-            "64x64/apps",
-            "256x256/apps",
-        ] {
-            let ext = if sub.starts_with("scalable") {
-                "svg"
-            } else {
-                "png"
-            };
-            for base in ["/usr/share/icons", "/usr/local/share/icons"] {
-                cands.push(PathBuf::from(format!("{base}/{theme}/{sub}/{name}.{ext}")));
+    icon_path_in(&["/usr/share/icons", "/usr/local/share/icons"], name).or_else(|| {
+        [
+            PathBuf::from(format!("/usr/share/pixmaps/{name}.png")),
+            PathBuf::from(format!("/usr/share/pixmaps/{name}.svg")),
+        ]
+        .into_iter()
+        .find(|p| p.is_file())
+    })
+}
+
+fn icon_path_in(bases: &[&str], name: &str) -> Option<PathBuf> {
+    let names: Vec<&str> = std::iter::once(name)
+        .chain(icon_aliases(name).iter().copied())
+        .collect();
+    for theme in ICON_THEMES {
+        for n in &names {
+            for sub in [
+                "scalable/apps",
+                "48x48/apps",
+                "32x32/apps",
+                "64x64/apps",
+                "256x256/apps",
+            ] {
+                for ext in ["svg", "png"] {
+                    for base in bases {
+                        let p = PathBuf::from(format!("{base}/{theme}/{sub}/{n}.{ext}"));
+                        if p.is_file() {
+                            return Some(p);
+                        }
+                    }
+                }
             }
         }
     }
-    cands.push(PathBuf::from(format!("/usr/share/pixmaps/{name}.png")));
-    cands.push(PathBuf::from(format!("/usr/share/pixmaps/{name}.svg")));
-    cands.into_iter().find(|p| p.is_file())
+    None
 }
 
 /// The Start mark, drawn white: the Taoci brush mark on Taoci, the
@@ -1356,6 +1389,30 @@ mod tests {
         s.set_size(1280, 800);
         s.layers();
         s
+    }
+
+    #[test]
+    fn papirus_alias_beats_plated_hicolor_icon() {
+        let root = std::env::temp_dir().join(format!("gcs-icons-{}", std::process::id()));
+        let put = |rel: &str| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "<svg/>").unwrap();
+        };
+        put("hicolor/scalable/apps/org.taoci.Files.svg");
+        put("Papirus/48x48/apps/system-file-manager.svg");
+        put("hicolor/48x48/apps/foot.png");
+        let base = root.to_str().unwrap();
+        assert_eq!(
+            icon_path_in(&[base], "org.taoci.Files").unwrap(),
+            root.join("Papirus/48x48/apps/system-file-manager.svg")
+        );
+        assert_eq!(
+            icon_path_in(&[base], "foot").unwrap(),
+            root.join("hicolor/48x48/apps/foot.png")
+        );
+        assert!(icon_path_in(&[base], "nope").is_none());
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
