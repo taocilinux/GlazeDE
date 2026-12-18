@@ -18,8 +18,8 @@
 
 use std::path::Path;
 
+use crate::Rect;
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
-use glaze_wm::Rect;
 
 /// Title bar height including the top hairline and the separator line.
 pub const TITLE_H: i32 = 28;

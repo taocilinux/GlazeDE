@@ -24,10 +24,8 @@ pub fn is_available() -> bool {
     cfg!(target_os = "linux")
 }
 
-pub mod anim;
-pub mod control;
-pub mod frame;
-pub mod wm;
+// Portable window logic lives in glaze-wm, shared with glaze-x11.
+pub use glaze_wm::{anim, control, frame, wm};
 
 #[cfg(target_os = "linux")]
 pub mod backend;

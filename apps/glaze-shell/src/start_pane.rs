@@ -291,7 +291,7 @@ pub fn attach(
     pop.set_has_arrow(false);
     // The layer-shell catcher handles outside clicks. A GTK autohide grab
     // would dismiss the popup before the Start button can animate it closed.
-    pop.set_autohide(!gtk4_layer_shell::is_supported());
+    pop.set_autohide(!crate::surface::is_supported());
     pop.set_focusable(true);
     pop.set_parent(button);
     pop.set_position(panel_ui::popover_position(position));

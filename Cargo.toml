@@ -9,6 +9,7 @@ members = [
     "crates/glaze-service",
     "crates/glaze-session",
     "crates/glaze-compositor",
+    "crates/glaze-x11",
     "crates/glaze-shell-core",
     "crates/glaze-backend",
     "crates/glaze-integration-tests",

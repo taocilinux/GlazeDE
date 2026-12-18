@@ -161,7 +161,7 @@ pub fn popup_default(
 /// surface's popup: with foot focused, keys kept going to foot). Returns
 /// the closure that restores the previous mode.
 pub fn hold_keyboard(w: &gtk4::Widget) -> Box<dyn FnOnce()> {
-    use gtk4_layer_shell::{KeyboardMode, LayerShell};
+    use crate::surface::{KeyboardMode, LayerShell};
     let Some(win) = w.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) else {
         return Box::new(|| {});
     };

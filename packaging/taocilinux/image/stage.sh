@@ -19,8 +19,8 @@ echo "== Taoci apps: all of $LOCAL_SRC (build-all.sh installs only Taoci apps th
 rsync -a --exclude 'bin/fede-*' --exclude 'include' --exclude '*.la' --exclude 'share/man' "$LOCAL_SRC/" "$INC/usr/local/"
 
 echo "== Glaze session: binaries from $GLAZE_SRC/bin, data from the repo checkout $GLAZE_REPO"
-mkdir -p "$INC/usr/local/bin" "$INC/usr/local/share/wayland-sessions" "$INC/usr/local/share/applications" "$INC/usr/local/share/glaze"
-for b in glaze glaze-service glaze-session glaze-compositor glaze-shell glaze-settings glaze-files taoci-care; do
+mkdir -p "$INC/usr/local/bin" "$INC/usr/local/share/wayland-sessions" "$INC/usr/local/share/xsessions" "$INC/usr/local/share/applications" "$INC/usr/local/share/glaze"
+for b in glaze glaze-service glaze-session glaze-compositor glaze-x11 glaze-shell glaze-settings glaze-files taoci-care; do
   found=""
   for d in "$GLAZE_SRC/bin" "$GLAZE_REPO/target/release" "$GLAZE_REPO/apps/$b/target/release"; do
     [ -x "$d/$b" ] && { found="$d/$b"; break; }
@@ -38,6 +38,15 @@ Name=Glaze
 Comment=Glaze Desktop
 Exec=/usr/local/bin/glaze-session run
 TryExec=/usr/local/bin/glaze-session
+DesktopNames=Glaze
+EOF
+cat > "$INC/usr/local/share/xsessions/glaze-x11.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Glaze (X11)
+Comment=Glaze Desktop on Xorg
+Exec=/usr/local/bin/glaze-session run --x11
+TryExec=/usr/local/bin/glaze-x11
 DesktopNames=Glaze
 EOF
 install -Dm0644 "$GLAZE_REPO/apps/glaze-files/org.glaze.Files.desktop" "$INC/usr/local/share/applications/org.glaze.Files.desktop"

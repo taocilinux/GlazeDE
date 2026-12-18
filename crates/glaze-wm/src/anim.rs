@@ -13,7 +13,7 @@
 
 use std::time::Duration;
 
-use glaze_wm::Rect;
+use crate::Rect;
 
 /// Easing curves. Flat paper does not bounce: no overshoot by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

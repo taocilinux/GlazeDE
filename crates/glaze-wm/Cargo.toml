@@ -10,3 +10,5 @@ authors.workspace = true
 glaze-common = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# Title-bar text for server-side frames (frame.rs).
+ab_glyph = "0.2"

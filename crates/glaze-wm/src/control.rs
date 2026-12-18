@@ -10,9 +10,9 @@
 
 use std::path::PathBuf;
 
+use crate::{LayoutScope, ModeRequest};
 use glaze_common::ipc::{ErrorCode, Request, Response, PROTOCOL_VERSION};
 use glaze_common::model::{WindowInfo, WorkspaceInfo};
-use glaze_wm::{LayoutScope, ModeRequest};
 
 /// Environment variable the compositor exports to its children.
 pub const SOCKET_ENV: &str = "GLAZE_COMPOSITOR_SOCKET";
@@ -72,7 +72,7 @@ pub trait ControlTarget {
     fn close(&mut self, id: &str) -> bool;
     /// Apply a layout request; returns the effective mode of the active
     /// workspace afterwards.
-    fn set_layout(&mut self, scope: LayoutScope, request: ModeRequest) -> glaze_wm::LayoutMode;
+    fn set_layout(&mut self, scope: LayoutScope, request: ModeRequest) -> crate::LayoutMode;
     fn workspace_count(&self) -> u32;
 
     // --- Glaze shell extensions (M4) --------------------------------------
@@ -100,8 +100,8 @@ pub trait ControlTarget {
         None
     }
     /// Effective mode of `workspace` (or the active one).
-    fn layout_mode(&self, _workspace: Option<u32>) -> glaze_wm::LayoutMode {
-        glaze_wm::LayoutMode::Stacking
+    fn layout_mode(&self, _workspace: Option<u32>) -> crate::LayoutMode {
+        crate::LayoutMode::Stacking
     }
     fn set_frame_colors(&mut self, _c: &crate::frame::FrameColorsMsg) -> bool {
         false
@@ -408,7 +408,7 @@ pub fn handle(target: &mut dyn ControlTarget, req: &Request) -> Response {
 mod tests {
     use super::*;
     use crate::wm::{Applied, WindowManager};
-    use glaze_wm::{LayoutMode, Rect};
+    use crate::{LayoutMode, Rect};
 
     struct Mock(WindowManager);
 
