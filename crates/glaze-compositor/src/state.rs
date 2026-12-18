@@ -311,6 +311,8 @@ pub struct State {
     pub xwm: Option<smithay::xwayland::X11Wm>,
     /// XWayland display number (`DISPLAY=:N`).
     pub xdisplay: Option<u32>,
+    /// Glaze Core shell, drawn by the compositor (`GLAZE_PROFILE=core`).
+    pub core: Option<crate::core_shell::Core>,
     /// Mapped override-redirect X11 windows (menus, tooltips).
     pub x11_override: Vec<smithay::xwayland::X11Surface>,
     /// ext-session-lock is active: only lock surfaces are drawn and get input.
@@ -575,6 +577,7 @@ impl State {
             xwayland_shell_state,
             xwm: None,
             xdisplay: None,
+            core: None,
             x11_override: Vec::new(),
             locked: false,
             lock_surfaces: Vec::new(),
@@ -927,6 +930,7 @@ impl State {
                 && now.saturating_sub(self.locked_since)
                     < self.motion.duration(crate::anim::durations::LOCK))
             || self.exit_fade.is_some()
+            || crate::core_shell::animating(self)
             || self
                 .layer_seen
                 .values()
@@ -964,12 +968,17 @@ impl State {
             map.non_exclusive_zone()
         };
         let out = Rect::new(geo.loc.x, geo.loc.y, geo.size.w, geo.size.h);
-        let area = Rect::new(
+        let mut area = Rect::new(
             geo.loc.x + zone.loc.x,
             geo.loc.y + zone.loc.y,
             zone.size.w,
             zone.size.h,
         );
+        if self.core.is_some() {
+            // The Core taskbar is drawn by us, not a layer surface.
+            let bottom = geo.loc.y + geo.size.h - glaze_core_shell::BAR_H;
+            area.h = area.h.min(bottom - area.y);
+        }
         if out != self.wm.output() || area != self.wm.work_area() {
             info!(?out, ?area, "work area");
             self.wm.set_output(out, area);

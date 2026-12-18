@@ -20,6 +20,32 @@ use crate::{utils::user_data::UserDataMap, wayland::compositor::CompositorClient
 
 use super::x11_sockets::{prepare_x11_sockets, X11Lock};
 
+/// An X display number with its lock file and listening sockets, held
+/// before Xwayland runs (Glaze patch: lazy Xwayland).
+#[derive(Debug)]
+pub struct XDisplaySockets {
+    lock: X11Lock,
+    sockets: Vec<UnixStream>,
+}
+
+impl XDisplaySockets {
+    /// Grab a display (`None` picks the first free one) and listen on it.
+    pub fn reserve(display: impl Into<Option<u32>>, open_abstract_socket: bool) -> std::io::Result<Self> {
+        let (lock, sockets) = prepare_x11_sockets(display.into(), open_abstract_socket)?;
+        Ok(Self { lock, sockets })
+    }
+
+    /// The reserved display number.
+    pub fn display_number(&self) -> u32 {
+        self.lock.display_number()
+    }
+
+    /// The listening sockets, to poll for the first client.
+    pub fn sockets(&self) -> &[UnixStream] {
+        &self.sockets
+    }
+}
+
 /// A handle to a running XWayland process. Using XWayland as an xserver for
 /// X11-based clients requires two connections: one wayland socket, where
 /// XWayland creates surfaces for its clients, and one X11 socket, where a
@@ -124,10 +150,36 @@ impl XWayland {
         V: AsRef<OsStr>,
         F: FnOnce(&UserDataMap),
     {
+        let reserved = XDisplaySockets::reserve(display, open_abstract_socket)?;
+        Self::spawn_reserved(dh, reserved, true, envs, stdout, stderr, user_data)
+    }
+
+    /// Spawn Xwayland on X sockets reserved earlier with
+    /// [`XDisplaySockets::reserve`] (Glaze patch: lazy Xwayland). Pending
+    /// connections on the sockets are served once the server is up.
+    /// `terminate` passes `-terminate`.
+    pub fn spawn_reserved<K, V, I, F>(
+        dh: &DisplayHandle,
+        reserved: XDisplaySockets,
+        terminate: bool,
+        envs: I,
+        stdout: impl Into<std::process::Stdio>,
+        stderr: impl Into<std::process::Stdio>,
+        user_data: F,
+    ) -> std::io::Result<(Self, Client)>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: AsRef<OsStr>,
+        V: AsRef<OsStr>,
+        F: FnOnce(&UserDataMap),
+    {
         let (x_wm_x11, x_wm_me) = UnixStream::pair()?;
         let (wl_x11, wl_me) = UnixStream::pair()?;
 
-        let (lock, listen_sockets) = prepare_x11_sockets(display.into(), open_abstract_socket)?;
+        let XDisplaySockets {
+            lock,
+            sockets: listen_sockets,
+        } = reserved;
         let display_number = lock.display_number();
 
         // XWayland writes the the display number and a newline to this pipe when it's ready.
@@ -142,11 +194,13 @@ impl XWayland {
             .arg(format!(":{}", display_number))
             .arg("-verbose")
             .arg("-rootless")
-            .arg("-terminate")
             .arg("-wm")
             .arg(x_wm_x11.as_raw_fd().to_string())
             .arg("-displayfd")
             .arg(displayfd_send.as_raw_fd().to_string());
+        if terminate {
+            command.arg("-terminate");
+        }
 
         for socket in &listen_sockets {
             command.arg("-listenfd").arg(socket.as_raw_fd().to_string());

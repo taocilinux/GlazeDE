@@ -236,6 +236,7 @@ pub fn run() -> io::Result<()> {
         .map_err(|e| io::Error::other(e.to_string()))?;
     state.socket_name = socket_name.clone();
     crate::xwayland::start(&mut state);
+    crate::core_shell::init(&mut state);
     info!(socket = ?socket_name, "listening on the Wayland socket");
 
     match start_control_socket(&mut state) {
@@ -256,6 +257,7 @@ pub fn run() -> io::Result<()> {
             |_, _, state| {
                 state.reload_config(false);
                 state.reap_spawned_clients();
+                crate::core_shell::tick(state);
                 calloop::timer::TimeoutAction::ToDuration(Duration::from_secs(1))
             },
         )

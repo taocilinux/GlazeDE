@@ -22,18 +22,23 @@ const USAGE: &str = "\
 glaze-session — Glaze Wayland session launcher
 
 USAGE:
-    glaze-session env [--backend <auto|sway|glaze|none>]
+    glaze-session env [--backend <auto|sway|glaze|x11|none>]
     glaze-session check [--backend <...>]
-    glaze-session run [--backend <...>] [--nested]
+    glaze-session run [--backend <...>] [--profile <auto|full|core>] [--nested]
 
   run --backend glaze starts glaze-compositor on this tty and falls back to Sway
   (logged with the reason) when it is missing, produces no Wayland socket
   within GLAZE_COMPOSITOR_TIMEOUT seconds (default 20), dies right away, or
   crashed in the last 10 minutes (~/.local/state/glaze/compositor-failed).
+  run --x11 (same as --backend x11) is the Xorg session: glaze-x11 manages the
+  display the display manager started, and is restarted once if it crashes.
     glaze-session status
 
 OPTIONS:
     --backend <name>  Compositor backend to plan for (default: auto)
+    --profile <name>  auto, full or core (default: `profile` in config.toml).
+                      core runs glaze-compositor with its own shell, no
+                      glaze-shell process, lazy Xwayland and no portal-wlr
     --nested          Run the compositor nested inside the current session
     -h, --help        Show this help
 ";
@@ -48,6 +53,31 @@ fn parse_backend(args: &[String]) -> String {
         }
     }
     "auto".to_string()
+}
+
+fn parse_flag(args: &[String], flag: &str) -> Option<String> {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == flag {
+            return it.next().cloned();
+        }
+    }
+    None
+}
+
+/// The profile for this session: `--profile`, else config.toml, with `auto`
+/// resolved from the machine.
+fn session_profile(args: &[String]) -> glaze_common::config::Profile {
+    use glaze_common::config::{GlazeConfig, Profile};
+    let p = parse_flag(args, "--profile")
+        .and_then(|v| Profile::parse(&v))
+        .unwrap_or_else(|| {
+            GlazeConfig::load_from(&glaze_common::paths::config_file())
+                .map(|c| c.profile)
+                .unwrap_or_default()
+        });
+    let (soft, mem) = glaze_session::machine_profile_inputs();
+    p.resolve(soft, mem)
 }
 
 fn has_flag(args: &[String], flag: &str) -> bool {
@@ -185,7 +215,20 @@ fn start_glaze_compositor(supervisor: &mut Supervisor) -> Result<String, String>
 
 fn cmd_run(args: &[String]) -> ExitCode {
     let mut backend = parse_backend(args);
+    if has_flag(args, "--x11") {
+        backend = "x11".to_string();
+    }
     let nested = has_flag(args, "--nested");
+    if backend == "x11" {
+        return run_x11();
+    }
+    let profile = session_profile(args);
+    let core = profile == glaze_common::config::Profile::Core;
+    if core {
+        // Glaze Core: the shell is drawn by glaze-compositor itself.
+        backend = "glaze".to_string();
+    }
+    eprintln!("glaze-session: profile {}", profile.id());
 
     let mut plan = SessionPlan::build(std::env::var("XDG_SESSION_ID").ok(), &backend);
     plan.apply();
@@ -199,6 +242,13 @@ fn cmd_run(args: &[String]) -> ExitCode {
             .chain(plan.vars.iter().map(|(k, v)| (k.clone(), v.clone()))),
     );
     supervisor.update_activation_env = !nested;
+    supervisor.extend_env([("GLAZE_PROFILE".to_string(), profile.id().to_string())]);
+    if core {
+        supervisor.extend_env([("GLAZE_XWAYLAND".to_string(), "lazy".to_string())]);
+        if !nested {
+            glaze_session::mask_portal_wlr();
+        }
+    }
 
     // `--backend glaze`: the Glaze compositor owns the session. Sway is the
     // fallback when glaze-compositor is missing, produces no Wayland socket in
@@ -275,14 +325,18 @@ fn cmd_run(args: &[String]) -> ExitCode {
     if compositor_up {
         components.retain(|c| c.name != "glaze-compositor");
     }
+    if core && backend == "glaze" {
+        components.retain(|c| c.name != "glaze-shell");
+    }
     let agent = polkit_agent(|p| std::path::Path::new(p).is_file());
     if let (false, Some(agent)) = (nested, agent) {
         // Start after the display and before the shell so the Store and
         // installer can request administrator access through PolicyKit.
+        // Glaze Core has no glaze-shell component: the agent goes last.
         let before_shell = components
             .iter()
             .position(|c| c.name == "glaze-shell")
-            .unwrap();
+            .unwrap_or(components.len());
         components.insert(
             before_shell,
             glaze_session::Component::new("polkit-agent", agent).no_respawn(),
@@ -348,6 +402,118 @@ fn cmd_run(args: &[String]) -> ExitCode {
     supervisor.stop_all();
     println!("glaze-session: session stopped");
     ExitCode::SUCCESS
+}
+
+/// The Xorg session: glaze-x11 first (it owns the control socket the shell
+/// attaches to), then the usual components on X11. A crash restarts
+/// glaze-x11 once; clients survive because it reparents them on exit and
+/// they are in its save-set. A second crash within a minute ends the session.
+#[cfg(not(unix))]
+fn run_x11() -> ExitCode {
+    eprintln!("glaze-session: the X11 session needs a Unix system");
+    ExitCode::FAILURE
+}
+
+#[cfg(unix)]
+fn run_x11() -> ExitCode {
+    if std::env::var("DISPLAY").is_ok_and(|d| d.is_empty()) || std::env::var_os("DISPLAY").is_none()
+    {
+        eprintln!("glaze-session: --x11 needs an X display (DISPLAY is not set)");
+        return ExitCode::FAILURE;
+    }
+    if !glaze_service::registry::program_exists("glaze-x11") {
+        eprintln!("glaze-session: glaze-x11 is not installed (not on PATH)");
+        return ExitCode::FAILURE;
+    }
+    let plan = SessionPlan::build(std::env::var("XDG_SESSION_ID").ok(), "x11");
+    plan.apply();
+    let control = glaze_common::paths::runtime_dir()
+        .join("glaze")
+        .join("compositor.sock");
+    let mut supervisor = Supervisor::new();
+    supervisor.extend_env(
+        std::iter::once(("XDG_SESSION_ID".to_string(), plan.session_id.clone()))
+            .chain(plan.vars.iter().map(|(k, v)| (k.clone(), v.clone())))
+            .chain(std::iter::once((
+                "GLAZE_COMPOSITOR_SOCKET".to_string(),
+                control.display().to_string(),
+            ))),
+    );
+    supervisor.update_activation_env = true;
+
+    let wm = glaze_session::Component::new("glaze-x11", "glaze-x11").no_respawn();
+    if !supervisor.start(vec![wm]).is_empty() {
+        eprintln!("glaze-session: glaze-x11 failed to start");
+        return ExitCode::FAILURE;
+    }
+    let t0 = std::time::Instant::now();
+    while !std::os::unix::net::UnixStream::connect(&control).is_ok() {
+        if t0.elapsed() > Duration::from_secs(10) || !supervisor.any_running() {
+            eprintln!(
+                "glaze-session: glaze-x11 did not open {} in time",
+                control.display()
+            );
+            return ExitCode::FAILURE;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    eprintln!("glaze-session: glaze-x11 is up ({})", control.display());
+
+    let mut components = default_components("x11");
+    if !glaze_service::registry::program_exists("xss-lock") {
+        eprintln!("glaze-session: xss-lock is not installed; no lock before suspend");
+        components.retain(|c| c.name != "xss-lock");
+    }
+    if let Some(agent) = polkit_agent(|p| std::path::Path::new(p).is_file()) {
+        let before_shell = components
+            .iter()
+            .position(|c| c.name == "glaze-shell")
+            .unwrap();
+        components.insert(
+            before_shell,
+            glaze_session::Component::new("polkit-agent", agent).no_respawn(),
+        );
+    }
+    for name in supervisor.start(components) {
+        eprintln!("glaze-session: failed to start component '{name}'");
+    }
+    install_signal_handlers();
+    println!(
+        "glaze-session: X11 session started (id {})",
+        plan.session_id
+    );
+
+    let mut last_crash: Option<std::time::Instant> = None;
+    'session: while !shutdown_requested() {
+        for (name, status) in supervisor.poll() {
+            eprintln!("glaze-session: component '{name}' exited with {status:?}");
+            if name != "glaze-x11" {
+                continue;
+            }
+            if status.success() || shutdown_requested() {
+                break 'session;
+            }
+            if x11_should_restart(last_crash.map(|t| t.elapsed())) {
+                last_crash = Some(std::time::Instant::now());
+                eprintln!("glaze-session: glaze-x11 crashed ({status}); restarting it once");
+                if supervisor.restart("glaze-x11") {
+                    continue;
+                }
+            }
+            eprintln!("glaze-session: glaze-x11 crashed again ({status}); ending the session");
+            break 'session;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    supervisor.stop_all();
+    println!("glaze-session: session stopped");
+    ExitCode::SUCCESS
+}
+
+/// Restart glaze-x11 unless it already crashed less than a minute ago.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn x11_should_restart(since_last_crash: Option<Duration>) -> bool {
+    since_last_crash.is_none_or(|d| d >= Duration::from_secs(60))
 }
 
 /// Install best-effort SIGINT/SIGTERM handling so `run` shuts components down
@@ -429,6 +595,15 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod polkit_tests {
     use super::polkit_agent;
+    use super::x11_should_restart;
+    use std::time::Duration;
+
+    #[test]
+    fn glaze_x11_restarts_once_per_minute() {
+        assert!(x11_should_restart(None));
+        assert!(!x11_should_restart(Some(Duration::from_secs(20))));
+        assert!(x11_should_restart(Some(Duration::from_secs(61))));
+    }
 
     #[test]
     fn prefers_mate_then_falls_back() {

@@ -33,6 +33,7 @@ mod panel_ui;
 mod shell;
 mod slide;
 mod start_pane;
+mod surface;
 mod swayipc;
 mod toast;
 mod wincontrols;
@@ -42,6 +43,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
+use crate::surface::Edge;
 use glaze_common::config::GlazeConfig;
 use glaze_common::model::WindowInfo;
 use glaze_common::paths;
@@ -52,7 +54,6 @@ use glaze_shell_core::form_factor::{pref_from_env, DisplayInfo, FormFactor};
 use glaze_wm::keybindings::Keymap;
 use gtk4::gdk;
 use gtk4::prelude::*;
-use gtk4_layer_shell::Edge;
 
 /// Reverse-DNS application id (`docs/adr/ADR-0001-architecture.md`).
 const APP_ID: &str = "org.glaze.Shell";
@@ -483,8 +484,8 @@ fn create_desktop_window(force_windowed: bool, content: &gtk4::Widget) -> gtk4::
     window.set_child(Some(content));
     window.set_decorated(false);
 
-    if !force_windowed && gtk4_layer_shell::is_supported() {
-        use gtk4_layer_shell::{KeyboardMode, Layer, LayerShell};
+    if !force_windowed && crate::surface::is_supported() {
+        use crate::surface::{KeyboardMode, Layer, LayerShell};
         window.init_layer_shell();
         window.set_namespace(Some("glaze-desktop"));
         window.set_layer(Layer::Background);
@@ -583,16 +584,20 @@ fn proc_env(pid: u32, key: &str) -> Option<String> {
     })
 }
 
-/// Signal the glaze-shell of **this** session (same Wayland display), not
+/// Signal the glaze-shell of **this** session (same Wayland or X display), not
 /// every glaze-shell of the user: a Glaze compositor test session on
 /// another VT runs its own shell.
 fn signal_running_shell(sig: i32, what: &str) -> ExitCode {
     #[cfg(unix)]
     {
         let me = std::process::id();
-        let my_display = std::env::var("WAYLAND_DISPLAY")
-            .ok()
-            .filter(|d| !d.is_empty());
+        // The Wayland display, or the X display in the X11 session.
+        let var = if std::env::var("WAYLAND_DISPLAY").is_ok_and(|d| !d.is_empty()) {
+            "WAYLAND_DISPLAY"
+        } else {
+            "DISPLAY"
+        };
+        let my_display = std::env::var(var).ok().filter(|d| !d.is_empty());
         let mut sent = false;
         if let Ok(dir) = std::fs::read_dir("/proc") {
             for e in dir.flatten() {
@@ -606,8 +611,7 @@ fn signal_running_shell(sig: i32, what: &str) -> ExitCode {
                 if comm.trim() != "glaze-shell" {
                     continue;
                 }
-                if let (Some(mine), Some(theirs)) = (&my_display, proc_env(pid, "WAYLAND_DISPLAY"))
-                {
+                if let (Some(mine), Some(theirs)) = (&my_display, proc_env(pid, var)) {
                     if *mine != theirs {
                         continue;
                     }

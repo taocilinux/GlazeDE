@@ -764,11 +764,85 @@ pub struct KeyboardConfig {
     pub variant: String,
 }
 
+/// Session profile (`profile = "auto" | "full" | "core"`). `core` runs the
+/// compositor-drawn Glaze Core shell with no GTK shell process, lazy
+/// Xwayland and no xdg-desktop-portal-wlr. `auto` picks `core` on software
+/// GL or under about 3 GB of RAM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Profile {
+    #[default]
+    Auto,
+    Full,
+    Core,
+}
+
+impl Profile {
+    pub fn id(self) -> &'static str {
+        match self {
+            Profile::Auto => "auto",
+            Profile::Full => "full",
+            Profile::Core => "core",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim() {
+            "auto" => Some(Profile::Auto),
+            "full" => Some(Profile::Full),
+            "core" => Some(Profile::Core),
+            _ => None,
+        }
+    }
+
+    /// Resolve `auto` from the machine: `core` when GL is software (no DRM
+    /// render node, or only a virtual/simple framebuffer driver) or RAM is
+    /// under about 3 GB. `full` and `core` resolve to themselves.
+    pub fn resolve(self, software_gl: bool, mem_total_kb: u64) -> Profile {
+        match self {
+            Profile::Auto if software_gl || mem_total_kb < 3_000_000 => Profile::Core,
+            Profile::Auto => Profile::Full,
+            p => p,
+        }
+    }
+}
+
+/// Glaze Core taskbar search (right-click menu > Search).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum CoreSearch {
+    Hidden,
+    Icon,
+    #[default]
+    Box,
+}
+
+/// Glaze Core taskbar buttons (right-click menu > Taskbar buttons).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum CoreButtons {
+    #[default]
+    IconsOnly,
+    LabelsWhenRoom,
+    AlwaysLabels,
+}
+
+/// Glaze Core shell settings (`[core]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CoreConfig {
+    pub search: CoreSearch,
+    pub buttons: CoreButtons,
+    /// Desktop file ids pinned to the Core taskbar. Empty uses the defaults.
+    pub pinned: Vec<String>,
+}
+
 /// The complete Glaze configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GlazeConfig {
     pub version: u32,
+    pub profile: Profile,
     pub appearance: AppearanceConfig,
     pub panel: PanelConfig,
     pub launcher: LauncherConfig,
@@ -779,6 +853,7 @@ pub struct GlazeConfig {
     pub branding: BrandingConfig,
     pub keyboard: KeyboardConfig,
     pub power: PowerConfig,
+    pub core: CoreConfig,
 }
 
 impl Default for GlazeConfig {
@@ -795,6 +870,8 @@ impl Default for GlazeConfig {
             branding: BrandingConfig::default(),
             keyboard: KeyboardConfig::default(),
             power: PowerConfig::default(),
+            profile: Profile::Auto,
+            core: CoreConfig::default(),
         }
     }
 }
@@ -898,6 +975,24 @@ impl GlazeConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_and_core_options_round_trip() {
+        let c: GlazeConfig = toml::from_str(
+            "profile = \"core\"\n[core]\nsearch = \"icon\"\nbuttons = \"labels-when-room\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.profile, Profile::Core);
+        assert_eq!(c.core.search, CoreSearch::Icon);
+        assert_eq!(c.core.buttons, CoreButtons::LabelsWhenRoom);
+        let back = GlazeConfig::from_toml_str(&c.to_toml_string().unwrap()).unwrap();
+        assert_eq!(back, c);
+        assert_eq!(GlazeConfig::default().core.search, CoreSearch::Box);
+        assert_eq!(Profile::Auto.resolve(true, 8_000_000), Profile::Core);
+        assert_eq!(Profile::Auto.resolve(false, 2_000_000), Profile::Core);
+        assert_eq!(Profile::Auto.resolve(false, 8_000_000), Profile::Full);
+        assert_eq!(Profile::Full.resolve(true, 1), Profile::Full);
+    }
 
     #[test]
     fn scheme_mode_auto_follows_the_clock() {

@@ -346,25 +346,33 @@ fn theme_icon(name: &str, size: i32) -> Option<gtk4::Widget> {
     Some(img.upcast())
 }
 
-/// Monochrome Start-button icon. Taoci keeps the ink "start" glyph; other
-/// distros get the os-release `LOGO` theme icon when installed, else the
-/// neutral Glaze mark. An explicit `[branding] logo` file or `glaze` wins.
+/// Start-button icon. Taoci shows its brush mark; other distros get the
+/// os-release `LOGO` theme icon when installed. An unrecognised os-release
+/// gets a plain O ring, like Plasma's neutral launcher. An explicit
+/// `[branding] logo` file wins.
 pub fn start_icon(brand: &Brand, size: i32, color: Color, stroke: f64) -> gtk4::Widget {
-    let dots = || icons_start(size, color, stroke);
+    let ring = || ring_icon(size, color, stroke);
     match &brand.logo {
-        Logo::Taoci => dots(),
-        Logo::File(p) => file_logo(p, size).unwrap_or_else(dots),
-        Logo::Glaze | Logo::Distro(_) => {
-            if let Some(w) = brand.os_icon.as_deref().and_then(|n| theme_icon(n, size)) {
-                return w;
-            }
-            let svg = include_str!("../resources/glaze-mark.svg")
-                .replace("currentColor", &color.to_rgb().to_hex());
-            match render_svg(&svg, size) {
-                Some(t) => picture(&t, size),
-                None => dots(),
-            }
-        }
+        Logo::Taoci => taoci_symbol(size, color.relative_luminance() > 0.5).unwrap_or_else(ring),
+        Logo::File(p) => file_logo(p, size).unwrap_or_else(ring),
+        Logo::Glaze | Logo::Distro(_) => brand
+            .os_icon
+            .as_deref()
+            .and_then(|n| theme_icon(n, size))
+            .unwrap_or_else(ring),
+    }
+}
+
+/// The neutral launcher mark: an O ring in the text colour.
+fn ring_icon(size: i32, color: Color, stroke: f64) -> gtk4::Widget {
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/></svg>",
+        color.to_rgb().to_hex(),
+        (stroke * 1.6).max(2.0)
+    );
+    match render_svg(&svg, size) {
+        Some(t) => picture(&t, size),
+        None => icons_start(size, color, stroke),
     }
 }
 

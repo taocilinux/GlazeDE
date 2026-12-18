@@ -6,7 +6,8 @@
 
 use std::time::{Duration, Instant};
 
-use glaze_wm::{detect_zone, Key, Mods, Rect};
+pub use glaze_wm::bindings::{comp_binding, drag_zone, CompAction};
+use glaze_wm::{Key, Mods, Rect};
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
     GestureEndEvent, GestureSwipeUpdateEvent as SwipeUpdate, InputBackend, InputEvent, KeyState,
@@ -110,52 +111,6 @@ fn shortcut_keys(handle: &KeysymHandle<'_>, mods: Mods) -> impl Iterator<Item = 
     })
     .flatten();
     raw.into_iter().filter_map(key_of).chain(fallback)
-}
-
-/// Compositor bindings that mirror the Sway session's keys (sway.conf and
-/// `glaze-snap`), checked before the `glaze-wm` keymap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CompAction {
-    Snap(glaze_wm::SnapZone),
-    RestoreOrMinimize,
-    Minimize,
-    RestoreLastMinimized,
-    ToggleFullscreen,
-    SnapLayouts,
-    ToggleOverview,
-    ToggleFloating,
-    Terminal,
-    Exit,
-    Lock,
-}
-
-/// The Glaze/Sway key table (Super = Mod4).
-pub fn comp_binding(m: Mods, key: &Key) -> Option<CompAction> {
-    use glaze_wm::SnapZone::*;
-    let only_super = m.super_ && !m.ctrl && !m.alt && !m.shift;
-    let super_shift = m.super_ && m.shift && !m.ctrl && !m.alt;
-    let super_ctrl = m.super_ && m.ctrl && !m.shift && !m.alt;
-    Some(match key {
-        Key::Char('z') if only_super => CompAction::SnapLayouts,
-        Key::Space if super_ctrl => CompAction::ToggleOverview,
-        Key::Down if only_super => CompAction::RestoreOrMinimize,
-        Key::Left if super_shift => CompAction::Snap(TopLeft),
-        Key::Right if super_shift => CompAction::Snap(TopRight),
-        Key::Left if super_ctrl => CompAction::Snap(BottomLeft),
-        Key::Right if super_ctrl => CompAction::Snap(BottomRight),
-        Key::Up if super_shift => CompAction::Snap(TopHalf),
-        Key::Down if super_shift => CompAction::Snap(BottomHalf),
-        Key::Char('c') if only_super => CompAction::Snap(Center),
-        Key::Char('m') if only_super => CompAction::Minimize,
-        Key::Char('m') if super_shift => CompAction::RestoreLastMinimized,
-        Key::Char('f') if only_super => CompAction::ToggleFullscreen,
-        Key::Space if super_shift => CompAction::ToggleFloating,
-        Key::Enter if only_super => CompAction::Terminal,
-        Key::Char('t') if m.ctrl && m.alt && !m.super_ && !m.shift => CompAction::Terminal,
-        Key::Char('e') if super_shift => CompAction::Exit,
-        Key::Char('l') if only_super => CompAction::Lock,
-        _ => return None,
-    })
 }
 
 enum KeyAction {
@@ -322,6 +277,13 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
             } else {
                 None
             };
+            if !state.locked
+                && handle.modified_sym().raw() == keysyms::KEY_Escape
+                && crate::core_shell::escape(state)
+            {
+                state.suppressed_keys.push(keycode);
+                return FilterResult::Intercept(KeyAction::Swallow);
+            }
             // Locked: only VT switching is handled here; every other key goes
             // to the lock surface (no shortcut can bypass the locker).
             if state.locked {
@@ -412,7 +374,9 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
     }
     if std::mem::take(&mut state.lone_super_fire) {
         info!("lone Super: toggle Start");
-        state.spawn("glaze-shell --toggle-start");
+        if !crate::core_shell::toggle_start(state) {
+            state.spawn("glaze-shell --toggle-start");
+        }
     }
     match action {
         Some(KeyAction::Wm(action)) => state.apply_action(action),
@@ -501,6 +465,10 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
     if state.snap_panel.is_some() || state.overview || state.workspace_slide.is_some() {
         return None;
     }
+    // Glaze Core: the compositor-drawn taskbar and menus take the pointer.
+    if crate::core_shell::covers(state, pos) {
+        return None;
+    }
     let output = state.output.as_ref()?;
     let output_geo = state.space.output_geometry(output)?;
     let map = layer_map_for_output(output);
@@ -585,6 +553,7 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
 
 fn on_motion(state: &mut State, pos: Point<f64, Logical>, time: u32) {
     state.pointer_location = pos;
+    crate::core_shell::motion(state, pos);
     let serial = SERIAL_COUNTER.next_serial();
     let hit = under(state, pos);
     // Title-bar button hover.
@@ -656,6 +625,12 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
         return;
     }
     if state.workspace_slide.is_some() && !state.locked {
+        return;
+    }
+    if !state.locked
+        && !state.overview
+        && crate::core_shell::button(state, button, button_state == ButtonState::Pressed)
+    {
         return;
     }
     if state.overview && !state.locked {
@@ -865,6 +840,15 @@ fn on_axis<B: InputBackend>(state: &mut State, event: B::PointerAxisEvent) {
         return;
     }
     let source = event.source();
+    if !state.locked {
+        let dy = event
+            .amount(Axis::Vertical)
+            .or_else(|| event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0))
+            .unwrap_or(0.0);
+        if dy != 0.0 && crate::core_shell::axis(state, dy * 2.0) {
+            return;
+        }
+    }
     let mut frame = AxisFrame::new(Event::time_msec(&event)).source(source);
     for axis in [Axis::Horizontal, Axis::Vertical] {
         let amount = event
@@ -970,17 +954,6 @@ pub fn start_move(state: &mut State, seat: &Seat<State>, id: &str, serial: Seria
         moved: false,
     };
     pointer.set_grab(state, grab, serial, Focus::Clear);
-}
-
-/// Snap zone for a drag drop: halves left/right, quarters in the corners,
-/// top edge = maximise. The bottom edge (the taskbar) does not snap.
-pub fn drag_zone(p: (i32, i32), work_area: Rect) -> Option<glaze_wm::SnapZone> {
-    use glaze_wm::SnapZone;
-    match detect_zone(p, work_area)? {
-        SnapZone::TopHalf => Some(SnapZone::Maximize),
-        SnapZone::BottomHalf => None,
-        z => Some(z),
-    }
 }
 
 fn update_snap_preview(state: &mut State, id: &str, window_rect: Rect) {

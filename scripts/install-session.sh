@@ -172,6 +172,21 @@ for name in "${BINARIES[@]}"; do
     esac
 done
 
+# The Xorg session, when glaze-x11 was built (optional like the compositor).
+if [[ -x "$ROOT/target/$PROFILE/glaze-x11" ]]; then
+    install_file "$ROOT/target/$PROFILE/glaze-x11" "$BINDIR/glaze-x11" 0755
+    write_file "${DATADIR}/xsessions/glaze-x11.desktop" 0644 <<EOF
+[Desktop Entry]
+Type=Application
+Name=Glaze (X11)
+Comment=Glaze Desktop on Xorg (user install)
+Exec=${BINDIR}/glaze-session run --x11
+TryExec=${BINDIR}/glaze-x11
+DesktopNames=Glaze
+Keywords=desktop;session;x11;xorg;glaze;
+EOF
+fi
+
 # Bundled wallpapers (found via $XDG_DATA_HOME/glaze/wallpapers).
 # Recursive: v2 sets live in subfolders (taoci/, draft/, ...). Sources (src/)
 # and generator tools are not needed at runtime.

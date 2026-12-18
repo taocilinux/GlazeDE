@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Glaze (X11)
+Comment=Glaze Desktop on Xorg, with the glaze-x11 window manager
+Exec=glaze-session run --x11
+TryExec=glaze-x11
+DesktopNames=Glaze
+Keywords=desktop;session;x11;xorg;glaze;

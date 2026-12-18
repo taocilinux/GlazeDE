@@ -1,0 +1,24 @@
+[package]
+name = "glaze-core-shell"
+description = "Glaze Core shell: taskbar, Start menu and wallpaper rasterised on the CPU for glaze-compositor to draw."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+glaze-common = { workspace = true }
+glaze-shell-core = { path = "../glaze-shell-core" }
+glaze-service = { path = "../glaze-service" }
+# Shapes and pixmaps. resvg draws the line icons and SVG app icons/logos
+# into the same tiny-skia pixmaps (no text, fonts or raster images in SVG).
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
+resvg = { version = "0.45", default-features = false }
+# Shaped text with a glyph cache (rustybuzz + swash).
+cosmic-text = "0.14"
+# Wallpaper: JPEG decoded with DCT scaling, so a 16 MP photo never sits in RAM whole.
+jpeg-decoder = { version = "0.3", default-features = false }
+libc = "0.2"
+
+[dev-dependencies]
+serde_json = { workspace = true }

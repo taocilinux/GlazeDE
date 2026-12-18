@@ -39,13 +39,23 @@ impl SessionPlan {
         vars.insert("GLAZE_SESSION".into(), "1".into());
         vars.insert("GLAZE_COMPOSITOR_BACKEND".into(), backend.to_string());
 
-        // Toolkit cooperation so GTK/Qt/Electron/Firefox prefer Wayland.
-        vars.insert("QT_QPA_PLATFORM".into(), "wayland;xcb".into());
-        vars.insert("GDK_BACKEND".into(), "wayland,x11".into());
-        vars.insert("MOZ_ENABLE_WAYLAND".into(), "1".into());
-        vars.insert("ELECTRON_OZONE_PLATFORM_HINT".into(), "auto".into());
-        vars.insert("SDL_VIDEODRIVER".into(), "wayland,x11".into());
-        vars.insert("CLUTTER_BACKEND".into(), "wayland".into());
+        if backend == "x11" {
+            // Xorg session (glaze-x11): every toolkit on X11, and the shell
+            // writes its layer windows as `_GLAZE_LAYER` properties.
+            vars.insert("XDG_SESSION_TYPE".into(), "x11".into());
+            vars.insert("QT_QPA_PLATFORM".into(), "xcb".into());
+            vars.insert("GDK_BACKEND".into(), "x11".into());
+            vars.insert("SDL_VIDEODRIVER".into(), "x11".into());
+            vars.insert("GLAZE_X11_LAYER".into(), "1".into());
+        } else {
+            // Toolkit cooperation so GTK/Qt/Electron/Firefox prefer Wayland.
+            vars.insert("QT_QPA_PLATFORM".into(), "wayland;xcb".into());
+            vars.insert("GDK_BACKEND".into(), "wayland,x11".into());
+            vars.insert("MOZ_ENABLE_WAYLAND".into(), "1".into());
+            vars.insert("ELECTRON_OZONE_PLATFORM_HINT".into(), "auto".into());
+            vars.insert("SDL_VIDEODRIVER".into(), "wayland,x11".into());
+            vars.insert("CLUTTER_BACKEND".into(), "wayland".into());
+        }
 
         SessionPlan {
             vars,
@@ -178,6 +188,17 @@ pub fn default_components_with(
                 .no_respawn()
                 .provides_wayland(),
         ),
+        // glaze-session starts and restarts glaze-x11 itself (see
+        // `run`); xss-lock locks through it before suspend.
+        "x11" => comps.push(
+            Component::new("xss-lock", "xss-lock")
+                .with_args([
+                    "--".to_string(),
+                    "glaze-x11".to_string(),
+                    "lock".to_string(),
+                ])
+                .no_respawn(),
+        ),
         _ => {}
     }
     comps.push(
@@ -191,6 +212,80 @@ pub fn default_components_with(
     // leaving the session without a panel.
     comps.push(Component::new("glaze-shell", "glaze-shell").respawn_on_failure());
     comps
+}
+
+/// DRM drivers that only scan out a framebuffer, so Mesa renders on the CPU.
+const SOFTWARE_GL_DRIVERS: &[&str] = &[
+    "simpledrm",
+    "simple-framebuffer",
+    "efifb",
+    "vesafb",
+    "bochs",
+    "bochs-drm",
+    "cirrus",
+    "cirrus-qemu",
+    "vboxvideo",
+    "qxl",
+    "virtio_gpu",
+    "virtio-pci",
+    "hyperv_drm",
+];
+
+/// Inputs for resolving `profile = "auto"`: whether GL will be software
+/// (no render node, or only framebuffer-style DRM drivers) and MemTotal in kB.
+pub fn machine_profile_inputs() -> (bool, u64) {
+    let mut drivers = Vec::new();
+    if let Ok(dir) = std::fs::read_dir("/sys/class/drm") {
+        for e in dir.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("renderD") {
+                continue;
+            }
+            if let Ok(link) = std::fs::read_link(e.path().join("device/driver")) {
+                if let Some(d) = link.file_name() {
+                    drivers.push(d.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    let mem = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|m| parse_mem_total_kb(&m))
+        .unwrap_or(u64::MAX);
+    (software_gl(&drivers), mem)
+}
+
+/// True when none of the render-node drivers can do hardware GL.
+pub fn software_gl(render_drivers: &[String]) -> bool {
+    render_drivers
+        .iter()
+        .all(|d| SOFTWARE_GL_DRIVERS.contains(&d.as_str()))
+}
+
+/// `MemTotal` from `/proc/meminfo`, in kB.
+pub fn parse_mem_total_kb(meminfo: &str) -> Option<u64> {
+    meminfo
+        .lines()
+        .find_map(|l| l.strip_prefix("MemTotal:"))
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|v| v.parse().ok())
+}
+
+/// Glaze Core leaves screen sharing out: mask xdg-desktop-portal-wlr for this
+/// boot only (`--runtime`), so D-Bus activation never starts it.
+pub fn mask_portal_wlr() {
+    let _ = Command::new("systemctl")
+        .args([
+            "--user",
+            "mask",
+            "--runtime",
+            "--now",
+            "xdg-desktop-portal-wlr.service",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// The Glaze-owned sway config, `$XDG_CONFIG_HOME/glaze/sway.conf`, when it
@@ -700,6 +795,29 @@ impl Supervisor {
         events
     }
 
+    /// Start a component that exited again. False if it is unknown, still
+    /// running, or fails to spawn.
+    pub fn restart(&mut self, name: &str) -> bool {
+        let Some(r) = self.running.iter_mut().find(|r| r.spec.name == name) else {
+            return false;
+        };
+        if r.child.is_some() {
+            return false;
+        }
+        match spawn_child(&r.spec, &self.env) {
+            Ok(child) => {
+                r.child = Some(child);
+                r.restarts += 1;
+                r.started_at = Instant::now();
+                true
+            }
+            Err(e) => {
+                eprintln!("glaze-session: cannot restart '{name}': {e}");
+                false
+            }
+        }
+    }
+
     /// True when at least one component is still running.
     pub fn any_running(&self) -> bool {
         self.running.iter().any(|r| r.child.is_some())
@@ -753,6 +871,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn x11_plan_puts_toolkits_on_x11() {
+        let plan = SessionPlan::build(Some("t".into()), "x11");
+        assert_eq!(plan.vars["XDG_SESSION_TYPE"], "x11");
+        assert_eq!(plan.vars["GDK_BACKEND"], "x11");
+        assert_eq!(plan.vars["QT_QPA_PLATFORM"], "xcb");
+        assert_eq!(plan.vars["GLAZE_X11_LAYER"], "1");
+        assert!(!plan.vars.contains_key("MOZ_ENABLE_WAYLAND"));
+        let comps = default_components("x11");
+        assert!(comps.iter().any(|c| c.name == "xss-lock"));
+        assert!(!comps.iter().any(|c| c.name == "glaze-compositor"));
+    }
+
+    #[test]
     fn a_reused_socket_name_counts_as_new() {
         let dir = std::env::temp_dir().join(format!("glaze-sock-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
@@ -792,6 +923,20 @@ mod tests {
     fn plan_generates_session_id_when_missing() {
         let plan = SessionPlan::build(None, "auto");
         assert!(plan.session_id.starts_with("glaze-"));
+    }
+
+    #[test]
+    fn auto_profile_inputs() {
+        assert!(software_gl(&[]));
+        assert!(software_gl(&["virtio_gpu".to_string()]));
+        assert!(!software_gl(&[
+            "i915".to_string(),
+            "virtio_gpu".to_string()
+        ]));
+        assert_eq!(
+            parse_mem_total_kb("MemTotal:        2020400 kB\nMemFree: 1 kB\n"),
+            Some(2_020_400)
+        );
     }
 
     #[test]

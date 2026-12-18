@@ -35,10 +35,27 @@ use crate::state::{State, WindowEntry};
 /// File (under `$XDG_RUNTIME_DIR/glaze/`) holding the XWayland display, `:N`.
 pub const DISPLAY_FILE: &str = "xwayland-display";
 
-/// Start Xwayland (unless `GLAZE_XWAYLAND=0`).
+fn write_display_file(display_number: u32) {
+    let path = glaze_common::paths::runtime_dir()
+        .join("glaze")
+        .join(DISPLAY_FILE);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(&path, format!(":{display_number}\n"));
+}
+
+/// Start Xwayland (unless `GLAZE_XWAYLAND=0`). With `GLAZE_XWAYLAND=lazy`
+/// (Glaze Core) only the X display and its sockets are reserved now, and
+/// Xwayland starts when the first X client connects, like sway does.
 pub fn start(state: &mut State) {
-    if std::env::var("GLAZE_XWAYLAND").is_ok_and(|v| v == "0") {
+    let mode = std::env::var("GLAZE_XWAYLAND").unwrap_or_default();
+    if mode == "0" {
         info!("XWayland disabled (GLAZE_XWAYLAND=0)");
+        return;
+    }
+    if mode == "lazy" {
+        start_lazy(state);
         return;
     }
     let spawned = XWayland::spawn(
@@ -50,13 +67,70 @@ pub fn start(state: &mut State) {
         Stdio::null(),
         |_| (),
     );
-    let (xwayland, client) = match spawned {
-        Ok(x) => x,
+    match spawned {
+        Ok((xwayland, client)) => watch(state, xwayland, client),
+        Err(e) => warn!(%e, "failed to start XWayland"),
+    }
+}
+
+fn start_lazy(state: &mut State) {
+    use smithay::reexports::calloop::generic::Generic;
+    use smithay::reexports::calloop::{Interest, Mode, PostAction};
+    use smithay::xwayland::XDisplaySockets;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let reserved = match XDisplaySockets::reserve(None, true) {
+        Ok(r) => r,
         Err(e) => {
-            warn!(%e, "failed to start XWayland");
+            warn!(%e, "failed to reserve an X display");
             return;
         }
     };
+    let n = reserved.display_number();
+    let fds: Vec<OwnedFd> = reserved
+        .sockets()
+        .iter()
+        .filter_map(|s| s.try_clone().ok().map(OwnedFd::from))
+        .collect();
+    info!(display = n, "XWayland on demand: display reserved");
+    state.xdisplay = Some(n);
+    write_display_file(n);
+    let reserved = Rc::new(RefCell::new(Some(reserved)));
+    for fd in fds {
+        let reserved = reserved.clone();
+        let res = state.loop_handle.insert_source(
+            Generic::new(fd, Interest::READ, Mode::Level),
+            move |_, _, state| {
+                if let Some(r) = reserved.borrow_mut().take() {
+                    info!("first X client: starting XWayland");
+                    match XWayland::spawn_reserved(
+                        &state.display_handle,
+                        r,
+                        false,
+                        std::iter::empty::<(String, String)>(),
+                        Stdio::null(),
+                        Stdio::null(),
+                        |_| (),
+                    ) {
+                        Ok((xwayland, client)) => watch(state, xwayland, client),
+                        Err(e) => warn!(%e, "failed to start XWayland"),
+                    }
+                }
+                Ok(PostAction::Remove)
+            },
+        );
+        if let Err(e) = res {
+            warn!(%e, "XWayland socket source");
+        }
+    }
+}
+
+fn watch(
+    state: &mut State,
+    xwayland: XWayland,
+    client: smithay::reexports::wayland_server::Client,
+) {
     let handle = state.loop_handle.clone();
     let res = state
         .loop_handle
@@ -69,13 +143,7 @@ pub fn start(state: &mut State) {
                     info!(display = display_number, "XWayland ready");
                     state.xwm = Some(wm);
                     state.xdisplay = Some(display_number);
-                    let path = glaze_common::paths::runtime_dir()
-                        .join("glaze")
-                        .join(DISPLAY_FILE);
-                    if let Some(dir) = path.parent() {
-                        let _ = std::fs::create_dir_all(dir);
-                    }
-                    let _ = std::fs::write(&path, format!(":{display_number}\n"));
+                    write_display_file(display_number);
                 }
                 Err(e) => warn!(%e, "X11 window manager failed to start"),
             },

@@ -10,10 +10,10 @@ use std::rc::Rc;
 use std::time::Duration;
 use std::time::Instant;
 
+use crate::surface::{Edge, KeyboardMode, Layer, LayerShell};
 use glaze_common::config::PanelPosition;
 use gtk4::glib;
 use gtk4::prelude::*;
-use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::anim::Animator;
 use crate::panel_ui::Ctx;
@@ -126,7 +126,7 @@ fn display(title: &str, body: &str, notice: Option<&NotificationInfo>) {
     let Some((ctx, position, thickness)) = CTX.with(|c| c.borrow().clone()) else {
         return;
     };
-    if !gtk4_layer_shell::is_supported() {
+    if !crate::surface::is_supported() {
         return;
     }
     let window = gtk4::Window::new();
