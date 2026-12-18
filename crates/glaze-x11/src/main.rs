@@ -160,8 +160,3 @@ fn lock_request() -> ExitCode {
         }
     }
 }
-
-#[cfg(not(unix))]
-fn lock_request() -> ExitCode {
-    ExitCode::FAILURE
-}
