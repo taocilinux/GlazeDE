@@ -30,6 +30,8 @@ pub use glaze_wm::{anim, control, frame, wm};
 #[cfg(target_os = "linux")]
 pub mod backend;
 #[cfg(target_os = "linux")]
+pub mod core_shell;
+#[cfg(target_os = "linux")]
 pub mod cursor;
 #[cfg(target_os = "linux")]
 pub mod foreign_toplevel;

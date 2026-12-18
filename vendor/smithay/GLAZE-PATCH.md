@@ -1,7 +1,7 @@
 # Vendored Smithay 0.7.0 (Glaze patch)
 
 Unmodified Smithay 0.7.0 from crates.io (MIT, see LICENSE.txt), minus `examples/`
-and `benches/`, with one backport:
+and `benches/`, with one backport and one addition:
 
 - `src/wayland/shell/wlr_layer/handlers.rs`: the layer-surface pre-commit hook
   returns early when the `zwlr_layer_surface_v1` object is no longer alive.
@@ -15,3 +15,8 @@ and right anchors".
 
 Remove this directory and the `[patch.crates-io]` entry in the workspace
 `Cargo.toml` once Glaze moves to a Smithay release containing the fix.
+
+Addition, for lazy Xwayland in Glaze Core: `src/xwayland/xserver.rs` gains
+`XDisplaySockets::reserve` and `XWayland::spawn_reserved`, so the compositor can
+grab an X display and its sockets at startup and start Xwayland only when the
+first X client connects, like wlroots does. `spawn` is unchanged in behaviour.
