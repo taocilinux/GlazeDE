@@ -582,6 +582,53 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
     layer_hit(&[Layer::Bottom, Layer::Background])
 }
 
+// Called after `under` finds no input target. A client may exclude visible
+// pixels (including CSD edges) from its input region.
+fn empty_desktop_at(state: &State, pos: Point<f64, Logical>) -> bool {
+    if state.core.is_none() || state.switcher.is_some() || crate::core_shell::covers(state, pos) {
+        return false;
+    }
+    let Some(output) = state.output.as_ref() else {
+        return false;
+    };
+    let Some(output_geo) = state.space.output_geometry(output) else {
+        return false;
+    };
+    if !output_geo.to_f64().contains(pos) {
+        return false;
+    }
+    let map = layer_map_for_output(output);
+    if [Layer::Overlay, Layer::Top, Layer::Bottom, Layer::Background]
+        .into_iter()
+        .any(|layer| {
+            map.layer_under(layer, pos - output_geo.loc.to_f64())
+                .is_some()
+        })
+    {
+        return false;
+    }
+    let now = state.now();
+    !state.windows.iter().any(|entry| {
+        let Some(rest) = entry.rest.filter(|_| entry.shown) else {
+            return false;
+        };
+        let geometry = crate::render::WindowGeometry::new(
+            entry,
+            rest,
+            &state.wm,
+            state.resizing.as_ref(),
+            state.motion,
+            now,
+        );
+        geometry.frame_hit(pos, false).is_some()
+            || entry
+                .window
+                .bbox_with_popups()
+                .to_f64()
+                .contains(geometry.surface_point(pos, entry))
+    })
+}
+
 fn on_motion(state: &mut State, pos: Point<f64, Logical>, time: u32) {
     state.pointer_location = pos;
     crate::core_shell::motion(state, pos);
@@ -820,7 +867,14 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
                     focus_layer_if_interactive(state, &root, serial);
                 }
             }
-            None => {}
+            None => {
+                if button == BTN_RIGHT
+                    && empty_desktop_at(state, state.pointer_location)
+                    && crate::core_shell::open_desktop_menu(state, button)
+                {
+                    return;
+                }
+            }
         }
     }
 

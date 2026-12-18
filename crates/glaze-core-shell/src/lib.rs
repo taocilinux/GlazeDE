@@ -50,6 +50,11 @@ const LABEL_X: i32 = ROW_INSET + APP_ICON as i32 + 8;
 const MENU_W: i32 = 212;
 const SUB_W: i32 = 224;
 const MENU_ROW: i32 = 30;
+const DESKTOP_MENU_ITEMS: [(&str, &str); 3] = [
+    ("Display settings", "glaze-settings --page displays"),
+    ("Personalise", "glaze-settings --page appearance"),
+    ("Settings", "glaze-settings"),
+];
 
 /// Line icons, 24-unit viewBox, from the Core mockup.
 mod ico {
@@ -142,6 +147,13 @@ pub struct Outcome {
     pub actions: Vec<Action>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PointerButton {
+    Left,
+    Right,
+    Other,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Target {
     Start,
@@ -166,12 +178,14 @@ enum Target {
 enum MenuKind {
     Taskbar,
     Power,
+    Desktop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Menu {
     kind: MenuKind,
     x: i32,
+    y: i32,
     /// Open submenu of the taskbar menu: 0 Search, 1 Taskbar buttons.
     sub: Option<usize>,
 }
@@ -293,6 +307,7 @@ pub struct CoreShell {
     windows: Vec<WindowInfo>,
     tasks: Vec<TaskEntry>,
     hover: Option<Target>,
+    pressed_row: Option<Target>,
     start_open: bool,
     search: Option<Search>,
     scroll: i32,
@@ -517,6 +532,7 @@ impl CoreShell {
             windows: Vec::new(),
             tasks: Vec::new(),
             hover: None,
+            pressed_row: None,
             start_open: false,
             search: None,
             scroll: 0,
@@ -562,6 +578,27 @@ impl CoreShell {
         self.menu.is_some()
     }
 
+    /// Open the context menu at an output-local point on the empty desktop.
+    /// The caller checks for client windows and layer surfaces at that point.
+    pub fn open_desktop_menu(&mut self, x: f64, y: f64) -> bool {
+        if !Rect::new(0, 0, self.size.0, self.bar_y()).contains(x, y) || self.covers(x, y) {
+            return false;
+        }
+        let menu = Menu {
+            kind: MenuKind::Desktop,
+            x: x as i32,
+            y: y as i32,
+            sub: None,
+        };
+        if self.menu_layout(menu).is_none() {
+            return false;
+        }
+        self.dismiss();
+        self.menu = Some(menu);
+        self.dirty = true;
+        true
+    }
+
     /// Live popup translations in logical pixels. `None` hides a group from input.
     pub fn set_popup_offsets(
         &mut self,
@@ -588,7 +625,7 @@ impl CoreShell {
     fn popup_id(&self, group: Group) -> Option<u64> {
         match group {
             Group::Start => self.start_open.then_some(0),
-            Group::Menu => self.menu.map(|m| hash_of(&(m.kind, m.x))),
+            Group::Menu => self.menu.map(|m| hash_of(&(m.kind, m.x, m.y))),
             Group::Submenu => self
                 .menu
                 .and_then(|m| m.sub.map(|sub| hash_of(&(m.kind, m.x, sub)))),
@@ -1030,11 +1067,15 @@ impl CoreShell {
         if sw < 6 || row_h < 1 {
             return None;
         }
-        if m.kind == MenuKind::Power {
-            let w = sw.min(200);
+        if m.kind != MenuKind::Taskbar {
+            let (width, anchor_y) = match m.kind {
+                MenuKind::Desktop => (MENU_W, m.y),
+                _ => (200, bottom),
+            };
+            let w = sw.min(width);
             let h = row_h * 3 + 8;
             return Some(MenuLayout {
-                parent: Rect::new(m.x.clamp(0, sw - w), bottom - h, w, h),
+                parent: Rect::new(m.x.clamp(0, sw - w), anchor_y.clamp(0, bottom - h), w, h),
                 sub: None,
                 arrow: None,
                 row_h,
@@ -1146,6 +1187,7 @@ impl CoreShell {
         match kind {
             MenuKind::Taskbar => vec!["Search", "Taskbar buttons"],
             MenuKind::Power => vec!["Sign out", "Restart", "Shut down"],
+            MenuKind::Desktop => DESKTOP_MENU_ITEMS.iter().map(|(label, _)| *label).collect(),
         }
     }
 
@@ -1556,6 +1598,9 @@ impl CoreShell {
     pub fn pointer_motion(&mut self, x: f64, y: f64) -> bool {
         self.refresh_layout();
         let t = self.hit(x, y);
+        if self.pressed_row != t {
+            self.pressed_row = None;
+        }
         let mut changed = t != self.hover;
         self.hover = t;
         if let Some(m) = self.menu.filter(|m| m.kind == MenuKind::Taskbar) {
@@ -1606,6 +1651,7 @@ impl CoreShell {
             .saturating_add(dy.round() as i32)
             .clamp(0, self.max_scroll());
         if s != self.scroll {
+            self.pressed_row = None;
             self.scroll = s;
             self.dirty = true;
         }
@@ -1619,6 +1665,7 @@ impl CoreShell {
 
     pub fn set_start(&mut self, open: bool) {
         if open != self.start_open {
+            self.pressed_row = None;
             self.start_open = open;
             self.scroll = 0;
             self.menu = None;
@@ -1632,6 +1679,7 @@ impl CoreShell {
     /// Close Start and menus (Escape, a click elsewhere). True if any was open.
     pub fn dismiss(&mut self) -> bool {
         let was = self.start_open || self.menu.is_some();
+        self.pressed_row = None;
         self.set_start(false);
         self.menu = None;
         self.hover = None;
@@ -1649,6 +1697,7 @@ impl CoreShell {
     }
 
     fn filter_apps(&mut self) {
+        self.pressed_row = None;
         let search = self.search.as_mut().expect("active Start search");
         let query = search.query.to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();
@@ -1695,11 +1744,15 @@ impl CoreShell {
             "Up" | "Down" => {
                 let search = self.search.as_mut()?;
                 if !self.items.is_empty() {
-                    search.selected = if key == "Up" {
+                    let selected = if key == "Up" {
                         search.selected.saturating_sub(1)
                     } else {
                         (search.selected + 1).min(self.items.len() - 1)
                     };
+                    if selected != search.selected {
+                        self.pressed_row = None;
+                        search.selected = selected;
+                    }
                     let top = search.selected as i32 * ROW_H;
                     let visible = self.start_list_rect().h;
                     self.scroll = self
@@ -1733,9 +1786,12 @@ impl CoreShell {
         let _ = cfg.save_to(path);
     }
 
-    /// Button press (`right` for the secondary button). Releases are not
-    /// needed: everything acts on press, like the Windows taskbar.
-    pub fn pointer_press(&mut self, x: f64, y: f64, right: bool) -> Outcome {
+    /// App, submenu and power rows wait for release; the taskbar and Start
+    /// toggle act on press.
+    pub fn pointer_press(&mut self, x: f64, y: f64, button: PointerButton) -> Outcome {
+        if button != PointerButton::Right {
+            self.pressed_row = None;
+        }
         self.refresh_layout();
         let Some(t) = self.hit(x, y) else {
             return Outcome {
@@ -1747,12 +1803,13 @@ impl CoreShell {
         self.hover = Some(t);
         let mut actions = Vec::new();
         let on_bar = self.on_taskbar(x, y);
-        if right {
+        if button == PointerButton::Right {
             if on_bar {
                 self.dismiss();
                 self.menu = Some(Menu {
                     kind: MenuKind::Taskbar,
                     x: x as i32,
+                    y: 0,
                     sub: None,
                 });
             }
@@ -1785,12 +1842,7 @@ impl CoreShell {
                     }
                 }
             }
-            Target::Row(i) => {
-                if let Some(action) = self.launch_row(i) {
-                    actions.push(action);
-                    self.set_start(false);
-                }
-            }
+            Target::Row(_) | Target::SubRow(_) => self.pressed_row = Some(t),
             Target::Rail(0) | Target::Rail(1) => {
                 actions.push(Action::Settings);
                 self.set_start(false);
@@ -1802,29 +1854,16 @@ impl CoreShell {
                     Some(Menu {
                         kind: MenuKind::Power,
                         x: self.start_rail_width(),
+                        y: 0,
                         sub: None,
                     })
                 };
             }
-            Target::MenuRow(i) if self.menu.is_some_and(|m| m.kind == MenuKind::Power) => {
-                actions.push([Action::Logout, Action::Reboot, Action::PowerOff][i].clone());
-                self.dismiss();
-            }
-            Target::SubRow(i) => {
-                if let Some(sub) = self.menu.and_then(|m| m.sub) {
-                    if sub == 0 {
-                        self.cfg.search =
-                            [CoreSearch::Hidden, CoreSearch::Icon, CoreSearch::Box][i.min(2)];
-                    } else {
-                        self.cfg.buttons = [
-                            CoreButtons::IconsOnly,
-                            CoreButtons::LabelsWhenRoom,
-                            CoreButtons::AlwaysLabels,
-                        ][i.min(2)];
-                    }
-                    self.save();
-                }
-                self.menu = None;
+            Target::MenuRow(_)
+                if button == PointerButton::Left
+                    && self.menu.is_some_and(|m| m.kind != MenuKind::Taskbar) =>
+            {
+                self.pressed_row = Some(t);
             }
             Target::Tray(_)
             | Target::Clock
@@ -1837,6 +1876,52 @@ impl CoreShell {
         Outcome {
             consumed: true,
             actions,
+        }
+    }
+
+    /// Finish the row press with the caller-matched button. A missing position
+    /// cancels it when the shell can no longer receive input.
+    pub fn pointer_release(&mut self, position: Option<(f64, f64)>) -> Option<Action> {
+        let target = self.pressed_row.take()?;
+        let (x, y) = position?;
+        self.refresh_layout();
+        if self.hit(x, y) != Some(target) {
+            return None;
+        }
+        match target {
+            Target::Row(i) => {
+                let action = self.launch_row(i)?;
+                self.set_start(false);
+                Some(action)
+            }
+            Target::MenuRow(i) => {
+                let action = match self.menu?.kind {
+                    MenuKind::Power => {
+                        [Action::Logout, Action::Reboot, Action::PowerOff][i].clone()
+                    }
+                    MenuKind::Desktop => Action::Launch(DESKTOP_MENU_ITEMS[i].1.into()),
+                    MenuKind::Taskbar => return None,
+                };
+                self.dismiss();
+                Some(action)
+            }
+            Target::SubRow(i) => {
+                let sub = self.menu?.sub?;
+                if sub == 0 {
+                    self.cfg.search = [CoreSearch::Hidden, CoreSearch::Icon, CoreSearch::Box][i];
+                } else {
+                    self.cfg.buttons = [
+                        CoreButtons::IconsOnly,
+                        CoreButtons::LabelsWhenRoom,
+                        CoreButtons::AlwaysLabels,
+                    ][i];
+                }
+                self.save();
+                self.menu = None;
+                self.dirty = true;
+                None
+            }
+            _ => None,
         }
     }
 }
@@ -1921,7 +2006,7 @@ mod tests {
     #[test]
     fn start_opens_and_launches() {
         let mut s = shell();
-        let o = s.pointer_press(10.0, 780.0, false);
+        let o = s.pointer_press(10.0, 780.0, PointerButton::Left);
         assert!(o.consumed && s.start_open());
         s.layers();
         let row = s
@@ -1930,8 +2015,19 @@ mod tests {
             .find(|e| matches!(e.content, Content::Row { ref text, .. } if text == "Htop"))
             .unwrap()
             .rect;
-        let o = s.pointer_press(f64::from(row.x + 5), f64::from(row.y + 5), false);
-        assert_eq!(o.actions, vec![Action::Launch("htop".into())]);
+        let p = (f64::from(row.x + 5), f64::from(row.y + 5));
+        let o = s.pointer_press(p.0, p.1, PointerButton::Left);
+        assert!(o.consumed && o.actions.is_empty() && s.start_open());
+        s.pointer_motion(500.0, p.1);
+        s.pointer_motion(p.0, p.1);
+        assert_eq!(s.pointer_release(Some(p)), None);
+        assert!(s.start_open());
+
+        s.pointer_press(p.0, p.1, PointerButton::Left);
+        assert_eq!(
+            s.pointer_release(Some(p)),
+            Some(Action::Launch("htop".into()))
+        );
         assert!(!s.start_open());
     }
 
@@ -1952,13 +2048,13 @@ mod tests {
     #[test]
     fn taskbar_submenus_open_on_hover_and_apply_choices_on_click() {
         let mut s = shell();
-        assert!(s.pointer_press(700.0, 780.0, true).consumed);
+        assert!(s.pointer_press(700.0, 780.0, PointerButton::Right).consumed);
         assert!(s.menu_open());
         s.layers();
         assert!(s.elems.iter().all(|e| e.group != Group::Submenu));
 
         let (x, y) = target_point(&mut s, Target::MenuRow(0));
-        assert!(s.pointer_press(x, y, false).consumed);
+        assert!(s.pointer_press(x, y, PointerButton::Left).consumed);
         s.layers();
         assert!(s.elems.iter().all(|e| e.group != Group::Submenu));
         assert!(s.pointer_motion(x, y));
@@ -1969,11 +2065,24 @@ mod tests {
         assert_eq!(s.menu.unwrap().sub, Some(1));
         let (x, y) = target_point(&mut s, Target::SubRow(2));
         s.pointer_motion(x, y);
-        assert!(s.pointer_press(x, y, false).consumed);
+        assert!(s.pointer_press(x, y, PointerButton::Left).consumed);
+        assert_eq!(s.config().buttons, CoreButtons::IconsOnly);
+        let (parent_x, parent_y) = target_point(&mut s, Target::MenuRow(0));
+        s.pointer_motion(parent_x, parent_y);
+        let p = target_point(&mut s, Target::SubRow(2));
+        assert_eq!(s.pointer_release(Some(p)), None);
+        assert_eq!(s.config().buttons, CoreButtons::IconsOnly);
+        assert!(s.menu_open());
+
+        let (parent_x, parent_y) = target_point(&mut s, Target::MenuRow(1));
+        s.pointer_motion(parent_x, parent_y);
+        let p = target_point(&mut s, Target::SubRow(2));
+        s.pointer_press(p.0, p.1, PointerButton::Left);
+        assert_eq!(s.pointer_release(Some(p)), None);
         assert_eq!(s.config().buttons, CoreButtons::AlwaysLabels);
         assert!(!s.menu_open());
 
-        s.pointer_press(700.0, 780.0, true);
+        s.pointer_press(700.0, 780.0, PointerButton::Right);
         let (x, y) = target_point(&mut s, Target::MenuRow(0));
         s.pointer_motion(x, y);
         let (x, y) = target_point(&mut s, Target::SubRow(1));
@@ -1981,7 +2090,10 @@ mod tests {
         s.pointer_motion(x, y);
         assert_eq!(s.menu.unwrap().sub, Some(0));
         s.set_popup_offsets(None, Some(0.0), Some(6.0));
-        assert!(s.pointer_press(x, y + 6.0, false).consumed);
+        assert!(s.pointer_press(x, y + 6.0, PointerButton::Left).consumed);
+        assert_eq!(s.config().search, CoreSearch::Box);
+        s.set_popup_offsets(None, Some(0.0), Some(3.0));
+        assert_eq!(s.pointer_release(Some((x, y + 3.0))), None);
         assert_eq!(s.config().search, CoreSearch::Icon);
         assert!(!s.menu_open());
         s.layers();
@@ -2001,11 +2113,92 @@ mod tests {
     }
 
     #[test]
+    fn power_row_requires_release_on_the_pressed_row() {
+        let mut s = shell();
+        s.set_start(true);
+        let (x, y) = target_point(&mut s, Target::Rail(2));
+        s.pointer_press(x, y, PointerButton::Left);
+        let p = target_point(&mut s, Target::MenuRow(2));
+
+        let press = s.pointer_press(p.0, p.1, PointerButton::Left);
+        assert!(press.consumed && press.actions.is_empty());
+        let other_row = target_point(&mut s, Target::MenuRow(1));
+        assert_eq!(s.pointer_release(Some(other_row)), None);
+        assert!(s.menu_open());
+
+        s.pointer_press(p.0, p.1, PointerButton::Left);
+        assert!(s.dismiss());
+        s.set_start(true);
+        s.pointer_press(x, y, PointerButton::Left);
+        assert_eq!(s.pointer_release(Some(p)), None);
+
+        s.pointer_press(p.0, p.1, PointerButton::Left);
+        assert_eq!(s.pointer_release(Some(p)), Some(Action::PowerOff));
+        assert!(!s.menu_open());
+    }
+
+    #[test]
+    fn desktop_menu_anchors_to_pointer_and_stays_above_taskbar() {
+        let mut s = shell();
+        assert!(!s.open_desktop_menu(-1.0, 200.0));
+        assert!(!s.open_desktop_menu(600.0, 780.0));
+        s.set_start(true);
+        assert!(!s.open_desktop_menu(100.0, 600.0));
+
+        assert!(s.open_desktop_menu(600.0, 240.0));
+        assert!(!s.start_open());
+        let parent = s.layers().iter().find(|l| l.group == Group::Menu).unwrap();
+        assert_eq!((parent.rect.x, parent.rect.y), (600, 240));
+        assert!(s.covers(600.0, 240.0));
+        assert!(!s.open_desktop_menu(600.0, 240.0));
+        s.dismiss();
+
+        assert!(s.open_desktop_menu(1279.0, 759.0));
+        let parent = s
+            .layers()
+            .iter()
+            .find(|l| l.group == Group::Menu)
+            .unwrap()
+            .rect;
+        assert_eq!(parent.x + parent.w, 1280);
+        assert!(parent.y >= 0 && parent.y + parent.h <= s.bar_y());
+    }
+
+    #[test]
+    fn desktop_menu_launches_settings_only_after_uncanceled_release() {
+        let mut s = shell();
+        for (i, command) in [
+            "glaze-settings --page displays",
+            "glaze-settings --page appearance",
+            "glaze-settings",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(s.open_desktop_menu(600.0, 240.0));
+            let p = target_point(&mut s, Target::MenuRow(i));
+            let press = s.pointer_press(p.0, p.1, PointerButton::Left);
+            assert!(press.consumed && press.actions.is_empty() && s.menu_open());
+            s.pointer_motion(550.0, p.1);
+            s.pointer_motion(p.0, p.1);
+            assert_eq!(s.pointer_release(Some(p)), None);
+            assert!(s.menu_open());
+
+            s.pointer_press(p.0, p.1, PointerButton::Left);
+            assert_eq!(
+                s.pointer_release(Some(p)),
+                Some(Action::Launch(command.into()))
+            );
+            assert!(!s.menu_open());
+        }
+    }
+
+    #[test]
     fn search_button_filters_and_launches_the_selected_result() {
         let mut s = shell();
         s.apps[2].keywords.push("Browser".into());
         let (x, y) = target_point(&mut s, Target::Search);
-        assert!(s.pointer_press(x, y, false).consumed);
+        assert!(s.pointer_press(x, y, PointerButton::Left).consumed);
         assert!(s.start_open());
         assert_eq!(s.items, [Item::App(0), Item::App(1), Item::App(2)]);
 
@@ -2043,12 +2236,21 @@ mod tests {
         assert_eq!(s.search_key("htop"), None);
         assert!(s.search.is_none());
 
-        s.pointer_press(x, y, false);
-        s.search_key("HtOp");
+        s.pointer_press(x, y, PointerButton::Left);
+        s.search_key(" ");
         let (x, y) = target_point(&mut s, Target::Row(0));
+        s.pointer_press(x, y, PointerButton::Left);
+        s.search_key("HtOp");
+        assert_eq!(s.pointer_release(Some((x, y))), None);
+        assert!(s.start_open());
+
+        assert!(s
+            .pointer_press(x, y, PointerButton::Left)
+            .actions
+            .is_empty());
         assert_eq!(
-            s.pointer_press(x, y, false).actions,
-            [Action::Launch("htop".into())]
+            s.pointer_release(Some((x, y))),
+            Some(Action::Launch("htop".into()))
         );
         assert!(!s.start_open());
     }

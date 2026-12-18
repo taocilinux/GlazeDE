@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use glaze_core_shell::{Action, CoreShell, Group, Layer, Outcome, Rect};
+use glaze_core_shell::{Action, CoreShell, Group, Layer, Outcome, PointerButton, Rect};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::{
     MemoryRenderBuffer, MemoryRenderBufferRenderElement,
@@ -19,7 +19,7 @@ use smithay::output::Output;
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Transform};
 use tracing::info;
 
-use crate::anim::{durations, Easing, MotionConfig, Tween};
+use crate::anim::{durations, Easing, Intensity, MotionConfig, Tween};
 use crate::render::GlazeElement;
 use crate::state::State;
 
@@ -31,6 +31,7 @@ pub struct Core {
     popups: Vec<Popup>,
     desktop: glaze_common::model::ShowDesktop,
     pressed_buttons: HashSet<u32>,
+    row_button: Option<u32>,
 }
 
 impl Core {
@@ -43,19 +44,35 @@ impl Core {
             popups: Vec::new(),
             desktop: Default::default(),
             pressed_buttons: HashSet::new(),
+            row_button: None,
         }
     }
 
     fn press(&mut self, button: u32, x: f64, y: f64) -> Outcome {
-        let outcome = self.shell.pointer_press(x, y, button == 0x111);
+        let kind = match button {
+            0x110 => PointerButton::Left,
+            0x111 => PointerButton::Right,
+            _ => PointerButton::Other,
+        };
+        let outcome = self.shell.pointer_press(x, y, kind);
+        if kind != PointerButton::Right {
+            self.row_button = outcome.consumed.then_some(button);
+        }
         if outcome.consumed {
             self.pressed_buttons.insert(button);
         }
         outcome
     }
 
-    fn release(&mut self, button: u32) -> bool {
-        self.pressed_buttons.remove(&button)
+    fn release(&mut self, button: u32, position: Option<(f64, f64)>) -> Outcome {
+        let consumed = self.pressed_buttons.remove(&button);
+        let actions = if consumed && self.row_button == Some(button) {
+            self.row_button = None;
+            self.shell.pointer_release(position).into_iter().collect()
+        } else {
+            Vec::new()
+        };
+        Outcome { consumed, actions }
     }
 }
 
@@ -173,11 +190,11 @@ struct Visibility {
 }
 
 impl Visibility {
-    fn advance(&mut self, open: bool, now: Duration, motion: &MotionConfig) {
-        let (target, base, easing) = if open {
-            (1.0, durations::POPUP, Easing::OutCubic)
-        } else {
-            (0.0, durations::POPUP_CLOSE, Easing::InQuad)
+    fn advance(&mut self, group: Group, open: bool, now: Duration, motion: &MotionConfig) {
+        let (target, base, easing) = match (group, open) {
+            (Group::Start, true) => (1.0, 200, Easing::OutCubic),
+            (_, true) => (1.0, durations::POPUP, Easing::OutCubic),
+            (_, false) => (0.0, durations::POPUP_CLOSE, Easing::InQuad),
         };
         let duration = motion.duration(base);
         if duration.is_zero() {
@@ -205,8 +222,24 @@ impl Visibility {
         }
     }
 
-    fn offset(&self, motion: &MotionConfig) -> f64 {
-        (1.0 - self.visible) * crate::anim::popup_slide(motion)
+    fn offset(&self, group: Group, motion: &MotionConfig) -> f64 {
+        let travel = match (group, motion.intensity) {
+            (Group::Start, Intensity::Off) => 0.0,
+            (Group::Start, Intensity::Low) => 24.0,
+            (Group::Start, Intensity::Normal) => 40.0,
+            (Group::Start, Intensity::High) => 45.0,
+            _ => crate::anim::popup_slide(motion),
+        };
+        (1.0 - self.visible) * travel
+    }
+
+    fn opacity(&self, group: Group) -> f32 {
+        if group == Group::Start {
+            // Bring in the large panel early enough to see the rise.
+            self.visible.sqrt() as f32
+        } else {
+            self.visible as f32
+        }
     }
 }
 
@@ -270,9 +303,13 @@ pub fn covers(state: &State, pos: Point<f64, Logical>) -> bool {
 }
 
 pub fn motion(state: &mut State, pos: Point<f64, Logical>) {
-    let Some(p) = local(state, pos) else { return };
+    let position = local(state, pos);
     if let Some(c) = state.core.as_mut() {
-        if c.shell.pointer_motion(p.0, p.1) {
+        let changed = match position {
+            Some((x, y)) => c.shell.pointer_motion(x, y),
+            None => c.shell.pointer_leave(),
+        };
+        if changed {
             state.needs_redraw = true;
         }
     }
@@ -280,7 +317,26 @@ pub fn motion(state: &mut State, pos: Point<f64, Logical>) {
 
 /// Match a shell-consumed press even if the popup or output is gone.
 pub fn button_release(state: &mut State, button: u32) -> bool {
-    state.core.as_mut().is_some_and(|core| core.release(button))
+    let position = if state.locked
+        || state.overview
+        || state.snap_panel.is_some()
+        || state.workspace_slide.is_some()
+    {
+        None
+    } else {
+        local(state, state.pointer_location)
+    };
+    let Some(core) = state.core.as_mut() else {
+        return false;
+    };
+    let outcome = core.release(button, position);
+    if outcome.consumed {
+        state.needs_redraw = true;
+        for action in outcome.actions {
+            run(state, action);
+        }
+    }
+    outcome.consumed
 }
 
 /// A pointer button press; true when the shell took it.
@@ -299,6 +355,20 @@ pub fn button_press(state: &mut State, button: u32) -> bool {
     for a in out.actions {
         run(state, a);
     }
+    true
+}
+
+/// Open the menu after input routing has confirmed an empty desktop hit.
+pub fn open_desktop_menu(state: &mut State, button: u32) -> bool {
+    let (Some((x, y)), Some(core)) = (local(state, state.pointer_location), state.core.as_mut())
+    else {
+        return false;
+    };
+    if !core.shell.open_desktop_menu(x, y) {
+        return false;
+    }
+    core.pressed_buttons.insert(button);
+    state.needs_redraw = true;
     true
 }
 
@@ -430,39 +500,23 @@ fn layer_element(
     render_buffer(renderer, buffer, layer.rect, 0.0, 1.0, scale)
 }
 
-fn sync_popups(
-    popups: &mut Vec<Popup>,
-    group: Group,
-    live: Option<(u64, &[Layer])>,
-    now: Duration,
-    motion: &MotionConfig,
-) -> Option<f64> {
-    let mut offset = None;
-    for popup in popups.iter_mut().filter(|popup| popup.group == group) {
-        let current = live.filter(|(id, _)| *id == popup.id);
-        popup.visibility.advance(current.is_some(), now, motion);
-        if let Some((_, layers)) = current {
-            popup.frame.update(layers);
-            offset = (popup.visibility.visible > 0.0).then(|| popup.visibility.offset(motion));
-        }
+fn prepare_popup<'a>(popups: &'a mut Vec<Popup>, group: Group, layers: &[Layer]) -> &'a mut Popup {
+    let id = layers[0].popup_id;
+    if let Some(index) = popups
+        .iter()
+        .position(|popup| popup.group == group && popup.id == id)
+    {
+        let popup = &mut popups[index];
+        popup.frame.update(layers);
+        return popup;
     }
-    if let Some((id, layers)) = live {
-        if !popups
-            .iter()
-            .any(|popup| popup.group == group && popup.id == id)
-        {
-            let mut visibility = Visibility::default();
-            visibility.advance(true, now, motion);
-            offset = (visibility.visible > 0.0).then(|| visibility.offset(motion));
-            popups.push(Popup {
-                group,
-                id,
-                frame: PopupFrame::new(layers),
-                visibility,
-            });
-        }
-    }
-    offset
+    popups.push(Popup {
+        group,
+        id,
+        frame: PopupFrame::new(layers),
+        visibility: Visibility::default(),
+    });
+    popups.last_mut().unwrap()
 }
 
 /// Taskbar, Start and menus for `output`, top-most first.
@@ -477,7 +531,7 @@ pub fn shell_elements(
         return;
     }
     let size = state.space.output_geometry(output).unwrap_or_default().size;
-    let now = state.now();
+    let start_time = state.start_time;
     let motion = state.motion;
     let Core {
         shell,
@@ -502,11 +556,36 @@ pub fn shell_elements(
 
     let groups = [Group::Start, Group::Menu, Group::Submenu];
     let mut live_groups = popup_layers.chunk_by(|a, b| a.group == b.group).peekable();
-    let offsets = groups.map(|group| {
-        let layers = live_groups.next_if(|layers| layers[0].group == group);
-        let live = layers.map(|layers| (layers[0].popup_id, layers));
-        sync_popups(popups, group, live, now, &motion)
+    let live_ids = groups.map(|group| {
+        let layers = live_groups.next_if(|layers| layers[0].group == group)?;
+        let popup = prepare_popup(popups, group, layers);
+        if !popup.visibility.open && !motion.duration(durations::POPUP).is_zero() {
+            // Import the texture before timing starts. The transparent initial
+            // sample would otherwise defer that work to the first moving frame.
+            let _ = render_buffer(
+                renderer,
+                &popup.frame.buffer,
+                popup.frame.rect,
+                0.0,
+                0.0,
+                scale,
+            );
+        }
+        Some(popup.id)
     });
+    // Sample after layout, rasterization, compositing and the initial upload.
+    // An opening schedules another frame even while its first sample is clear.
+    let now = start_time.elapsed();
+    let mut offsets = [None; 3];
+    for ((group, live), offset) in groups.into_iter().zip(live_ids).zip(&mut offsets) {
+        for popup in popups.iter_mut().filter(|popup| popup.group == group) {
+            let open = live == Some(popup.id);
+            popup.visibility.advance(group, open, now, &motion);
+            if open && popup.visibility.visible > 0.0 {
+                *offset = Some(popup.visibility.offset(group, &motion));
+            }
+        }
+    }
     popups.retain(|popup| popup.visibility.open || popup.visibility.visible > 0.0);
     // Live menus go above outgoing menus. Within either set, keep the submenu
     // above its parent, and keep Start below all menus, even when it reopens.
@@ -534,13 +613,13 @@ fn push_popup(
     scale: f64,
     motion: &MotionConfig,
 ) {
-    let alpha = popup.visibility.visible as f32;
+    let alpha = popup.visibility.opacity(popup.group);
     if alpha > 0.0 {
         if let Some(element) = render_buffer(
             renderer,
             &popup.frame.buffer,
             popup.frame.rect,
-            popup.visibility.offset(motion),
+            popup.visibility.offset(popup.group, motion),
             alpha,
             scale,
         ) {
@@ -602,14 +681,90 @@ mod tests {
             assert!(dismissal.actions.is_empty());
             assert!(!core.shell.menu_open());
 
-            assert!(!core.release(MIDDLE));
+            assert!(!core.release(MIDDLE, None).consumed);
             for button in order {
-                assert!(core.release(button));
-                assert!(!core.release(button));
+                assert!(core.release(button, None).consumed);
+                assert!(!core.release(button, None).consumed);
             }
             assert!(!core.press(LEFT, 400.0, 300.0).consumed);
-            assert!(!core.release(LEFT));
+            assert!(!core.release(LEFT, None).consumed);
         }
+    }
+
+    #[test]
+    fn only_matching_left_release_activates_power_row() {
+        const LEFT: u32 = 0x110;
+        const RIGHT: u32 = 0x111;
+        let mut shell = CoreShell::with_apps(Default::default(), None, Vec::new());
+        shell.set_size(900, 600);
+        shell.set_start(true);
+        let power = shell.layers().last().unwrap().rect;
+        let mut core = Core::new(shell, None);
+        assert!(
+            core.press(LEFT, f64::from(power.x + 5), f64::from(power.y + 5))
+                .consumed
+        );
+        assert!(core.release(LEFT, None).consumed);
+        let row = core.shell.layers().last().unwrap().rect;
+        let p = (f64::from(row.x + 5), f64::from(row.y + 5));
+
+        for button in [0x112, 0x113] {
+            let press = core.press(button, p.0, p.1);
+            assert!(press.consumed && press.actions.is_empty());
+            let release = core.release(button, Some(p));
+            assert!(release.consumed && release.actions.is_empty());
+            assert!(core.shell.menu_open());
+        }
+
+        assert!(core.press(LEFT, p.0, p.1).actions.is_empty());
+        assert!(core.release(LEFT, None).actions.is_empty());
+        assert!(core.shell.menu_open());
+
+        assert!(core.press(RIGHT, p.0, p.1).consumed);
+        assert!(core.press(LEFT, p.0, p.1).actions.is_empty());
+        let wrong_release = core.release(RIGHT, Some(p));
+        assert!(wrong_release.consumed && wrong_release.actions.is_empty());
+        let release = core.release(LEFT, Some(p));
+        assert!(release.consumed);
+        assert_eq!(release.actions, [Action::PowerOff]);
+    }
+
+    #[test]
+    fn start_has_a_full_rise_after_cold_preparation_and_reuses_its_clock() {
+        let motion = MotionConfig::default();
+        let mut shell = CoreShell::with_apps(Default::default(), None, Vec::new());
+        shell.set_size(900, 600);
+        shell.set_start(true);
+        let layers = shell
+            .layers()
+            .chunk_by(|a, b| a.group == b.group)
+            .find(|layers| layers[0].group == Group::Start)
+            .unwrap();
+        let mut popups = Vec::new();
+        let popup = prepare_popup(&mut popups, Group::Start, layers);
+        assert!(popup.visibility.tween.is_none());
+
+        // Simulate a first frame whose preparation took longer than the tween.
+        let ready = ms(300);
+        let start = &mut popup.visibility;
+        start.advance(Group::Start, true, ready, &motion);
+        assert_eq!(start.offset(Group::Start, &motion), 40.0);
+        assert_eq!(start.opacity(Group::Start), 0.0);
+        // A transparent first sample still keeps the frame clock running.
+        assert_eq!(start.tween.unwrap().start, ready);
+
+        let popup = prepare_popup(&mut popups, Group::Start, layers);
+        let start = &mut popup.visibility;
+        start.advance(Group::Start, true, ready + ms(16), &motion);
+        assert!((30.0..40.0).contains(&start.offset(Group::Start, &motion)));
+        assert!(start.opacity(Group::Start) > 0.4);
+        assert_eq!(start.tween.unwrap().start, ready);
+        start.advance(Group::Start, true, ready + ms(199), &motion);
+        assert!(start.tween.is_some());
+        start.advance(Group::Start, true, ready + ms(200), &motion);
+        assert_eq!(start.offset(Group::Start, &motion), 0.0);
+        assert_eq!(start.opacity(Group::Start), 1.0);
+        assert!(start.tween.is_none());
     }
 
     #[test]
@@ -617,31 +772,33 @@ mod tests {
         let motion = MotionConfig::default();
         let mut popup = Visibility::default();
 
-        popup.advance(true, ms(0), &motion);
+        popup.advance(Group::Start, true, ms(0), &motion);
         assert_eq!(popup.visible, 0.0);
-        popup.advance(true, ms(40), &motion);
+        popup.advance(Group::Start, true, ms(40), &motion);
         let opening = popup.visible;
-        let opening_offset = popup.offset(&motion);
+        let opening_offset = popup.offset(Group::Start, &motion);
+        let opening_opacity = popup.opacity(Group::Start);
         assert!((0.0..1.0).contains(&opening));
 
-        popup.advance(false, ms(45), &motion);
+        popup.advance(Group::Start, false, ms(45), &motion);
         assert_eq!(popup.visible, opening);
-        assert_eq!(popup.offset(&motion), opening_offset);
-        popup.advance(false, ms(70), &motion);
+        assert_eq!(popup.offset(Group::Start, &motion), opening_offset);
+        assert_eq!(popup.opacity(Group::Start), opening_opacity);
+        popup.advance(Group::Start, false, ms(70), &motion);
         let closing = popup.visible;
         assert!(closing > 0.0 && closing < opening);
-        assert!(popup.offset(&motion) > opening_offset);
+        assert!(popup.offset(Group::Start, &motion) > opening_offset);
 
-        popup.advance(true, ms(75), &motion);
+        popup.advance(Group::Start, true, ms(75), &motion);
         assert_eq!(popup.visible, closing);
-        popup.advance(true, ms(300), &motion);
+        popup.advance(Group::Start, true, ms(300), &motion);
         assert_eq!(popup.visible, 1.0);
         assert!(popup.tween.is_none());
 
-        popup.advance(false, ms(320), &motion);
+        popup.advance(Group::Start, false, ms(320), &motion);
         // Keep requesting frames until the final transparent sample is drawn.
         assert!(popup.tween.is_some());
-        popup.advance(false, ms(800), &motion);
+        popup.advance(Group::Start, false, ms(800), &motion);
         assert_eq!(popup.visible, 0.0);
         assert!(popup.tween.is_none());
     }
@@ -650,18 +807,18 @@ mod tests {
     fn reduced_motion_settles_even_during_an_exit() {
         let mut motion = MotionConfig::default();
         let mut popup = Visibility::default();
-        popup.advance(true, ms(0), &motion);
-        popup.advance(true, ms(200), &motion);
-        popup.advance(false, ms(210), &motion);
+        popup.advance(Group::Start, true, ms(0), &motion);
+        popup.advance(Group::Start, true, ms(200), &motion);
+        popup.advance(Group::Start, false, ms(210), &motion);
         assert!(popup.tween.is_some());
 
         motion.reduced = true;
-        popup.advance(false, ms(220), &motion);
+        popup.advance(Group::Start, false, ms(220), &motion);
         assert_eq!(popup.visible, 0.0);
         assert!(popup.tween.is_none());
-        popup.advance(true, ms(230), &motion);
+        popup.advance(Group::Start, true, ms(230), &motion);
         assert_eq!(popup.visible, 1.0);
-        assert_eq!(popup.offset(&motion), 0.0);
+        assert_eq!(popup.offset(Group::Start, &motion), 0.0);
         assert!(popup.tween.is_none());
     }
 
@@ -683,7 +840,11 @@ mod tests {
         let mut shell = CoreShell::with_apps(Default::default(), None, Vec::new());
         shell.set_size(900, 600);
         shell.layers();
-        assert!(shell.pointer_press(400.0, 580.0, true).consumed);
+        assert!(
+            shell
+                .pointer_press(400.0, 580.0, PointerButton::Right)
+                .consumed
+        );
         fn menu_layers(layers: &[Layer]) -> &[Layer] {
             layers
                 .chunk_by(|a, b| a.group == b.group)
