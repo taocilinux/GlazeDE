@@ -26,6 +26,13 @@ use crate::search::search_apps;
 use crate::tray::{TrayCategory, TrayItem, TrayStatus};
 use crate::tray_watcher::{SniSignal, TrayWatcher, WatcherOutcome};
 
+// The portable build has no session bus consumer.
+#[cfg_attr(not(all(unix, feature = "dbus")), allow(dead_code))]
+pub(crate) enum NotificationEvent {
+    Action(u32, String),
+    Closed(u32, u32),
+}
+
 /// Shared server state.
 pub struct ServiceState {
     pub registry: AppRegistry,
@@ -41,6 +48,7 @@ pub struct ServiceState {
     pub notifications: NotificationServer,
     /// Whether the notification server is in Do-Not-Disturb mode.
     pub dnd: bool,
+    pub(crate) notification_events: Option<std::sync::mpsc::Sender<NotificationEvent>>,
 }
 
 impl ServiceState {
@@ -53,6 +61,7 @@ impl ServiceState {
             tray: TrayWatcher::new(),
             notifications: NotificationServer::default(),
             dnd: false,
+            notification_events: None,
         }
     }
 
@@ -72,6 +81,14 @@ impl ServiceState {
     /// Feed one StatusNotifier signal into the watcher and report what changed.
     pub fn apply_tray_signal(&mut self, signal: SniSignal) -> WatcherOutcome {
         self.tray.apply(signal)
+    }
+
+    pub(crate) fn dismiss(&mut self, id: u32, reason: u32) {
+        if self.notifications.close_notification(id) {
+            if let Some(tx) = &self.notification_events {
+                let _ = tx.send(NotificationEvent::Closed(id, reason));
+            }
+        }
     }
 
     /// Mutable access to the notification server (the D-Bus adapter feeds this).
@@ -129,6 +146,14 @@ fn wire_notification(notification: &Notification) -> NotificationInfo {
         body: notification.body.clone(),
         urgency: wire_urgency(notification.urgency),
         received_at_unix: notification.received_at_unix,
+        actions: notification
+            .actions
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| (pair[0].clone(), pair[1].clone()))
+            .collect(),
+        silent: notification.silent,
     }
 }
 
@@ -222,11 +247,41 @@ impl IpcServer {
                 unread_ids: state.notifications.unread_ids(),
                 dnd: state.dnd,
             },
+            Request::SetDoNotDisturb { enabled } => {
+                state.dnd = *enabled;
+                Response::Ok
+            }
+            Request::InvokeNotificationAction { id, key } => {
+                let Some(n) = state.notifications.history().get(*id) else {
+                    return Response::error(ErrorCode::NotFound, "Notification has closed");
+                };
+                if !n.actions.as_chunks::<2>().0.iter().any(|p| p[0] == *key) {
+                    return Response::error(
+                        ErrorCode::InvalidRequest,
+                        "Unknown notification action",
+                    );
+                }
+                if !state
+                    .notification_events
+                    .as_ref()
+                    .is_some_and(|tx| tx.send(NotificationEvent::Action(*id, key.clone())).is_ok())
+                {
+                    return Response::error(
+                        ErrorCode::BackendUnavailable,
+                        "Notification service unavailable",
+                    );
+                }
+                state.dismiss(*id, 2);
+                Response::Ok
+            }
             Request::DismissNotifications { id } => {
                 if let Some(id) = id {
-                    state.notifications.close_notification(*id);
+                    state.dismiss(*id, 2);
                 } else {
-                    state.notifications.clear();
+                    let ids: Vec<_> = state.notifications.history().iter().map(|n| n.id).collect();
+                    for id in ids {
+                        state.dismiss(id, 2);
+                    }
                 }
                 Response::Ok
             }
@@ -435,6 +490,36 @@ mod tests {
     use crate::registry::AppRegistry;
     use glaze_common::ipc::{ErrorCode, Request, PROTOCOL_VERSION};
     use glaze_common::model::{WindowInfo, WorkspaceInfo};
+
+    #[test]
+    fn only_advertised_actions_are_forwarded() {
+        use crate::notifications::NotifyRequest;
+        let mut s = state();
+        let (tx, rx) = std::sync::mpsc::channel();
+        s.notification_events = Some(tx);
+        let id = s.notifications.notify(
+            NotifyRequest {
+                actions: vec!["view".into(), "View".into(), "incomplete".into()],
+                ..Default::default()
+            },
+            42,
+        );
+        let invoke = |key: &str| Request::InvokeNotificationAction {
+            id,
+            key: key.into(),
+        };
+        assert!(IpcServer::handle(&mut s, &invoke("incomplete")).is_error());
+        assert!(rx.try_recv().is_err());
+        assert_eq!(IpcServer::handle(&mut s, &invoke("view")), Response::Ok);
+        assert!(matches!(rx.try_recv(),Ok(NotificationEvent::Action(i,k)) if i==id && k=="view"));
+        assert!(matches!(rx.try_recv(),Ok(NotificationEvent::Closed(i,2)) if i==id));
+        assert!(IpcServer::handle(&mut s, &invoke("view")).is_error());
+        assert_eq!(
+            IpcServer::handle(&mut s, &Request::SetDoNotDisturb { enabled: true }),
+            Response::Ok
+        );
+        assert!(s.dnd);
+    }
 
     fn state() -> ServiceState {
         ServiceState::new(AppRegistry::default())

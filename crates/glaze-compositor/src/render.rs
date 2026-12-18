@@ -268,6 +268,19 @@ pub(crate) struct WindowGeometry {
     moving: bool,
 }
 
+fn resize_visual(
+    running: Option<crate::anim::WindowAnim>,
+    now: Duration,
+    target: glaze_wm::Rect,
+    rest: glaze_wm::Rect,
+    waiting: bool,
+) -> Visual {
+    running.map(|a| a.sample(now)).unwrap_or(Visual {
+        rect: RectF::from(if waiting { target } else { rest }),
+        alpha: 1.0,
+    })
+}
+
 impl WindowGeometry {
     pub(crate) fn new(
         entry: &crate::state::WindowEntry,
@@ -281,49 +294,51 @@ impl WindowGeometry {
         let unsnapping = running.is_some_and(|a| a.kind == crate::anim::AnimKind::Unsnap);
         let moving = unsnapping || running.is_some_and(|a| a.kind == crate::anim::AnimKind::Move);
         let insets = entry.insets(wm);
-        // A geometry glide (snap, maximise, tiling) scales the live buffer
-        // from the size the client has actually committed into the moving
-        // rect, so content always fills the frame, even while the client
-        // is still re-rendering at the new size.
-        // Software GL glides 1:1 at the final size instead (scaled
-        // textures are slow on llvmpipe).
-        let gliding = unsnapping || (moving && !motion.low_power);
+        let actual = entry.window.geometry().size;
+        let want = insets.client(target);
+        let mismatch = actual.w > 0 && actual.h > 0 && (actual.w, actual.h) != (want.w, want.h);
+        // The easing clock and a client's configure/commit run independently.
+        // At the end of a snap keep mapping the old buffer into the final
+        // bounds until the client commits its answer. Interactive resizes
+        // still track the actual buffer, including application size limits.
+        let waiting = running.is_none()
+            && mismatch
+            && !resizing.is_some_and(|(id, _)| entry.id.as_ref() == Some(id))
+            && entry
+                .toplevel()
+                .is_some_and(|t| t.current_state().size != Some((want.w, want.h).into()));
+        let gliding = waiting
+            || unsnapping
+            || (moving
+                && (!motion.low_power
+                    || running.is_some_and(|a| a.from.w != a.to.w || a.from.h != a.to.h)));
         // Draw the frame around the buffer the client actually committed,
         // not the size we asked for: while a client catches up with a
         // resize (llvmpipe clients take 50-100 ms), frame and content stay
         // glued instead of showing gaps or clipped content. During an
         // interactive resize the edge opposite the dragged one stays put.
-        let rest = if running.is_some() && !gliding {
-            target
-        } else {
-            let actual = entry.window.geometry().size;
-            let want = insets.client(target);
-            if actual.w > 0 && actual.h > 0 && (actual.w, actual.h) != (want.w, want.h) {
-                let w = actual.w + insets.left + insets.right;
-                let h = actual.h + insets.top + insets.bottom;
-                let edges = resizing
-                    .filter(|(id, _)| entry.id.as_deref() == Some(id.as_str()))
-                    .map(|(_, e)| *e)
-                    .unwrap_or_default();
-                let x = if edges.left {
-                    target.x + target.w - w
-                } else {
-                    target.x
-                };
-                let y = if edges.top {
-                    target.y + target.h - h
-                } else {
-                    target.y
-                };
-                glaze_wm::Rect::new(x, y, w, h)
+        let rest = if mismatch && (running.is_none() || gliding) {
+            let w = actual.w + insets.left + insets.right;
+            let h = actual.h + insets.top + insets.bottom;
+            let edges = resizing
+                .filter(|(id, _)| entry.id.as_deref() == Some(id.as_str()))
+                .map(|(_, e)| *e)
+                .unwrap_or_default();
+            let x = if edges.left {
+                target.x + target.w - w
             } else {
-                target
-            }
+                target.x
+            };
+            let y = if edges.top {
+                target.y + target.h - h
+            } else {
+                target.y
+            };
+            glaze_wm::Rect::new(x, y, w, h)
+        } else {
+            target
         };
-        let mut visual = running.map(|a| a.sample(now)).unwrap_or(Visual {
-            rect: RectF::from(rest),
-            alpha: 1.0,
-        });
+        let mut visual = resize_visual(running, now, target, rest, waiting);
         if moving && !gliding {
             visual.rect = RectF {
                 x: visual.rect.x.round(),
@@ -1304,4 +1319,41 @@ fn capture_tree(
         |_, _, _| true,
     );
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anim::{MotionConfig, WindowAnim};
+    use glaze_wm::Rect;
+
+    #[test]
+    fn restore_and_snap_do_not_rebound_before_commit() {
+        let normal = Rect::new(137, 28, 960, 680);
+        for (from, to) in [
+            (Rect::new(0, 0, 1234, 737), normal),
+            (normal, Rect::new(0, 0, 617, 737)),
+        ] {
+            let anim =
+                WindowAnim::moving(from.into(), to, Duration::ZERO, &MotionConfig::default());
+            let mut width = f64::from(from.w);
+            for ms in 0..=500 {
+                let now = Duration::from_millis(ms);
+                let running = (!anim.is_done(now)).then_some(anim);
+                let pending = ms < 400;
+                let rest = if pending { from } else { to };
+                let rect = resize_visual(running, now, to, rest, pending).rect;
+                assert!(rect.w <= width && rect.w >= f64::from(to.w));
+                width = rect.w;
+                if running.is_none() {
+                    assert_eq!(rect, RectF::from(to));
+                }
+            }
+            // Respect a client-imposed size limit after acknowledgement.
+            assert_eq!(
+                resize_visual(None, Duration::ZERO, to, from, false).rect,
+                RectF::from(from)
+            );
+        }
+    }
 }

@@ -359,6 +359,9 @@ impl ControlTarget for State {
     fn outputs(&self) -> serde_json::Value {
         match &self.backend {
             Some(crate::backend::BackendData::Udev(_)) => crate::backend::udev::outputs_json(self),
+            Some(crate::backend::BackendData::Winit(_)) => {
+                crate::backend::winit::outputs_json(self)
+            }
             _ => serde_json::json!([]),
         }
     }
@@ -371,6 +374,9 @@ impl ControlTarget for State {
         match &self.backend {
             Some(crate::backend::BackendData::Udev(_)) => {
                 crate::backend::udev::set_output(self, name, setting, save)
+            }
+            Some(crate::backend::BackendData::Winit(_)) => {
+                crate::backend::winit::set_output(self, name, setting, save)
             }
             _ => Err("this backend cannot change outputs".into()),
         }

@@ -20,10 +20,7 @@ use crate::socket_client::{ClientError, ControlClient};
 use crate::tray::{TrayItem, TrayModel};
 
 /// The shell's view of the service's status state.
-///
-/// (`TrayModel` and `NotificationBadge` are `Debug + Clone`, not `PartialEq`;
-/// assert on the fields directly in tests.)
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusSnapshot {
     /// Real StatusNotifier items, in the service's stable order.
     pub tray: TrayModel,
@@ -44,6 +41,11 @@ impl StatusSnapshot {
             notifications: Vec::new(),
             dnd: false,
         }
+    }
+
+    /// Only unread, audible deliveries can occupy a banner.
+    pub fn banner_allowed(&self, n: &NotificationInfo) -> bool {
+        !self.dnd && !n.silent && self.is_unread(n)
     }
 
     /// True when `notification` is still unread according to the badge state.
@@ -267,6 +269,36 @@ mod tests {
         assert_eq!(item.title, "Volume");
         assert_eq!(item.icon.as_deref(), Some("audio-volume-high"));
         assert!(item.needs_attention());
+    }
+
+    #[test]
+    fn silent_replacements_and_read_history_do_not_raise_banners() {
+        let mut client = InProcessClient::new(AppRegistry::default());
+        let id = client
+            .state()
+            .lock()
+            .unwrap()
+            .notifications_mut()
+            .notify(notify_request("Copy"), 1);
+        let mut first = poll_status(&mut client).unwrap();
+        assert!(first.banner_allowed(&first.notifications[0]));
+        first.dnd = true;
+        assert!(!first.banner_allowed(&first.notifications[0]));
+        let mut replacement = notify_request("Complete");
+        replacement.replaces_id = id;
+        replacement.silent = true;
+        client
+            .state()
+            .lock()
+            .unwrap()
+            .notifications_mut()
+            .notify(replacement, 2);
+        let after = poll_status(&mut client).unwrap();
+        assert_eq!(after.notifications.len(), 1);
+        assert!(!after.banner_allowed(&after.notifications[0]));
+        first.dnd = false;
+        first.badge = NotificationBadge::new();
+        assert!(!first.banner_allowed(&first.notifications[0]));
     }
 
     #[test]

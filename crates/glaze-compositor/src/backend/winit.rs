@@ -37,6 +37,49 @@ const STATS_EVERY: Duration = Duration::from_secs(5);
 pub struct WinitData {
     pub backend: WinitGraphicsBackend<GlesRenderer>,
     pub damage_tracker: OutputDamageTracker,
+    // A session override survives a resize, even if the host scale differs.
+    scale_override: Option<f64>,
+}
+
+pub fn outputs_json(state: &State) -> serde_json::Value {
+    let Some(output) = state.output.as_ref() else {
+        return serde_json::json!([]);
+    };
+    let Some(mode) = output.current_mode() else {
+        return serde_json::json!([]);
+    };
+    serde_json::json!([{
+        "name":output.name(), "description":"Nested display", "nested":true,
+        "enabled":true, "scale":output.current_scale().fractional_scale(),
+        "modes":[{"width":mode.size.w,"height":mode.size.h,
+            "refresh":f64::from(mode.refresh)/1000.0,"current":true}]
+    }])
+}
+
+pub fn set_output(
+    state: &mut State,
+    name: &str,
+    setting: &crate::control::OutputSetting,
+    save: bool,
+) -> Result<(), String> {
+    if name != OUTPUT_NAME {
+        return Err(format!("Unknown output {name}"));
+    }
+    if save || setting.mode.is_some() || setting.position.is_some() || setting.transform.is_some() {
+        return Err("Nested displays support session scale changes only".into());
+    }
+    let Some(scale) = setting.scale.filter(|s| (0.5..=4.).contains(s)) else {
+        return Err("Scale must be between 50% and 400%".into());
+    };
+    let Some(BackendData::Winit(data)) = state.backend.as_mut() else {
+        return Err("No nested backend".into());
+    };
+    let output = state.output.as_ref().ok_or("No nested output")?;
+    data.scale_override = Some(scale);
+    output.change_current_state(None, None, Some(Scale::Fractional(scale)), None);
+    state.update_work_area();
+    state.needs_redraw = true;
+    Ok(())
 }
 
 fn monitor_refresh(window: &WinitWindow) -> Option<i32> {
@@ -150,6 +193,7 @@ pub fn init(state: &mut State, size: (i32, i32)) -> io::Result<()> {
     state.backend = Some(BackendData::Winit(Box::new(WinitData {
         backend,
         damage_tracker,
+        scale_override,
     })));
     state.update_work_area();
 
@@ -167,7 +211,12 @@ pub fn init(state: &mut State, size: (i32, i32)) -> io::Result<()> {
                 output.change_current_state(
                     Some(mode),
                     None,
-                    Some(output_scale(scale_factor)),
+                    Some(Scale::Fractional(match &state.backend {
+                        Some(BackendData::Winit(data)) => {
+                            data.scale_override.unwrap_or(scale_factor)
+                        }
+                        _ => scale_factor,
+                    })),
                     None,
                 );
                 output.set_preferred(mode);

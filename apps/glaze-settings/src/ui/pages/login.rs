@@ -1,7 +1,5 @@
-//! Login screen: choose between the distribution's LightDM GTK greeter look
-//! and Glaze's. The choice is one system file
-//! (`/etc/xdg/lightdm/lightdm-gtk-greeter.conf.d/90-glaze.conf`), written by
-//! `glaze-login-theme` through pkexec, so it needs an administrator.
+//! Login appearance follows the configured display manager. Only the
+//! packaged, administrator-authorized helper can write system settings.
 
 use std::path::{Path, PathBuf};
 
@@ -14,28 +12,20 @@ use crate::catalog::Page;
 use crate::ui::widgets::{self, Card, PageBuilder};
 use crate::ui::App;
 
-const OVERRIDE: &str = "/etc/xdg/lightdm/lightdm-gtk-greeter.conf.d/90-glaze.conf";
-const HELPER: &str = "/usr/libexec/glaze/glaze-login-theme";
-const GLAZE_PREVIEW: &str = "/usr/share/glaze/login/preview.png";
-const GREETER: &str = "lightdm-gtk-greeter";
+use crate::login::{themes, Manager, ASSETS, HELPER};
+const MARKER: &str = "# Managed by Glaze login themes";
 
-/// `greeter-session` from LightDM's config; later files win.
-fn greeter_session() -> Option<String> {
-    let mut files = vec![PathBuf::from("/etc/lightdm/lightdm.conf")];
-    if let Ok(rd) = std::fs::read_dir("/etc/lightdm/lightdm.conf.d") {
-        let mut extra: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
-        extra.sort();
-        files.extend(extra);
+fn asset(name: &str) -> PathBuf {
+    let installed = Path::new(ASSETS).join(name);
+    if installed.is_file() {
+        return installed;
     }
-    let mut found = None;
-    for f in files {
-        if let Ok(text) = std::fs::read_to_string(&f) {
-            if let Some(v) = parse_key(&text, "greeter-session") {
-                found = Some(v);
-            }
-        }
-    }
-    found
+    #[cfg(debug_assertions)]
+    return Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../data/login")
+        .join(name);
+    #[cfg(not(debug_assertions))]
+    installed
 }
 
 /// Last `key=value` in an ini text, ignoring comments.
@@ -149,99 +139,258 @@ fn greeter_mock() -> gtk::Box {
     screen
 }
 
-fn select(tiles: &[(gtk::Button, &'static str)], id: &str) {
-    for (b, i) in tiles {
-        if *i == id {
-            b.add_css_class("fs-selected");
-        } else {
-            b.remove_css_class("fs-selected");
+fn export(app: &App, name: &'static str, label: &str) -> gtk::Button {
+    let button = widgets::action_button(label);
+    let a = app.clone();
+    button.connect_clicked(move |_| {
+        let dialog = gtk::FileDialog::builder()
+            .title("Export login artwork")
+            .initial_name(format!("glaze-{name}"))
+            .modal(true)
+            .build();
+        let app = a.clone();
+        dialog.save(Some(&a.window), gio::Cancellable::NONE, move |result| {
+            let Ok(dest) = result else { return };
+            glib::spawn_future_local(async move {
+                let source = gio::File::for_path(asset(name));
+                if let Err(err) = source
+                    .copy_future(
+                        &dest,
+                        gio::FileCopyFlags::OVERWRITE,
+                        glib::Priority::DEFAULT,
+                    )
+                    .0
+                    .await
+                {
+                    app.toast_error(&err.to_string());
+                } else {
+                    app.toast("Login artwork exported", false);
+                }
+            });
+        });
+    });
+    button
+}
+
+fn apply(app: &App, backend: &'static str, choice: &str, controls: &gtk::Box) {
+    let proc = gio::Subprocess::newv(
+        &[
+            "/usr/bin/pkexec".as_ref(),
+            HELPER.as_ref(),
+            backend.as_ref(),
+            choice.as_ref(),
+        ],
+        gio::SubprocessFlags::STDERR_PIPE,
+    );
+    let Ok(proc) = proc else {
+        app.toast_error("Could not request administrator access.");
+        return;
+    };
+    controls.set_sensitive(false);
+    let weak = controls.downgrade();
+    let a = app.clone();
+    glib::spawn_future_local(async move {
+        let result = proc.communicate_utf8_future(None).await;
+        if let Some(c) = weak.upgrade() {
+            c.set_sensitive(true);
         }
+        match result {
+            Ok(_) if proc.is_successful() => {
+                if weak.upgrade().is_some() {
+                    a.rebuild(None);
+                }
+                a.toast("Saved for the next login", false);
+            }
+            Ok(_) if proc.has_exited() && proc.exit_status() == 126 => {}
+            Ok((_, err)) => a.toast_error(
+                err.as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Could not change login appearance."),
+            ),
+            Err(err) => a.toast_error(&err.to_string()),
+        }
+    });
+}
+
+fn action(
+    app: &App,
+    card: &Card,
+    button: &gtk::Button,
+    backend: &'static str,
+    choice: &'static str,
+) {
+    let weak = card.frame.downgrade();
+    let a = app.clone();
+    button.connect_clicked(move |_| {
+        if let Some(frame) = weak.upgrade() {
+            apply(&a, backend, choice, &frame)
+        }
+    });
+}
+
+fn artwork(app: &App, manager: &Manager, page: &PageBuilder) -> gtk::Button {
+    let card = Card::new("Login artwork", None);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    row.add_css_class("fs-row");
+    let picture = gtk::Picture::new();
+    picture.set_content_fit(gtk::ContentFit::Contain);
+    picture.set_size_request(152, 86);
+    picture.set_can_shrink(true);
+    picture.set_halign(gtk::Align::Start);
+    load_thumb(app, asset("background.png"), &picture);
+    row.append(&picture);
+    let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let save = export(app, "background.png", "Save background…");
+    actions.append(&save);
+    row.append(&actions);
+    card.add(&row);
+    if matches!(manager, Manager::GtkGreet) {
+        card.add(&widgets::info_row(
+            "gtkgreet",
+            "Use --background with the saved image in your greeter command.",
+        ));
     }
+    page.add(&card.frame);
+    save
 }
 
 pub fn build(app: &App) -> gtk::Widget {
     let page = PageBuilder::new(app, Page::LoginScreen);
-    let supported = greeter_session().as_deref().unwrap_or(GREETER) == GREETER
-        && Path::new(HELPER).is_file()
-        && Path::new("/usr/share/xgreeters/lightdm-gtk-greeter.desktop").is_file();
-    if !supported {
-        page.add(&widgets::empty_state(
+    let root = Path::new("/");
+    let manager = Manager::detect(root);
+    let info = Card::new("", None);
+    info.add(&widgets::info_row("Display manager", manager.label()));
+    page.add(&info.frame);
+    if manager == Manager::Gdm && Path::new("/usr/bin/gnome-control-center").is_file() {
+        let users = widgets::action_button("Open Users…");
+        users.set_valign(gtk::Align::Center);
+        let a = app.clone();
+        users.connect_clicked(move |_| {
+            if let Err(err) = gio::Subprocess::newv(
+                &[
+                    "/usr/bin/gnome-control-center".as_ref(),
+                    "system".as_ref(),
+                    "users".as_ref(),
+                ],
+                gio::SubprocessFlags::NONE,
+            ) {
+                a.toast_error(&err.to_string());
+            }
+        });
+        let row = widgets::row(
             app,
-            "lock",
-            "Not available on this system",
-            "Glaze can change the login screen when it uses the LightDM GTK greeter.",
-        ));
+            "login.style",
+            Some("Manage the accounts and profile pictures shown at sign-in."),
+            &users,
+        );
+        info.add(&row.root);
         return page.finish();
     }
-
-    let card = Card::new("Style", None);
-    let row = gtk::FlowBox::new();
-    row.add_css_class("fs-tiles");
-    row.set_selection_mode(gtk::SelectionMode::None);
-    row.set_max_children_per_line(4);
-    row.set_min_children_per_line(2);
-    row.set_halign(gtk::Align::Start);
-    row.set_homogeneous(true);
-    row.set_column_spacing(4);
-    row.set_row_spacing(4);
-    row.set_margin_start(12);
-    row.set_margin_end(12);
-    row.set_margin_bottom(10);
-    let glaze_on = Path::new(OVERRIDE).is_file();
-    let bg = distro_background();
-    let tiles: Vec<(gtk::Button, &'static str)> = vec![
-        (tile(app, &distro_name(), bg, !glaze_on), "default"),
-        (
-            tile(app, "Glaze", Some(PathBuf::from(GLAZE_PREVIEW)), glaze_on),
-            "glaze",
-        ),
-    ];
-    for (b, id) in &tiles {
-        row.append(b);
-        let a = app.clone();
-        let id: &'static str = id;
-        let all = tiles.clone();
-        b.connect_clicked(move |_| {
-            let was = if Path::new(OVERRIDE).is_file() {
-                "glaze"
-            } else {
-                "default"
-            };
-            if was == id {
-                return;
+    let Some((backend, target)) = manager.backend() else {
+        let save = artwork(app, &manager, &page);
+        app.register("login.style", &info.frame, &save);
+        return page.finish();
+    };
+    let target = Path::new(target);
+    let text = std::fs::read_to_string(target).unwrap_or_default();
+    let managed = text.lines().next() == Some(MARKER)
+        || (manager == Manager::Gtk
+            && text == include_str!("../../../../../data/login/greeter.conf"));
+    let reason = if target.exists() && !managed {
+        Some("Existing system settings are preserved. Use the exported artwork in your greeter configuration.")
+    } else if !Path::new(HELPER).is_file() || !Path::new("/usr/bin/pkexec").is_file() {
+        Some("Preview only. Applying changes requires the Glaze login helper and polkit.")
+    } else {
+        None
+    };
+    let title = match manager {
+        Manager::Sddm => "Installed theme",
+        Manager::Gtk => "Style",
+        _ => "Login background",
+    };
+    let card = Card::new(title, reason);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    row.add_css_class("fs-row");
+    let apply_btn = widgets::action_button("Apply…");
+    let reset = widgets::action_button("Use system default…");
+    apply_btn.set_valign(gtk::Align::Center);
+    reset.set_valign(gtk::Align::Center);
+    let mut focus = apply_btn.clone();
+    match manager {
+        Manager::Gtk => {
+            let system = tile(app, &distro_name(), distro_background(), !managed);
+            let glaze = tile(app, "Glaze", Some(asset("preview.png")), managed);
+            system.set_sensitive(managed && reason.is_none());
+            glaze.set_sensitive(!managed && reason.is_none());
+            row.append(&system);
+            row.append(&glaze);
+            action(app, &card, &system, backend, "default");
+            action(app, &card, &glaze, backend, "glaze");
+            focus = if managed { system } else { glaze };
+        }
+        Manager::Sddm => {
+            let names = themes(root);
+            let choices: Vec<_> = names.iter().map(String::as_str).collect();
+            let dd = gtk::DropDown::from_strings(&choices);
+            dd.set_hexpand(true);
+            if let Some(index) = names
+                .iter()
+                .position(|n| Some(n) == parse_key(&text, "Current").as_ref())
+            {
+                dd.set_selected(index as u32);
             }
-            select(&all, id);
-            let all = all.clone();
-            let a = a.clone();
-            let proc = gio::Subprocess::newv(
-                &[std::ffi::OsStr::new("pkexec"), HELPER.as_ref(), id.as_ref()],
-                gio::SubprocessFlags::STDERR_SILENCE,
-            );
-            let Ok(proc) = proc else {
-                select(&all, was);
-                a.toast_error("Couldn't change the login screen.");
-                return;
-            };
-            glib::spawn_future_local(async move {
-                let ok = proc.wait_check_future().await.is_ok();
-                if !ok {
-                    // Cancelled or refused: the file decides what is shown.
-                    let now = if Path::new(OVERRIDE).is_file() {
-                        "glaze"
-                    } else {
-                        "default"
-                    };
-                    select(&all, now);
-                    if proc.exit_status() != 126 {
-                        a.toast_error("Couldn't change the login screen.");
-                    }
+            if names.is_empty() {
+                row.append(&gtk::Label::new(Some("No themes installed")))
+            } else {
+                row.append(&dd);
+            }
+            apply_btn.set_sensitive(reason.is_none() && !names.is_empty());
+            let a = app.clone();
+            let weak = card.frame.downgrade();
+            apply_btn.connect_clicked(move |_| {
+                if let (Some(frame), Some(name)) =
+                    (weak.upgrade(), names.get(dd.selected() as usize))
+                {
+                    apply(&a, backend, &format!("theme:{name}"), &frame);
                 }
             });
-        });
+            row.append(&apply_btn);
+        }
+        _ => {
+            let preview = gtk::Picture::new();
+            preview.set_can_shrink(true);
+            preview.set_size_request(160, 90);
+            preview.set_content_fit(gtk::ContentFit::Contain);
+            preview.add_css_class("fs-login-preview");
+            load_thumb(app, asset("background.png"), &preview);
+            row.append(&preview);
+            let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            spacer.set_hexpand(true);
+            row.append(&spacer);
+            if managed {
+                row.append(&gtk::Label::new(Some("Glaze")));
+                focus = reset.clone();
+            } else if reason.is_none() {
+                action(app, &card, &apply_btn, backend, "glaze");
+                row.append(&apply_btn);
+            }
+        }
     }
-    app.register("login.style", &row, &tiles[0].0);
+    if managed && manager != Manager::Gtk {
+        action(app, &card, &reset, backend, "default");
+        reset.set_sensitive(reason.is_none());
+        row.append(&reset);
+    }
     card.add(&row);
     page.add(&card.frame);
+    if manager != Manager::Gtk || reason.is_some() {
+        let save = artwork(app, &manager, &page);
+        if reason.is_some() {
+            focus = save;
+        }
+    }
+    app.register("login.style", &card.frame, &focus);
     page.finish()
 }
 

@@ -10,7 +10,7 @@ use crate::ui::App;
 
 pub fn build(app: &App) -> gtk::Widget {
     let page = PageBuilder::new(app, Page::DefaultApps);
-    let apps = desktop_apps::scan(&desktop_apps::app_dirs());
+    let apps = app.installed_apps();
     let files = desktop_apps::mimeapps_files();
     let caches = desktop_apps::mimeinfo_caches();
     let user_file = files[0].clone();

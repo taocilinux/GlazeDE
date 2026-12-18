@@ -1,13 +1,62 @@
 #!/bin/sh
-# Switch the LightDM GTK greeter between the distribution's look and Glaze's.
-# Run as root (Settings uses pkexec). Usage: glaze-login-theme glaze|default
+# Polkit entry point. Only packaged files and installed SDDM theme IDs are
+# accepted. Never execute a greeter, change the session or restart a service.
 set -eu
-target=/etc/xdg/lightdm/lightdm-gtk-greeter.conf.d/90-glaze.conf
-case "${1:-}" in
-glaze) install -D -m 0644 /usr/share/glaze/login/greeter.conf "$target" ;;
-default) rm -f "$target" ;;
-*)
-    echo "usage: glaze-login-theme glaze|default" >&2
-    exit 2
-    ;;
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 022
+assets=/usr/share/glaze/login
+marker='# Managed by Glaze login themes'
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+case "$#" in
+    1) set -- gtk "$1" ;; # original LightDM client
+    2) ;;
+    *) exit 2 ;;
 esac
+backend=$1
+choice=$2
+case "$backend" in
+    gtk) target=/etc/xdg/lightdm/lightdm-gtk-greeter.conf.d/90-glaze.conf ;;
+    sddm) target=/etc/sddm.conf.d/99-glaze.conf ;;
+    slick) target=/etc/lightdm/slick-greeter.conf ;;
+    regreet) target=/etc/greetd/regreet.toml ;;
+    *) exit 2 ;;
+esac
+case "$choice" in
+    default) ;;
+    glaze) [ "$backend" != sddm ] || exit 2 ;;
+    theme:*)
+        [ "$backend" = sddm ] || exit 2
+        theme=${choice#theme:}
+        case "$theme" in ''|.*|*[!a-zA-Z0-9._-]*) exit 2 ;; esac
+        [ -f "/usr/share/sddm/themes/$theme/metadata.desktop" ] || fail 'Theme is not installed.'
+        if [ -f /etc/sddm.conf ] && grep -Eq '^[[:space:]]*Current[[:space:]]*=' /etc/sddm.conf; then
+            fail 'The system sddm.conf overrides theme selection.'
+        fi ;;
+    *) exit 2 ;;
+esac
+[ ! -L "$target" ] || fail 'The system configuration is a symbolic link.'
+if [ -e "$target" ]; then
+    [ -f "$target" ] || exit 1
+    if [ "$(head -n 1 "$target")" != "$marker" ]; then
+        [ "$backend" = gtk ] && cmp -s "$target" "$assets/greeter.conf" ||
+            fail 'The existing configuration is managed outside Glaze.'
+    fi
+elif [ "$choice" = default ]; then
+    exit 0
+fi
+dir=${target%/*}
+mkdir -p "$dir"
+tmp=$(mktemp -d "$dir/.glaze-XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+if [ "$choice" != default ]; then
+    echo "$marker" > "$tmp/new"
+    case "$backend" in
+        gtk) cat "$assets/greeter.conf" ;;
+        sddm) printf '[Theme]\nCurrent=%s\n' "$theme" ;;
+        slick) printf '[Greeter]\nbackground=%s/background.png\ndraw-user-backgrounds=false\n' "$assets" ;;
+        regreet) printf '[background]\npath = "%s/background.png"\nfit = "Cover"\n' "$assets" ;;
+    esac >> "$tmp/new"
+    chmod 0644 "$tmp/new"
+fi
+if [ "$choice" = default ]; then rm -f "$target"; else mv "$tmp/new" "$target"; fi

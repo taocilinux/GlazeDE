@@ -228,6 +228,7 @@ impl Mode {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Output {
+    pub nested: bool,
     pub name: String,
     pub description: String,
     pub active: bool,
@@ -291,6 +292,7 @@ pub fn parse_sway_outputs(json: &str) -> Option<Vec<Output>> {
                 let mut modes: Vec<Mode> = o.modes.iter().map(mode).collect();
                 modes.dedup();
                 Output {
+                    nested: false,
                     description: format!("{} {}", o.make, o.model).trim().to_string(),
                     name: o.name,
                     active: o.active,
@@ -369,23 +371,26 @@ pub fn glaze_set_output(name: &str, c: &OutputChange, save: bool) -> Result<(), 
     }
 }
 
+pub fn glaze_outputs() -> Option<Vec<Output>> {
+    let reply = glaze_request(&serde_json::json!({"kind":"get-outputs"})).ok()?;
+    parse_wlr_randr(&reply.get("outputs")?.to_string()).filter(|outs| !outs.is_empty())
+}
+
 pub fn probe_outputs() -> Option<(DisplayTool, Vec<Output>)> {
+    // Never configure the parent desktop through an inherited Sway socket.
+    let explicit = std::env::var_os("GLAZE_COMPOSITOR_SOCKET").is_some_and(|p| !p.is_empty());
+    if explicit || std::env::var_os("SWAYSOCK").is_none() {
+        if let Some(outputs) = glaze_outputs() {
+            return Some((DisplayTool::Glaze, outputs));
+        }
+        if explicit {
+            return None;
+        }
+    }
     if std::env::var_os("SWAYSOCK").is_some() {
         if let Some(j) = run("swaymsg", &["-t", "get_outputs", "-r"], T) {
             if let Some(o) = parse_sway_outputs(&j) {
                 return Some((DisplayTool::Sway, o));
-            }
-        }
-    }
-    if std::env::var_os("SWAYSOCK").is_none() {
-        if let Ok(r) = glaze_request(&serde_json::json!({"kind": "get-outputs"})) {
-            if let Some(o) = r
-                .get("outputs")
-                .and_then(|o| parse_wlr_randr(&o.to_string()))
-            {
-                if !o.is_empty() {
-                    return Some((DisplayTool::Glaze, o));
-                }
             }
         }
     }
@@ -415,6 +420,8 @@ struct WlrPos {
 
 #[derive(Deserialize)]
 struct WlrOutput {
+    #[serde(default)]
+    nested: bool,
     name: String,
     #[serde(default)]
     description: String,
@@ -442,6 +449,7 @@ pub fn parse_wlr_randr(json: &str) -> Option<Vec<Output>> {
                     refresh: (m.refresh * 1000.0).round() as i32,
                 };
                 Output {
+                    nested: o.nested,
                     current: o.modes.iter().find(|m| m.current).map(to),
                     modes: o.modes.iter().map(to).collect(),
                     name: o.name,
@@ -536,10 +544,10 @@ pub fn output_command(tool: DisplayTool, name: &str, c: &OutputChange) -> (Strin
 /// The change that restores `o` exactly (for the "keep these settings?" revert).
 pub fn revert_change(o: &Output) -> OutputChange {
     OutputChange {
-        mode: o.current.clone(),
+        mode: if o.nested { None } else { o.current.clone() },
         scale: Some(o.scale),
-        transform: Some(o.transform.clone()),
-        position: Some((o.x, o.y)),
+        transform: (!o.nested).then(|| o.transform.clone()),
+        position: (!o.nested).then_some((o.x, o.y)),
     }
 }
 
@@ -804,6 +812,16 @@ mod tests {
         assert_eq!(parse_lscpu(x86).0, "GenuineIntel Intel(R) Core(TM) i7");
         let generic = "CPU(s): 2\nVendor ID: ARM\nModel name: Cortex-A72\n";
         assert_eq!(parse_lscpu(generic), ("ARM Cortex-A72".into(), 2));
+    }
+
+    #[test]
+    fn nested_output_reverts_scale_only() {
+        let outputs=parse_wlr_randr(r#"[{"name":"Glaze-nested-1","nested":true,"enabled":true,"modes":[{"current":true,"width":2160,"height":1360,"refresh":119.88}],"scale":1.75}]"#).unwrap();
+        let o = &outputs[0];
+        assert_eq!(o.current.as_ref().unwrap().refresh, 119880);
+        let old = revert_change(o);
+        assert_eq!(old.scale, Some(1.75));
+        assert!(old.mode.is_none() && old.transform.is_none() && old.position.is_none());
     }
 
     #[test]

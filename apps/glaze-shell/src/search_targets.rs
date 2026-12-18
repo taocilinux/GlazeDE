@@ -4,7 +4,7 @@ use std::path::PathBuf;
 #[derive(Clone)]
 pub(super) enum Target {
     App(String),
-    Page(&'static str),
+    Page(&'static str, &'static str),
     File(PathBuf),
     Copy(String),
 }
@@ -28,13 +28,17 @@ pub(super) fn pages(query: &str) -> impl Iterator<Item = (&'static str, &'static
         ("animation", "Animation", "motion"),
         ("start-menu", "Launcher", "start menu"),
         ("default-apps", "Default apps", "browser"),
-        ("login-screen", "Login screen", "sign in"),
+        (
+            "login-screen",
+            "Login screen",
+            "sign in gdm sddm lightdm greetd greeter",
+        ),
         ("about", "About", "system information"),
     ]
     .into_iter()
     .filter(move |(_, title, keys)| {
         let hay = format!("{} {keys}", title.to_lowercase());
-        !query.is_empty() && query.split_whitespace().all(|word| hay.contains(word))
+        query.split_whitespace().all(|word| hay.contains(word))
     })
     .map(|(slug, title, _)| (slug, title))
 }

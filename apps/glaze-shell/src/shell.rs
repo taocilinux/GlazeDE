@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::surface::{Edge, KeyboardMode, Layer, LayerShell};
 use glaze_backend::{Backend, BackendEvent};
 use glaze_common::config::{Autohide, GlazeConfig, MotionStyle, PanelPosition};
 use glaze_common::config_check::{self, Loaded};
@@ -27,7 +28,6 @@ use glaze_design::texture;
 use glaze_service::registry::AppRegistry;
 use gtk4::prelude::*;
 use gtk4::{gdk, gdk_pixbuf, gio, glib};
-use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::anim::Animator;
 use crate::panel_ui::{self, Ctx, Panel};
@@ -467,7 +467,7 @@ impl Shell {
         window.add_css_class("glaze-panel-window");
         window.set_child(Some(content));
         let thickness = panel_ui::panel_thickness(ctx);
-        if !self.windowed && gtk4_layer_shell::is_supported() {
+        if !self.windowed && crate::surface::is_supported() {
             window.init_layer_shell();
             window.set_namespace(Some("glaze-panel"));
             window.set_layer(Layer::Top);
@@ -962,16 +962,21 @@ impl Shell {
     }
 
     pub fn apply_status(&self, snapshot: glaze_shell_core::status_feed::StatusSnapshot) {
-        // The feed is polled every 2 s; rebuilding the tray and the
-        // notification list each time cost redraws for nothing.
-        let same = self
-            .last_status
-            .borrow()
-            .as_ref()
-            .map(|old| format!("{old:?}") == format!("{snapshot:?}"))
-            .unwrap_or(false);
-        if same {
-            return;
+        if let Some(old) = self.last_status.borrow().as_ref() {
+            if old == &snapshot {
+                return;
+            }
+            // Do not replay existing history at startup or when DND ends.
+            if snapshot.dnd {
+                crate::toast::hide_notifications();
+            } else if !self
+                .panels
+                .borrow()
+                .iter()
+                .any(|p| p.notification_center_visible())
+            {
+                crate::toast::sync_notifications(&snapshot, old);
+            }
         }
         for p in self.panels.borrow().iter() {
             p.apply_status(&snapshot);
@@ -1076,10 +1081,12 @@ fn is_config_like(p: &Path) -> bool {
 
 fn notification_action(request: glaze_common::ipc::Request) {
     #[cfg(unix)]
-    std::thread::spawn(move || {
+    glib::spawn_future_local(async move {
         use glaze_shell_core::socket_client::{ControlClient, UnixSocketClient};
-        if let Err(e) = UnixSocketClient::new().request_expect_ok(&request) {
-            eprintln!("[glaze-shell] notification action failed: {e}");
+        if let Ok(Err(e)) =
+            gio::spawn_blocking(move || UnixSocketClient::new().request_expect_ok(&request)).await
+        {
+            crate::toast::show("Notification action failed", &e.to_string());
         }
     });
 }

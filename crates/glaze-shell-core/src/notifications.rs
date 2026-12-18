@@ -13,7 +13,7 @@
 pub const MAX_BADGE: usize = 99;
 
 /// Unread-notification state for the panel's badge.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct NotificationBadge {
     /// Ids of notifications that are not yet read, in arrival order.
     unread: Vec<String>,

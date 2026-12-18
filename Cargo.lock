@@ -1208,9 +1208,24 @@ dependencies = [
 name = "glaze-wm"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "glaze-common",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "glaze-x11"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "glaze-common",
+ "glaze-wm",
+ "libc",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "x11rb",
 ]
 
 [[package]]
@@ -3512,6 +3527,7 @@ dependencies = [
  "once_cell",
  "rustix 1.1.6",
  "x11rb-protocol",
+ "xcursor",
 ]
 
 [[package]]

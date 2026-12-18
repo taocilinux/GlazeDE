@@ -118,7 +118,7 @@ impl Page {
         match self {
             Page::Appearance => "Theme, colour, shape, paper and type for every Glaze surface.",
             Page::Wallpaper => "The picture on the desktop, per scheme and per monitor.",
-            Page::LoginScreen => "",
+            Page::LoginScreen => "Display manager and sign-in appearance.",
             Page::Animation => "How quickly and how smoothly things move.",
             Page::Taskbar => "Edge, size, buttons, sections, tray and clock.",
             Page::StartMenu => "Menu style, size and the apps pinned to it.",
@@ -258,10 +258,26 @@ use Page::*;
 pub const STATIC: &[Entry] = &[
     // Appearance
     e(
+        "appearance.rounded",
+        Appearance,
+        "Windows",
+        "Rounded corners",
+        "square radius edges",
+        Imm,
+    ),
+    e(
+        "appearance.controls_left",
+        Appearance,
+        "Windows",
+        "Window control position",
+        "settings title bar left right buttons",
+        Imm,
+    ),
+    e(
         "appearance.theme",
         Appearance,
         "Theme",
-        "Desktop theme",
+        "Preset",
         "terracotta grey gray orange green blue clay classic palette",
         Shell,
     ),
@@ -440,7 +456,7 @@ pub const STATIC: &[Entry] = &[
         LoginScreen,
         "Style",
         "Login screen",
-        "lightdm greeter sign in lock screen login theme",
+        "gdm sddm lightdm greetd regreet slick greeter sign in login theme users",
         Imm,
     ),
     // Animation
@@ -977,7 +993,10 @@ pub fn all() -> Vec<Entry> {
 }
 
 pub fn find(id: &str) -> Option<Entry> {
-    all().into_iter().find(|e| e.id == id)
+    if let Some(entry) = STATIC.iter().find(|e| e.id == id) {
+        return Some(entry.clone());
+    }
+    all().into_iter().skip(STATIC.len()).find(|e| e.id == id)
 }
 
 #[cfg(test)]

@@ -54,7 +54,9 @@ command -v cargo >/dev/null 2>&1 || die "cargo not found. Run scripts/bootstrap-
 cd "$ROOT"
 
 log "building portable workspace ($ROOT) ${PROFILE_FLAG:-(debug)}"
-cargo build --locked ${PROFILE_FLAG:+$PROFILE_FLAG} --workspace
+features=()
+if [[ "$(uname -s)" == Linux ]]; then features=(--features glaze-service/dbus); fi
+cargo build --locked ${PROFILE_FLAG:+$PROFILE_FLAG} --workspace "${features[@]}"
 
 if [[ "$WORKSPACE_ONLY" -eq 1 ]]; then
     log "skipping GTK apps (--workspace-only)"

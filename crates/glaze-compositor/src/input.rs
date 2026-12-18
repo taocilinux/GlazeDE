@@ -6,7 +6,8 @@
 
 use std::time::{Duration, Instant};
 
-use glaze_wm::{detect_zone, Key, Mods, Rect};
+pub use glaze_wm::bindings::{comp_binding, drag_zone, CompAction};
+use glaze_wm::{Key, Mods, Rect};
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
     GestureEndEvent, GestureSwipeUpdateEvent as SwipeUpdate, InputBackend, InputEvent, KeyState,
@@ -110,52 +111,6 @@ fn shortcut_keys(handle: &KeysymHandle<'_>, mods: Mods) -> impl Iterator<Item = 
     })
     .flatten();
     raw.into_iter().filter_map(key_of).chain(fallback)
-}
-
-/// Compositor bindings that mirror the Sway session's keys (sway.conf and
-/// `glaze-snap`), checked before the `glaze-wm` keymap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CompAction {
-    Snap(glaze_wm::SnapZone),
-    RestoreOrMinimize,
-    Minimize,
-    RestoreLastMinimized,
-    ToggleFullscreen,
-    SnapLayouts,
-    ToggleOverview,
-    ToggleFloating,
-    Terminal,
-    Exit,
-    Lock,
-}
-
-/// The Glaze/Sway key table (Super = Mod4).
-pub fn comp_binding(m: Mods, key: &Key) -> Option<CompAction> {
-    use glaze_wm::SnapZone::*;
-    let only_super = m.super_ && !m.ctrl && !m.alt && !m.shift;
-    let super_shift = m.super_ && m.shift && !m.ctrl && !m.alt;
-    let super_ctrl = m.super_ && m.ctrl && !m.shift && !m.alt;
-    Some(match key {
-        Key::Char('z') if only_super => CompAction::SnapLayouts,
-        Key::Space if super_ctrl => CompAction::ToggleOverview,
-        Key::Down if only_super => CompAction::RestoreOrMinimize,
-        Key::Left if super_shift => CompAction::Snap(TopLeft),
-        Key::Right if super_shift => CompAction::Snap(TopRight),
-        Key::Left if super_ctrl => CompAction::Snap(BottomLeft),
-        Key::Right if super_ctrl => CompAction::Snap(BottomRight),
-        Key::Up if super_shift => CompAction::Snap(TopHalf),
-        Key::Down if super_shift => CompAction::Snap(BottomHalf),
-        Key::Char('c') if only_super => CompAction::Snap(Center),
-        Key::Char('m') if only_super => CompAction::Minimize,
-        Key::Char('m') if super_shift => CompAction::RestoreLastMinimized,
-        Key::Char('f') if only_super => CompAction::ToggleFullscreen,
-        Key::Space if super_shift => CompAction::ToggleFloating,
-        Key::Enter if only_super => CompAction::Terminal,
-        Key::Char('t') if m.ctrl && m.alt && !m.super_ && !m.shift => CompAction::Terminal,
-        Key::Char('e') if super_shift => CompAction::Exit,
-        Key::Char('l') if only_super => CompAction::Lock,
-        _ => return None,
-    })
 }
 
 enum KeyAction {
@@ -1001,17 +956,6 @@ pub fn start_move(state: &mut State, seat: &Seat<State>, id: &str, serial: Seria
     pointer.set_grab(state, grab, serial, Focus::Clear);
 }
 
-/// Snap zone for a drag drop: halves left/right, quarters in the corners,
-/// top edge = maximise. The bottom edge (the taskbar) does not snap.
-pub fn drag_zone(p: (i32, i32), work_area: Rect) -> Option<glaze_wm::SnapZone> {
-    use glaze_wm::SnapZone;
-    match detect_zone(p, work_area)? {
-        SnapZone::TopHalf => Some(SnapZone::Maximize),
-        SnapZone::BottomHalf => None,
-        z => Some(z),
-    }
-}
-
 fn update_snap_preview(state: &mut State, id: &str, window_rect: Rect) {
     let p = state.pointer_location;
     let zone = drag_zone((p.x as i32, p.y as i32), state.wm.work_area());
@@ -1213,12 +1157,13 @@ impl PointerGrab<State> for MoveGrab {
                 .filter(|a| !a.is_done(now))
                 .map(|a| a.sample(now).rect)
                 .unwrap_or_else(|| RectF::from(entry.rest.unwrap_or(self.start)));
-            entry.anim = None;
-            entry.morph = None;
             if source.w != f64::from(rect.w) || source.h != f64::from(rect.h) {
                 let from = source.shifted(delta.x, delta.y);
                 let anim = WindowAnim::unsnap(from, rect, now, &data.motion);
-                entry.anim = (!anim.is_done(now)).then_some(anim);
+                entry.start_resize(anim, entry.insets(&data.wm), data.backend.as_mut(), now);
+            } else {
+                entry.anim = None;
+                entry.morph = None;
             }
         } else if let Some(anim) = entry.anim.as_mut().filter(|a| a.kind == AnimKind::Unsnap) {
             anim.follow_drag(rect);

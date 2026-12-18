@@ -42,7 +42,10 @@ type ThemedIcon = (glib::WeakRef<gtk::Image>, &'static str, i32, IconTone);
 /// Runs after every successful change.
 pub type ChangeHook = Box<dyn Fn(&App)>;
 
+type IconKey = (&'static str, i32, IconTone);
+type AppCatalog = (std::time::Instant, Rc<Vec<crate::desktop_apps::App>>);
 pub struct AppInner {
+    icon_cache: RefCell<HashMap<IconKey, gdk::Texture>>,
     pub store: RefCell<Store>,
     pub window: gtk::ApplicationWindow,
     provider: gtk::CssProvider,
@@ -61,6 +64,8 @@ pub struct AppInner {
     /// Suppresses control handlers while pages are (re)built or synced.
     pub building: Cell<bool>,
     current: Cell<Page>,
+    controls: gtk::Box,
+    control_slots: [gtk::Box; 2],
     undo_btn: gtk::Button,
     reset_btn: gtk::Button,
     toast_revealer: gtk::Revealer,
@@ -75,7 +80,12 @@ pub struct AppInner {
     /// Callbacks run after any successful change (keep previews in sync).
     pub on_change: RefCell<Vec<ChangeHook>>,
     pub thumbs: RefCell<HashMap<String, gdk::Texture>>,
-    page_built: RefCell<HashMap<Page, gtk::Widget>>,
+    thumb_queue:
+        RefCell<std::collections::VecDeque<(std::path::PathBuf, glib::WeakRef<gtk::Picture>)>>,
+    loading_thumb: Cell<bool>,
+    built: Cell<Option<Page>>,
+    saved_views: RefCell<HashMap<Page, (f64, bool)>>,
+    installed: RefCell<Option<AppCatalog>>,
     /// Watches the config directory for changes made by others (the shell,
     /// `glaze-settings --set`, an editor) and keeps the window in sync.
     monitor: RefCell<Option<gio::FileMonitor>>,
@@ -86,7 +96,7 @@ pub struct AppInner {
     system_amoled: Cell<Option<bool>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IconTone {
     Ink,
     Secondary,
@@ -202,8 +212,8 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     let window = gtk::ApplicationWindow::builder()
         .application(gapp)
         .title("Settings")
-        .default_width(1120)
-        .default_height(740)
+        .default_width(960)
+        .default_height(680)
         .build();
     window.add_css_class("fs-window");
     window.set_icon_name(Some("glaze-settings"));
@@ -220,19 +230,33 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     header.add_css_class("fs-headerbar");
     let title = gtk::Label::new(Some("Settings"));
     title.add_css_class("fs-app-title");
-    header.set_title_widget(Some(&title));
+    let control_slots = [
+        gtk::Box::new(gtk::Orientation::Horizontal, 0),
+        gtk::Box::new(gtk::Orientation::Horizontal, 0),
+    ];
+    header.pack_start(&control_slots[1]);
+    let gear = gtk::Image::from_icon_name("preferences-system-symbolic");
+    gear.set_margin_start(9);
+    gear.set_margin_end(8);
+    header.pack_start(&gear);
+    header.pack_start(&title);
+    header.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
     let undo_btn = widgets::action_button("Undo");
     undo_btn.set_sensitive(false);
-    header.pack_start(&undo_btn);
+    undo_btn.set_icon_name("edit-undo-symbolic");
     let reset_btn = widgets::action_button("Reset section…");
-    header.pack_end(&wincontrols::build(&window, &header));
+    let controls = wincontrols::build(&window, &header);
+    control_slots[0].append(&controls);
+    header.pack_end(&control_slots[0]);
+    reset_btn.set_icon_name("view-refresh-symbolic");
     header.pack_end(&reset_btn);
+    header.pack_end(&undo_btn);
     window.set_titlebar(Some(&header));
 
     // ---- sidebar -----------------------------------------------------------
     let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
     sidebar.add_css_class("fs-sidebar");
-    sidebar.set_size_request(200, -1);
+    sidebar.set_size_request(224, -1);
     let search = gtk::SearchEntry::new();
     search.add_css_class("fs-search");
     search.set_max_width_chars(16);
@@ -335,6 +359,8 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
         advanced: RefCell::new(HashMap::new()),
         building: Cell::new(false),
         current: Cell::new(opts.page.unwrap_or(Page::Appearance)),
+        controls,
+        control_slots,
         undo_btn: undo_btn.clone(),
         reset_btn: reset_btn.clone(),
         toast_revealer,
@@ -343,15 +369,26 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
         toast_timer: RefCell::new(None),
         tokens: RefCell::new(tokens),
         icons: RefCell::new(Vec::new()),
+        icon_cache: RefCell::new(HashMap::new()),
         previews: RefCell::new(Vec::new()),
         preview_from: Cell::new(None),
         on_change: RefCell::new(Vec::new()),
         thumbs: RefCell::new(HashMap::new()),
-        page_built: RefCell::new(HashMap::new()),
+        thumb_queue: RefCell::default(),
+        loading_thumb: Cell::new(false),
+        built: Cell::new(None),
+        saved_views: RefCell::new(HashMap::new()),
+        installed: RefCell::new(None),
         monitor: RefCell::new(None),
         monitor_timer: RefCell::new(None),
         system_scheme: Cell::new(crate::colourscheme::last_applied()),
         system_amoled: Cell::new(None),
+    });
+    let weak = Rc::downgrade(&app);
+    window.connect_scale_factor_notify(move |_| {
+        if let Some(app) = weak.upgrade() {
+            app.recolor_icons();
+        }
     });
     app.watch_config();
     // Migrate the settings-0.2 sidecar `scheme_mode` into config.toml,
@@ -397,21 +434,17 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     // Bring other toolkits in line with Glaze's scheme (no-op when they match).
     app.sync_system_scheme();
 
-    // Sidebar rows, grouped like the Windows 2000 Control Panel.
     for cat in Category::ALL {
-        let heading = gtk::Label::new(Some(cat.title()));
-        heading.add_css_class("fs-sidebar-heading");
-        heading.set_halign(gtk::Align::Start);
-        // A plain, non-focusable row: GtkListBox headers did not paint their
-        // label in this layout.
-        let hrow = gtk::ListBoxRow::new();
-        hrow.set_selectable(false);
-        hrow.set_activatable(false);
-        hrow.set_can_focus(false);
-        hrow.add_css_class("fs-nav-heading");
-        hrow.set_child(Some(&heading));
-        hrow.set_accessible_role(gtk::AccessibleRole::Heading);
-        nav.append(&hrow);
+        if cat != Category::Personalise {
+            let divider = gtk::ListBoxRow::new();
+            divider.update_property(&[gtk::accessible::Property::Label(cat.title())]);
+            divider.set_selectable(false);
+            divider.set_activatable(false);
+            divider.set_focusable(false);
+            divider.add_css_class("fs-nav-heading");
+            divider.set_child(Some(&gtk::Separator::new(gtk::Orientation::Horizontal)));
+            nav.append(&divider);
+        }
         for p in Page::ALL.into_iter().filter(|p| p.category() == cat) {
             let row = gtk::ListBoxRow::new();
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -431,13 +464,16 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
         }
     }
 
-    // Pages are built lazily (`ensure_page`) the first time they are shown:
-    // several probe the system (wpctl, nmcli, upower, .desktop scans), and
-    // building all of them before the first frame took ~4 s on the VM.
-    for p in Page::ALL {
-        let placeholder = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        stack.add_named(&placeholder, Some(p.slug()));
-    }
+    // GTK needs the previous child until the slide finishes. Keep only the
+    // current page and the search list after that, even after rapid navigation.
+    let weak = Rc::downgrade(&app);
+    stack.connect_transition_running_notify(move |stack| {
+        if !stack.is_transition_running() {
+            if let Some(app) = weak.upgrade() {
+                app.prune_pages();
+            }
+        }
+    });
 
     // ---- wiring ------------------------------------------------------------
     {
@@ -602,15 +638,20 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
                 if in_order_list {
                     return glib::Propagation::Proceed;
                 }
-                let idx = Page::ALL
+                let pages = a.nav_rows.borrow();
+                let idx = pages
                     .iter()
-                    .position(|p| *p == a.current.get())
-                    .unwrap_or(0) as i32;
-                let next = if k == gdk::Key::Up { idx - 1 } else { idx + 1 };
-                if let Some(p) = Page::ALL.get(next.rem_euclid(Page::ALL.len() as i32) as usize) {
-                    a.show_page(*p);
-                    a.focus_first_control();
-                }
+                    .position(|(p, _, _)| *p == a.current.get())
+                    .unwrap_or(0);
+                let next = if k == gdk::Key::Up {
+                    idx + pages.len() - 1
+                } else {
+                    idx + 1
+                };
+                let p = pages[next % pages.len()].0;
+                drop(pages);
+                a.show_page(p);
+                a.focus_first_control();
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
@@ -693,6 +734,15 @@ impl AppInner {
     /// Re-emit CSS for the current configuration (the window is its own live
     /// preview) and recolour ink glyphs.
     pub fn apply_style(&self) {
+        let left = self
+            .extra("appearance.controls_left")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let slot = &self.control_slots[usize::from(left)];
+        if self.controls.parent().as_ref() != Some(slot.upcast_ref()) {
+            self.control_slots[usize::from(!left)].remove(&self.controls);
+            slot.append(&self.controls);
+        }
         let cfg = self.cfg();
         let (tokens, _, _) = glaze_common::config_check::load_tokens(&effective_for_window(&cfg));
         let inputs = StyleInputs {
@@ -714,8 +764,15 @@ impl AppInner {
         };
         self.stack.set_transition_duration(ms.min(150));
         self.toast_revealer.set_transition_duration(ms);
+        let old = self.tokens.borrow();
+        let recolor = old.palette.ink != tokens.palette.ink
+            || old.palette.text_secondary != tokens.palette.text_secondary;
+        drop(old);
         *self.tokens.borrow_mut() = tokens;
-        self.recolor_icons();
+        if recolor {
+            self.icon_cache.borrow_mut().clear();
+            self.recolor_icons();
+        }
         self.previews.borrow_mut().retain(|w| match w.upgrade() {
             Some(d) => {
                 d.queue_draw();
@@ -735,14 +792,20 @@ impl AppInner {
         .to_hex()
     }
 
-    fn render_icon(&self, name: &str, size: i32, tone: IconTone) -> Option<gdk::Texture> {
+    fn render_icon(&self, name: &'static str, size: i32, tone: IconTone) -> Option<gdk::Texture> {
         let svg = crate::assets::icon(name)?;
         let scale = self.window.scale_factor().max(1);
         let px = size * scale;
+        let key = (name, px, tone);
+        if let Some(image) = self.icon_cache.borrow().get(&key) {
+            return Some(image.clone());
+        }
         let svg = crate::assets::colored(svg, &self.tone_hex(tone))
             .replacen("width=\"24\"", &format!("width=\"{px}\""), 1)
             .replacen("height=\"24\"", &format!("height=\"{px}\""), 1);
-        gdk::Texture::from_bytes(&glib::Bytes::from_owned(svg.into_bytes())).ok()
+        let image = gdk::Texture::from_bytes(&glib::Bytes::from_owned(svg.into_bytes())).ok()?;
+        self.icon_cache.borrow_mut().insert(key, image.clone());
+        Some(image)
     }
 
     /// An ink glyph that follows the theme (recoloured on every style change).
@@ -845,13 +908,46 @@ impl AppInner {
         self.advanced.borrow_mut().insert(page, expander.clone());
     }
 
-    fn build_page(self: &Rc<Self>, p: Page) -> gtk::Widget {
-        let w = pages::build(self, p);
-        self.page_built.borrow_mut().insert(p, w.clone());
-        w
+    pub fn installed_apps(&self) -> Rc<Vec<crate::desktop_apps::App>> {
+        let mut cache = self.installed.borrow_mut();
+        if let Some((time, apps)) = cache.as_ref() {
+            if time.elapsed() < Duration::from_secs(30) {
+                return apps.clone();
+            }
+        }
+        let apps = Rc::new(crate::desktop_apps::scan(&crate::desktop_apps::app_dirs()));
+        *cache = Some((std::time::Instant::now(), apps.clone()));
+        apps
     }
 
-    /// Rebuild every page from the store (after undo, reset or import) and
+    fn prune_pages(&self) {
+        if self.stack.is_transition_running() || self.building.get() {
+            return;
+        }
+        for p in Page::ALL {
+            if self.built.get() != Some(p) {
+                if let Some(w) = self.stack.child_by_name(p.slug()) {
+                    self.stack.remove(&w);
+                }
+            }
+        }
+    }
+
+    fn release_page(&self) {
+        self.rows.borrow_mut().clear();
+        self.scrollers.borrow_mut().clear();
+        self.on_change.borrow_mut().clear();
+        self.advanced.borrow_mut().clear();
+        self.thumbs.borrow_mut().clear();
+        self.thumb_queue.borrow_mut().clear();
+        self.icons
+            .borrow_mut()
+            .retain(|(w, ..)| w.upgrade().is_some());
+        self.previews.borrow_mut().retain(|w| w.upgrade().is_some());
+        self.built.set(None);
+    }
+
+    /// Rebuild the active page from the store (after undo, reset or import) and
     /// put focus back on `refocus` when given.
     pub fn rebuild(self: &Rc<Self>, refocus: Option<&'static str>) {
         self.building.set(true);
@@ -863,27 +959,19 @@ impl AppInner {
             .get(&visible)
             .map(|s| s.vadjustment().value())
             .unwrap_or(0.0);
-        self.rows.borrow_mut().clear();
-        self.scrollers.borrow_mut().clear();
-        self.on_change.borrow_mut().clear();
-        let old_advanced = self.advanced.take();
-        let old: Vec<(Page, gtk::Widget)> = self
-            .page_built
+        let expanded = self
+            .advanced
             .borrow()
-            .iter()
-            .map(|(p, w)| (*p, w.clone()))
-            .collect();
+            .get(&visible)
+            .is_some_and(gtk::Expander::is_expanded);
+        self.release_page();
         let tr = self.stack.transition_duration();
         self.stack.set_transition_duration(0);
-        for (p, w) in old {
-            let nw = self.build_page(p);
-            if old_advanced.get(&p).is_some_and(gtk::Expander::is_expanded) {
-                if let Some(section) = self.advanced.borrow().get(&p) {
-                    section.set_expanded(true);
-                }
+        self.ensure_page(visible);
+        if expanded {
+            if let Some(section) = self.advanced.borrow().get(&visible) {
+                section.set_expanded(true);
             }
-            self.stack.remove(&w);
-            self.stack.add_named(&nw, Some(p.slug()));
         }
         self.stack
             .set_visible_child_name(view.as_deref().unwrap_or(visible.slug()));
@@ -910,41 +998,66 @@ impl AppInner {
         self.refresh_banner();
     }
 
-    /// Build page `p` if it has not been built yet (replacing its placeholder).
-    pub fn ensure_page(self: &Rc<Self>, p: Page) {
-        if self.page_built.borrow().contains_key(&p) {
+    // Store navigation state separately so returning to a page restores
+    // scroll and Advanced without retaining that page's controls or textures.
+    fn ensure_page(self: &Rc<Self>, p: Page) {
+        if self.built.get() == Some(p) {
             return;
         }
-        let tr = self.stack.transition_duration();
         let was_building = self.building.replace(true);
-        let t0 = std::time::Instant::now();
-        let w = self.build_page(p);
+        if let Some(old) = self.built.get() {
+            let scroll = self
+                .scrollers
+                .borrow()
+                .get(&old)
+                .map_or(0., |s| s.vadjustment().value());
+            let expanded = self
+                .advanced
+                .borrow()
+                .get(&old)
+                .is_some_and(gtk::Expander::is_expanded);
+            self.saved_views
+                .borrow_mut()
+                .insert(old, (scroll, expanded));
+            self.release_page();
+        }
+        if let Some(stale) = self.stack.child_by_name(p.slug()) {
+            self.stack.remove(&stale);
+        }
+        let start = std::time::Instant::now();
+        let w = pages::build(self, p);
+        self.built.set(Some(p));
+        self.stack.add_named(&w, Some(p.slug()));
+        if let Some((scroll, expanded)) = self.saved_views.borrow_mut().remove(&p) {
+            if let Some(section) = self.advanced.borrow().get(&p) {
+                section.set_expanded(expanded);
+            }
+            if scroll > 0. {
+                if let Some(scroller) = self.scrollers.borrow().get(&p) {
+                    let weak = scroller.downgrade();
+                    glib::idle_add_local_once(move || {
+                        if let Some(s) = weak.upgrade() {
+                            s.vadjustment().set_value(scroll);
+                        }
+                    });
+                }
+            }
+        }
+        self.building.set(was_building);
         if std::env::var_os("GLAZE_SETTINGS_TRACE").is_some() {
             eprintln!(
                 "[glaze-settings] built page {} in {} ms",
                 p.slug(),
-                t0.elapsed().as_millis()
+                start.elapsed().as_millis()
             );
         }
-        if let Some(old) = self.stack.child_by_name(p.slug()) {
-            let visible = self.stack.visible_child_name();
-            self.stack.set_transition_duration(0);
-            self.stack.remove(&old);
-            self.stack.add_named(&w, Some(p.slug()));
-            if let Some(v) = visible {
-                self.stack.set_visible_child_name(&v);
-            }
-            self.stack.set_transition_duration(tr);
-        } else {
-            self.stack.add_named(&w, Some(p.slug()));
-        }
-        self.building.set(was_building);
     }
 
     pub fn show_page(self: &Rc<Self>, p: Page) {
         self.ensure_page(p);
         self.current.set(p);
         self.stack.set_visible_child_name(p.slug());
+        self.prune_pages();
         self.building.set(true);
         if let Some((_, row, _)) = self.nav_rows.borrow().iter().find(|(q, _, _)| *q == p) {
             self.nav.select_row(Some(row));

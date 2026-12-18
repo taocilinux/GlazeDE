@@ -39,13 +39,23 @@ impl SessionPlan {
         vars.insert("GLAZE_SESSION".into(), "1".into());
         vars.insert("GLAZE_COMPOSITOR_BACKEND".into(), backend.to_string());
 
-        // Toolkit cooperation so GTK/Qt/Electron/Firefox prefer Wayland.
-        vars.insert("QT_QPA_PLATFORM".into(), "wayland;xcb".into());
-        vars.insert("GDK_BACKEND".into(), "wayland,x11".into());
-        vars.insert("MOZ_ENABLE_WAYLAND".into(), "1".into());
-        vars.insert("ELECTRON_OZONE_PLATFORM_HINT".into(), "auto".into());
-        vars.insert("SDL_VIDEODRIVER".into(), "wayland,x11".into());
-        vars.insert("CLUTTER_BACKEND".into(), "wayland".into());
+        if backend == "x11" {
+            // Xorg session (glaze-x11): every toolkit on X11, and the shell
+            // writes its layer windows as `_GLAZE_LAYER` properties.
+            vars.insert("XDG_SESSION_TYPE".into(), "x11".into());
+            vars.insert("QT_QPA_PLATFORM".into(), "xcb".into());
+            vars.insert("GDK_BACKEND".into(), "x11".into());
+            vars.insert("SDL_VIDEODRIVER".into(), "x11".into());
+            vars.insert("GLAZE_X11_LAYER".into(), "1".into());
+        } else {
+            // Toolkit cooperation so GTK/Qt/Electron/Firefox prefer Wayland.
+            vars.insert("QT_QPA_PLATFORM".into(), "wayland;xcb".into());
+            vars.insert("GDK_BACKEND".into(), "wayland,x11".into());
+            vars.insert("MOZ_ENABLE_WAYLAND".into(), "1".into());
+            vars.insert("ELECTRON_OZONE_PLATFORM_HINT".into(), "auto".into());
+            vars.insert("SDL_VIDEODRIVER".into(), "wayland,x11".into());
+            vars.insert("CLUTTER_BACKEND".into(), "wayland".into());
+        }
 
         SessionPlan {
             vars,
@@ -177,6 +187,17 @@ pub fn default_components_with(
                 .with_args(["--backend".to_string(), "udev".to_string()])
                 .no_respawn()
                 .provides_wayland(),
+        ),
+        // glaze-session starts and restarts glaze-x11 itself (see
+        // `run`); xss-lock locks through it before suspend.
+        "x11" => comps.push(
+            Component::new("xss-lock", "xss-lock")
+                .with_args([
+                    "--".to_string(),
+                    "glaze-x11".to_string(),
+                    "lock".to_string(),
+                ])
+                .no_respawn(),
         ),
         _ => {}
     }
@@ -774,6 +795,29 @@ impl Supervisor {
         events
     }
 
+    /// Start a component that exited again. False if it is unknown, still
+    /// running, or fails to spawn.
+    pub fn restart(&mut self, name: &str) -> bool {
+        let Some(r) = self.running.iter_mut().find(|r| r.spec.name == name) else {
+            return false;
+        };
+        if r.child.is_some() {
+            return false;
+        }
+        match spawn_child(&r.spec, &self.env) {
+            Ok(child) => {
+                r.child = Some(child);
+                r.restarts += 1;
+                r.started_at = Instant::now();
+                true
+            }
+            Err(e) => {
+                eprintln!("glaze-session: cannot restart '{name}': {e}");
+                false
+            }
+        }
+    }
+
     /// True when at least one component is still running.
     pub fn any_running(&self) -> bool {
         self.running.iter().any(|r| r.child.is_some())
@@ -825,6 +869,19 @@ pub struct ComponentStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn x11_plan_puts_toolkits_on_x11() {
+        let plan = SessionPlan::build(Some("t".into()), "x11");
+        assert_eq!(plan.vars["XDG_SESSION_TYPE"], "x11");
+        assert_eq!(plan.vars["GDK_BACKEND"], "x11");
+        assert_eq!(plan.vars["QT_QPA_PLATFORM"], "xcb");
+        assert_eq!(plan.vars["GLAZE_X11_LAYER"], "1");
+        assert!(!plan.vars.contains_key("MOZ_ENABLE_WAYLAND"));
+        let comps = default_components("x11");
+        assert!(comps.iter().any(|c| c.name == "xss-lock"));
+        assert!(!comps.iter().any(|c| c.name == "glaze-compositor"));
+    }
 
     #[test]
     fn a_reused_socket_name_counts_as_new() {

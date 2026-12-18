@@ -1,6 +1,6 @@
 # Example shareable theme: darker ember accent, roomier bar, thicker strokes.
 [meta]
-name = "Orange"
+name = "Ember"
 schema = 1
 base = "clay"
 author = "Glaze"

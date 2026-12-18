@@ -387,7 +387,7 @@ impl ThemeTokens {
              .glaze-popover button.glaze-menu-item.glaze-confirm {{ background-color: @glaze_accent; color: @glaze_accent_text; }}\n\
              .glaze-user {{ color: @glaze_text_secondary; }}\n\
              .glaze-popover scrollbar, .glaze-popover scrollbar.vertical {{ background: none; border: none; }}\n\
-             .glaze-popover scrollbar slider {{ background-color: @glaze_border; min-width: 4px; border-radius: 2px; border: none; }}\n\
+             .glaze-popover scrollbar slider {{ background-color: @glaze_border; min-width: 4px; min-height: 4px; margin: 0; border-radius: 2px; border: none; }}\n\
              popover.glaze-popover.glaze-calendar-popover > contents {{ background: none; border: none; box-shadow: none; padding: 0; }}\n\
              .glaze-popover calendar {{ background: none; border: none; color: @glaze_text_primary; }}\n\
              .glaze-popover calendar > grid > label.today {{ background-color: @glaze_accent; color: @glaze_accent_text; border-radius: {r}px; }}\n\
@@ -423,7 +423,10 @@ impl ThemeTokens {
              entry.glaze-run-entry:focus-within {{ border-color: @glaze_accent; }}\n\
              .glaze-popover checkbutton check, .glaze-popover checkbutton radio {{ background: @glaze_surface; border: {sw} solid @glaze_border; \
              box-shadow: none; color: @glaze_accent_text; -gtk-icon-source: none; }}\n\
-             .glaze-popover checkbutton radio:checked {{ background: @glaze_accent; border-color: @glaze_accent; }}\n",
+             .glaze-popover scale slider {{ min-width: 16px; min-height: 16px; margin: -6px; background: @glaze_surface_raised; border: 1px solid @glaze_border; }}\n\
+             .glaze-popover scale highlight, .glaze-popover switch:checked {{ background: @glaze_accent; }}\n\
+             .glaze-popover scale slider:hover {{ border-color: @glaze_accent; }}\n\
+             .glaze-popover checkbutton check:checked, .glaze-popover checkbutton radio:checked {{ background: @glaze_accent; border-color: @glaze_accent; }}\n",
             rl = mr,
             rs = (r - 1).max(0),
             strip_dark = if self.scheme == ColorScheme::Dark && flat {
@@ -647,16 +650,60 @@ impl ThemeTokens {
              .glaze-start-tiles {{ padding: 8px 16px 16px 12px; }}\n\
              .glaze-tile-group {{ font-size: {fs:.2}pt; color: @glaze_text_primary; margin: 10px 2px 8px 2px; }}\n\
              .glaze-start-pane button.glaze-tile {{ border-radius: 0; padding: 6px; border: {sw} solid transparent; \
-             transition: transform {micro}ms {ease}, border-color {micro}ms {ease}, box-shadow {micro}ms {ease}; }}\n\
-             .glaze-start-pane button.glaze-tile:hover {{ transform: translateY(-2px); \
+             transition: border-color {micro}ms {ease}, box-shadow {micro}ms {ease}; }}\n\
+             .glaze-start-pane button.glaze-tile:hover {{ \
              border-color: alpha(@glaze_ink, 0.25); box-shadow: 0 2px 0 0 alpha(@glaze_ink, 0.12); }}\n\
-             .glaze-start-pane button.glaze-tile:active {{ transform: scale(0.97); }}\n\
-             .glaze-start-pane button.glaze-tile.glaze-tile-accent {{ background-color: @glaze_accent; color: @glaze_accent_text; }}\n\
-             .glaze-start-pane button.glaze-tile.glaze-tile-ink {{ background-color: mix(@glaze_ink, @glaze_surface_raised, 0.15); color: @glaze_surface_raised; }}\n\
+             .glaze-start-pane button.glaze-tile:active {{ background-image: none; box-shadow: inset 0 0 0 2px alpha(currentColor, 0.4); }}\n\
+             .glaze-start-pane button.glaze-tile.glaze-tile-accent {{ background: @glaze_surface_sunken; color: @glaze_text_primary; }}\n\
+             .glaze-start-pane button.glaze-tile.glaze-tile-ink {{ background: alpha(@glaze_ink,0.09); color: @glaze_text_primary; }}\n\
              .glaze-start-pane button.glaze-tile.glaze-tile-paper {{ background-color: @glaze_surface_sunken; color: @glaze_text_primary; }}\n\
              .glaze-tile-name {{ font-size: {ss:.2}pt; margin: 0 2px 0 2px; color: inherit; }}\n",
             ss = ty.small_size_pt + 0.5,
         ));
+
+        css.push_str("
+            .glaze-panel menubutton.glaze-tray-button > button { padding: 0 4px; }
+            .glaze-panel menubutton.glaze-tray-button > button:hover,
+            .glaze-panel menubutton.glaze-tray-button > button:checked { background: alpha(@glaze_ink, 0.09); }
+            popover.glaze-tray-popup > contents { padding: 0; }
+            .glaze-tray-popup separator { background: @glaze_border; min-height: 1px; }
+            .glaze-quick-title { font-weight: 600; }
+            .glaze-quick .glaze-radio { background: alpha(@glaze_ink, 0.06); border-radius: 5px; padding: 4px 10px 4px 5px; }
+            .glaze-quick button.glaze-control-icon { padding: 0; min-width: 28px; min-height: 28px; border-radius: 4px; color: @glaze_ink; }
+            .glaze-quick button.glaze-control-icon:hover { background: alpha(@glaze_ink, 0.10); }
+            .glaze-quick button.glaze-control-icon:active { background: alpha(@glaze_ink, 0.16); }
+            .glaze-quick switch { background: alpha(@glaze_ink, 0.23); border: none; box-shadow: none; min-width: 36px; min-height: 20px; border-radius: 12px; }
+            .glaze-quick switch:checked { background: @glaze_accent; }
+            .glaze-quick switch slider { background: white; border: none; box-shadow: none; margin: 2px; min-width: 16px; min-height: 16px; border-radius: 10px; }
+            .glaze-quick scale { padding: 8px; }
+            .glaze-quick scale trough, .glaze-quick scale highlight { margin: 0; min-width: 0; min-height: 4px; border-radius: 2px; border: none; box-shadow: none; }
+            .glaze-quick scale trough { background: alpha(@glaze_ink, 0.22); }
+            .glaze-quick scale slider { background: @glaze_ink; min-width: 12px; min-height: 12px; margin: -4px; border-radius: 8px; border: none; box-shadow: none; }
+            .glaze-quick scale slider:hover { background: @glaze_accent; }
+        ");
+
+        css.push_str("
+            .glaze-start-search.compact-search { padding: 4px 8px; }
+            .glaze-start-search.compact-search .glaze-start-letter-label { margin: 1px 4px; }
+            .glaze-start-search.compact-search button.search-tab { min-height: 24px; padding: 0 5px; }
+            .glaze-start-search .glaze-start-letter-label { font-weight: 600; color: @glaze_text_primary; }
+            .glaze-start-search list.search-hits, .glaze-start-search list.search-hits > row {
+              background: transparent; color: @glaze_text_primary; border: none; box-shadow: none;
+            }
+            .glaze-start-search list.search-hits > row { min-height: 42px; padding: 0 10px; }
+            .glaze-start-search list.search-hits > row:hover, .glaze-start-search button.search-tile:hover { background: alpha(@glaze_ink,0.1); }
+            .glaze-start-search list.search-hits > row:selected, .glaze-start-search button.search-tile.glaze-selected {
+              background: @glaze_accent_soft; color: @glaze_accent_soft_text; box-shadow: inset 3px 0 @glaze_accent;
+            }
+            .glaze-start-search list.search-hits > row label { color: inherit; }
+            .glaze-start-search button.search-tab { padding: 0 14px; min-height: 34px; border-radius: 0; color: @glaze_text_secondary; }
+            .glaze-start-search button.search-tab:hover { background: alpha(@glaze_ink,0.06); }
+            .glaze-start-search button.search-tab:checked { color: @glaze_ink; box-shadow: inset 0 -2px @glaze_accent; }
+            .glaze-start-search button.search-tile { padding: 14px 5px; border-radius: 3px; background: alpha(@glaze_ink,0.06); }
+            .glaze-start-search .search-preview { padding: 24px 14px 14px; background: @glaze_surface; border: 1px solid @glaze_border; }
+            .glaze-start-search .search-heading { font-size: 1.12em; font-weight: 600; }
+            .glaze-start-search .glaze-search { border-radius: 0; min-height: 38px; }
+        ");
 
         if opts.focus_rings {
             css.push_str(

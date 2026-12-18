@@ -115,6 +115,19 @@ struct Notifications {
 #[allow(clippy::too_many_arguments)]
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
+    #[zbus(signal)]
+    async fn action_invoked(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        id: u32,
+        key: &str,
+    ) -> zbus::Result<()>;
+    #[zbus(signal)]
+    async fn notification_closed(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        id: u32,
+        reason: u32,
+    ) -> zbus::Result<()>;
+
     /// `Notify`.
     fn notify(
         &self,
@@ -127,7 +140,9 @@ impl Notifications {
         hints: HashMap<String, zbus::zvariant::Value<'_>>,
         expire_timeout: i32,
     ) -> u32 {
+        let mut state = lock_state(&self.state);
         let request = NotifyRequest {
+            silent: state.dnd,
             app_name: app_name.to_string(),
             app_icon: app_icon.to_string(),
             summary: summary.to_string(),
@@ -137,26 +152,19 @@ impl Notifications {
             expire_timeout,
             replaces_id,
         };
-        lock_state(&self.state)
-            .notifications_mut()
-            .notify(request, now_unix())
+        state.notifications_mut().notify(request, now_unix())
     }
 
     /// `CloseNotification`.
     fn close_notification(&self, id: u32) {
-        lock_state(&self.state)
-            .notifications_mut()
-            .close_notification(id);
+        lock_state(&self.state).dismiss(id, 3);
     }
 
     /// `GetCapabilities`.
     fn get_capabilities(&self) -> Vec<String> {
-        lock_state(&self.state)
-            .notifications
-            .get_capabilities()
-            .into_iter()
-            .map(str::to_string)
-            .collect()
+        let mut caps = lock_state(&self.state).notifications.get_capabilities();
+        caps.push("actions");
+        caps.into_iter().map(str::to_string).collect()
     }
 
     /// `GetServerInformation` → `(name, vendor, version, spec_version)`.
@@ -173,17 +181,53 @@ impl Notifications {
 ///
 /// The history is the one already inside `state` (default capacity 64), so the
 /// adapter adds no second store.
-pub fn start_notification_server(state: Arc<Mutex<ServiceState>>) -> Result<Connection, DbusError> {
-    let conn = Connection::session().map_err(|e| DbusError::Bus(e.to_string()))?;
+pub fn start_notification_server(
+    state: Arc<Mutex<ServiceState>>,
+) -> Result<Arc<Connection>, DbusError> {
+    let conn = Arc::new(Connection::session().map_err(|e| DbusError::Bus(e.to_string()))?);
     if !claim_exclusive(&conn, NOTIFICATIONS_BUS_NAME)? {
         return Err(DbusError::NameTaken(format!(
             "{NOTIFICATIONS_BUS_NAME} is already owned by another daemon; \
              Glaze will not double-claim it"
         )));
     }
+    use crate::ipc_server::NotificationEvent;
+    let (tx, rx) = std::sync::mpsc::channel();
     conn.object_server()
-        .at(NOTIFICATIONS_OBJECT_PATH, Notifications { state })
+        .at(
+            NOTIFICATIONS_OBJECT_PATH,
+            Notifications {
+                state: state.clone(),
+            },
+        )
         .map_err(|e| DbusError::Export(e.to_string()))?;
+    lock_state(&state).notification_events = Some(tx);
+    // Never block the service state mutex while delivering a D-Bus signal.
+    let weak = Arc::downgrade(&conn);
+    std::thread::spawn(move || {
+        for event in rx {
+            let Some(sender) = weak.upgrade() else { break };
+            let result = match event {
+                NotificationEvent::Action(id, key) => sender.emit_signal(
+                    None::<&str>,
+                    NOTIFICATIONS_OBJECT_PATH,
+                    NOTIFICATIONS_BUS_NAME,
+                    "ActionInvoked",
+                    &(id, key),
+                ),
+                NotificationEvent::Closed(id, reason) => sender.emit_signal(
+                    None::<&str>,
+                    NOTIFICATIONS_OBJECT_PATH,
+                    NOTIFICATIONS_BUS_NAME,
+                    "NotificationClosed",
+                    &(id, reason),
+                ),
+            };
+            if let Err(e) = result {
+                eprintln!("glaze-service: notification signal failed: {e}");
+            }
+        }
+    });
     Ok(conn)
 }
 

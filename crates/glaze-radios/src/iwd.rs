@@ -82,7 +82,7 @@ impl Service {
         Ok(())
     }
 
-    pub(super) async fn iwd_state(&self) -> Result<State, String> {
+    pub(super) async fn iwd_state(&self, details: bool) -> Result<State, String> {
         let result = self
             .call(
                 "/",
@@ -117,7 +117,7 @@ impl Service {
             available: true,
         };
         let mut devices = vec![];
-        if enabled && ifaces.contains_key(STATION) {
+        if details && enabled && ifaces.contains_key(STATION) {
             let ordered = self
                 .call(path, STATION, "GetOrderedNetworks", None, 4000)
                 .await?;
@@ -315,7 +315,7 @@ fn standalone_iwd_round_trip() {
         let mut service = Service { bus, name: NM };
         service.choose_wifi().await.unwrap();
         assert_eq!(service.name, IWD);
-        let radio = service.state().await.unwrap().radio.unwrap();
+        let radio = service.power().await.unwrap().unwrap();
         service.set_enabled(&radio, false).await.unwrap();
         assert!(!service.state().await.unwrap().radio.unwrap().enabled);
         service.set_enabled(&radio, true).await.unwrap();
