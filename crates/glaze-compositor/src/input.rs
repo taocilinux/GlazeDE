@@ -536,10 +536,7 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
         if let Some(hit) = surface_at(WindowSurfaceType::POPUP | subsurfaces) {
             return Some(hit);
         }
-        let resizable = !state
-            .wm
-            .get(id)
-            .is_some_and(|w| w.maximized || w.fullscreen);
+        let resizable = state.wm.can_drag(id) && !state.wm.get(id).is_some_and(|w| w.maximized);
         let frame_hit = geometry.frame_hit(pos, resizable);
         if let Some(part @ FramePart::Button(_)) = frame_hit {
             return Some(Under::Frame(id.to_owned(), part));
@@ -914,6 +911,9 @@ fn focus_layer_if_interactive(state: &mut State, surface: &WlSurface, serial: Se
 /// Start an interactive move of window `id` (title bar drag or client
 /// `xdg_toplevel.move`).
 pub fn start_move(state: &mut State, seat: &Seat<State>, id: &str, serial: Serial) {
+    if !state.wm.can_drag(id) {
+        return;
+    }
     let Some(pointer) = seat.get_pointer() else {
         return;
     };
@@ -933,7 +933,7 @@ pub fn start_move(state: &mut State, seat: &Seat<State>, id: &str, serial: Seria
     };
     // A maximized window may itself have been snapped. Prefer the
     // original free size in that case. A click alone must not detach it.
-    let start = if managed.maximized || state.wm.is_tiled(id) || managed.restore.is_some() {
+    let start = if managed.maximized || managed.restore.is_some() {
         let p = start_data.location;
         let free = managed.restore.unwrap_or(managed.stacking);
         let rel = ((p.x - f64::from(rest.x)) / f64::from(rest.w.max(1))).clamp(0.0, 1.0);
@@ -968,12 +968,7 @@ fn update_snap_preview(state: &mut State, id: &str, window_rect: Rect) {
         state.snap_preview = None;
         return;
     };
-    let area = state.wm.work_area();
-    let target = if zone == glaze_wm::SnapZone::Maximize {
-        area
-    } else {
-        glaze_wm::geometry::snap_zone(zone, area, crate::wm::SNAP_GAP)
-    };
+    let target = state.wm.snap_target(id, zone);
     let now = state.now();
     // Grow from the previous preview, or out of the dragged window.
     let from = match &state.snap_preview {
@@ -992,6 +987,9 @@ fn update_snap_preview(state: &mut State, id: &str, window_rect: Rect) {
 
 /// Start an interactive resize.
 pub fn start_resize(state: &mut State, seat: &Seat<State>, id: &str, edges: Edges, serial: Serial) {
+    if !state.wm.can_drag(id) {
+        return;
+    }
     let Some(pointer) = seat.get_pointer() else {
         return;
     };
@@ -1130,6 +1128,13 @@ impl PointerGrab<State> for MoveGrab {
         event: &MotionEvent,
     ) {
         data.pointer_location = event.location;
+        if !data.wm.can_drag(&self.id) {
+            data.frame_cursor = None;
+            data.snap_preview = None;
+            data.resizing = None;
+            handle.motion(data, None, event);
+            return;
+        }
         data.frame_cursor = Some(CursorIcon::Grabbing);
         handle.motion(data, None, event);
         let delta = event.location - self.start_data.location;
@@ -1168,7 +1173,7 @@ impl PointerGrab<State> for MoveGrab {
         } else if let Some(anim) = entry.anim.as_mut().filter(|a| a.kind == AnimKind::Unsnap) {
             anim.follow_drag(rect);
         }
-        data.wm.set_stacking_geometry(&self.id, rect);
+        data.wm.drag_geometry(&self.id, rect);
         data.apply_layout(false);
         update_snap_preview(data, &self.id, rect);
     }
@@ -1184,8 +1189,8 @@ impl PointerGrab<State> for MoveGrab {
             // Drop onto an edge or corner: snap there (Win7-style Aero snap).
             let p = data.pointer_location;
             data.snap_preview = None;
-            if let Some(zone) =
-                drag_zone((p.x as i32, p.y as i32), data.wm.work_area()).filter(|_| self.moved)
+            if let Some(zone) = drag_zone((p.x as i32, p.y as i32), data.wm.work_area())
+                .filter(|_| self.moved && data.wm.can_drag(&self.id))
             {
                 info!(id = %self.id, ?zone, "drag snap");
                 data.wm.snap(&self.id, zone);
@@ -1212,6 +1217,13 @@ impl PointerGrab<State> for ResizeGrab {
         event: &MotionEvent,
     ) {
         data.pointer_location = event.location;
+        if !data.wm.can_drag(&self.id) {
+            data.frame_cursor = None;
+            data.snap_preview = None;
+            data.resizing = None;
+            handle.motion(data, None, event);
+            return;
+        }
         data.frame_cursor = Some(resize_cursor(self.edges));
         data.resizing = Some((self.id.clone(), self.edges));
         handle.motion(data, None, event);
@@ -1235,8 +1247,7 @@ impl PointerGrab<State> for ResizeGrab {
         if self.edges.bottom {
             h = (s.h + dy).max(MIN_OUTER_H);
         }
-        data.wm
-            .set_stacking_geometry(&self.id, Rect::new(x, y, w, h));
+        data.wm.drag_geometry(&self.id, Rect::new(x, y, w, h));
         data.apply_layout(false);
     }
 

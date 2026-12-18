@@ -21,6 +21,8 @@ Last reviewed 17 December 2026. Done means verified locally. Release status is t
 
 | Issue | Fix and checks |
 | --- | --- |
+| Dragging a tile left new apps without a neighbour | Block pointer moves and free resizes of tiles. Tested Settings with title and Super drags, then opened Chromium and Foot and toggled floating in nested Glaze. |
+| Side snap rebounded when Settings could not fit | Respect client minimum sizes in snap targets and previews. Settings collapses its sidebar on narrow surfaces. Sampled both edges through the transition at 2160 × 1360 and verified that they settled at the midpoint without reversing. Also checked drag snap and a delayed client. |
 | Restore and edge snap briefly enlarged the window | Keep the previous texture during shrink and hold the destination until the client responds. Reproduced and checked both transitions with Settings paused in nested Glaze. |
 | Quick Settings obscured the clock | Shared taskbar popup placement with the calendar and notifications. Checked in nested Glaze. |
 | Power mode moved the sliders while loading | Reserved the picker’s height. Verified with a three-second mock delay. |

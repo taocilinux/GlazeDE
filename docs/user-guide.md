@@ -293,7 +293,10 @@ glaze-session status
 
 ## Native desktop shortcuts
 
-- Press **Ctrl+Super+Space** or swipe up with three fingers for Task View. Drag a window onto a desktop thumbnail to move it. Drag the thumbnails to reorder desktops. Four desktops are always available. Using the last one creates another, up to nine.
+- **Super+T** toggles tiling. Normal windows join the layout as they open. Use **Super+Shift+Space** to float a tile before dragging or resizing it, then press it again to rejoin the layout.
+
+- Press **Ctrl+Super+Space** or swipe up with three fingers for Task View. Drag a window onto a desktop thumbnail to move it. Drag the thumbnails to reorder desktops. Glaze starts with four desktops and adds a spare when you use the last one, up to nine.
+- Click **+** to create and select a desktop. Click **×** on a desktop thumbnail to remove it. Open windows move to the desktop on its left, or to the next one if you remove the first desktop. After a manual change, you control the desktop count for the rest of the session. At least one desktop stays open.
 - Press **Super+Tab** or **Super+Shift+Tab** to switch desktops, or swipe horizontally with three fingers.
 - Press **Super+Z** or right-click a Glaze maximise button to pick a half or quarter. When you choose a half or drag to a side edge, select a companion window to fill the other half. Escape dismisses the picker.
 - Open the network, volume or battery icon for **Quick Settings**. Toggle Wi-Fi and Bluetooth or use the links below the sliders to open Settings. Wi-Fi supports NetworkManager and standalone iwd. Audio uses `wpctl`, brightness uses `brightnessctl`, and power modes appear when `powerprofilesctl` offers multiple profiles.

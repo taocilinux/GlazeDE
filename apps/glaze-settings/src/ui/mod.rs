@@ -434,6 +434,7 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     // Bring other toolkits in line with Glaze's scheme (no-op when they match).
     app.sync_system_scheme();
 
+    let mut category_labels = Vec::new();
     for cat in Category::ALL {
         if cat != Category::Personalise {
             let divider = gtk::ListBoxRow::new();
@@ -453,6 +454,7 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
             l.set_hexpand(true);
             l.set_xalign(0.0);
             b.append(&l);
+            category_labels.push((l, row.clone(), p.title()));
             let count = gtk::Label::new(None);
             count.add_css_class("fs-nav-count");
             count.set_visible(false);
@@ -463,6 +465,43 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
             app.nav_rows.borrow_mut().push((p, row, count));
         }
     }
+
+    // On a half-width desktop keep the controls usable and move search to
+    // the title bar. Use the surface width so child requisitions cannot
+    // repeatedly toggle the layout at the breakpoint.
+    let adaptive_search = app.search.clone();
+    window.connect_realize(move |window| {
+        let Some(surface) = window.surface() else {
+            return;
+        };
+        let compact = Cell::new(false);
+        let sidebar = sidebar.clone();
+        let header = header.clone();
+        let search = adaptive_search.clone();
+        let labels = category_labels.clone();
+        surface.connect_layout(move |_, width, _| {
+            let narrow = width < 760;
+            if compact.replace(narrow) == narrow {
+                return;
+            }
+            let focused = search.has_focus() || search.focus_child().is_some();
+            sidebar.set_width_request(if narrow { 68 } else { 224 });
+            for (label, row, name) in &labels {
+                label.set_visible(!narrow);
+                row.set_tooltip_text(narrow.then_some(*name));
+            }
+            if narrow {
+                sidebar.remove(&search);
+                header.pack_start(&search);
+            } else {
+                header.remove(&search);
+                sidebar.prepend(&search);
+            }
+            if focused {
+                search.grab_focus();
+            }
+        });
+    });
 
     // GTK needs the previous child until the slide finishes. Keep only the
     // current page and the search list after that, even after rapid navigation.

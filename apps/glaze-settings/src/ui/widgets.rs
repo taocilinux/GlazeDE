@@ -43,13 +43,15 @@ impl PageBuilder {
         clamp.set_hexpand(true);
         clamp.append(&content);
         let scroller = gtk::ScrolledWindow::new();
-        scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        // Let the window narrow before the sidebar switches to icons.
+        // Oversized controls remain reachable even on very small outputs.
+        scroller.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
         let viewport = gtk::Viewport::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
         viewport.set_scroll_to_focus(true);
         viewport.set_child(Some(&clamp));
         scroller.set_child(Some(&viewport));
         // Centre a column of at most 880 px: the horizontal adjustment's
-        // page size is the scroller's width (also with policy Never).
+        // page size is the scroller's width.
         {
             let c = clamp.clone();
             scroller.hadjustment().connect_page_size_notify(move |adj| {

@@ -125,6 +125,7 @@ impl State {
             self.hide_toplevel(i, &id);
             return;
         }
+        self.update_snap_minimum(i, &id);
         // The client resized itself (or answered a configure): remember its
         // size while stacking, and keep the frame glued to the geometry.
         let insets = self.windows[i].insets(&self.wm);

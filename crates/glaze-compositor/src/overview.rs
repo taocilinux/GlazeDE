@@ -12,6 +12,8 @@ use crate::anim::{durations, Easing, Tween};
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Hit {
     Workspace(u32),
+    AddDesktop,
+    RemoveDesktop(u32),
     Window(String),
     Close(String),
     Background,
@@ -20,10 +22,76 @@ pub(crate) enum Hit {
 struct Layout {
     area: Rect,
     strip: Vec<Rect>,
+    add: Option<Rect>,
     cards: Vec<(WindowInfo, Rect)>,
 }
 
 const TITLE: i32 = 27;
+
+struct Label {
+    text: String,
+    width: i32,
+    color: Rgba,
+    buffer: MemoryRenderBuffer,
+}
+
+/// Reuse uploaded labels during gestures. Bound the cache across output
+/// resizes, changing desktop counts and theme switches.
+#[derive(Default)]
+pub(crate) struct Labels(std::cell::RefCell<Vec<Label>>);
+
+impl Labels {
+    fn buffer(
+        &self,
+        text: &str,
+        width: i32,
+        color: Rgba,
+        font: Option<&ab_glyph::FontVec>,
+    ) -> Option<MemoryRenderBuffer> {
+        let mut labels = self.0.borrow_mut();
+        if let Some(label) = labels
+            .iter()
+            .find(|l| l.text == text && l.width == width && l.color == color)
+        {
+            return Some(label.buffer.clone());
+        }
+        let mut canvas = crate::frame::Canvas::new(width, TITLE);
+        if text == "×" {
+            let x = f64::from(width) / 2.;
+            canvas.line((x - 4., 9.), (x + 4., 17.), 1.6, color);
+            canvas.line((x + 4., 9.), (x - 4., 17.), 1.6, color);
+        } else {
+            crate::frame::draw_text_px(
+                &mut canvas,
+                font?,
+                text,
+                7.,
+                18.,
+                (width - 14) as f32,
+                13.,
+                color,
+            );
+        }
+        let buffer = MemoryRenderBuffer::from_slice(
+            &canvas.data,
+            Fourcc::Argb8888,
+            (width, TITLE),
+            1,
+            Transform::Normal,
+            None,
+        );
+        if labels.len() >= 24 {
+            labels.remove(0);
+        }
+        labels.push(Label {
+            text: text.to_owned(),
+            width,
+            color,
+            buffer: buffer.clone(),
+        });
+        Some(buffer)
+    }
+}
 
 pub(crate) fn progress(state: &State) -> f64 {
     if let Some((_, p)) = state.overview_drag {
@@ -69,17 +137,40 @@ fn card_rect(state: &State, id: &str, target: Rect, progress: f64) -> Rect {
     fit_window(source, target, progress)
 }
 
+fn desktop_strip(area: Rect, count: u32) -> (Vec<Rect>, Option<Rect>) {
+    let can_add = count < crate::wm::MAX_DESKTOPS;
+    let count = count.max(1) as i32;
+    let gap = (area.w / (count + 2) / 6).clamp(2, 12);
+    let h = (area.h / 6).clamp(1, 102);
+    let button = (area.w / 10).clamp(24, 44).min(h);
+    let extra = if can_add { button + gap } else { 0 };
+    let cell = ((area.w - gap * (count + 1) - extra) / count).clamp(1, 146);
+    let x = area.x + (area.w - (cell + gap) * count + gap - extra) / 2;
+    let y = area.y + 12;
+    let strip = (0..count)
+        .map(|i| Rect::new(x + i * (cell + gap), y, cell, h))
+        .collect();
+    // Give the add button the same vertical travel as the thumbnails.
+    let add = can_add.then(|| Rect::new(x + count * (cell + gap), y, button, h));
+    (strip, add)
+}
+
+fn add_rect(slot: Rect, progress: f64) -> Rect {
+    let r = strip_rect(slot, progress);
+    Rect::new(r.x, r.y + (r.h - r.w) / 2, r.w, r.w)
+}
+
+fn remove_rect(r: Rect) -> Rect {
+    let size = 26.min(r.w - 4).min(r.h / 2).max(1);
+    Rect::new(r.right() - size - 2, r.y + 2, size, size)
+}
+
 impl Layout {
     fn new(state: &State, workspace: u32) -> Self {
         let area = state.wm.work_area();
         let gap = 12;
-        let count = state.wm.workspace_count().max(1) as i32;
-        let cell = ((area.w - gap * (count + 1)) / count).clamp(1, 146);
-        let strip_h = (area.h / 6).clamp(1, 102);
-        let strip_x = area.x + (area.w - (cell + gap) * count + gap) / 2;
-        let strip = (0..count)
-            .map(|i| Rect::new(strip_x + i * (cell + gap), area.y + gap, cell, strip_h))
-            .collect();
+        let (strip, add) = desktop_strip(area, state.wm.workspace_count());
+        let strip_h = strip[0].h;
         let mut windows: Vec<_> = state
             .wm
             .window_infos()
@@ -119,7 +210,12 @@ impl Layout {
             })
             .collect();
         cards.sort_by_key(|(w, _)| std::cmp::Reverse(state.entry_for_id(&w.id)));
-        Self { area, strip, cards }
+        Self {
+            area,
+            strip,
+            add,
+            cards,
+        }
     }
 }
 
@@ -138,12 +234,17 @@ pub(crate) fn hit(state: &State) -> Hit {
     let p = state.pointer_location;
     let inside = |r: &Rect| r.contains_point(p.x.floor() as i32, p.y.floor() as i32);
     let progress = progress(state);
-    if let Some(i) = layout
-        .strip
-        .iter()
-        .position(|r| inside(&strip_rect(*r, progress)))
-    {
-        return Hit::Workspace(i as u32);
+    if layout.add.is_some_and(|r| inside(&add_rect(r, progress))) {
+        return Hit::AddDesktop;
+    }
+    for (i, r) in layout.strip.iter().enumerate() {
+        let rect = strip_rect(*r, progress);
+        if inside(&rect) {
+            if layout.strip.len() > 1 && dragging(state).is_none() && inside(&remove_rect(rect)) {
+                return Hit::RemoveDesktop(i as u32);
+            }
+            return Hit::Workspace(i as u32);
+        }
     }
     for (w, target) in layout.cards {
         let r = card_rect(state, &w.id, target, progress);
@@ -261,6 +362,17 @@ pub(crate) fn click(state: &mut State, pressed: bool) {
         return;
     }
     match target {
+        Hit::AddDesktop => {
+            if let Some(index) = state.wm.add_desktop() {
+                state.apply_layout(false);
+                crate::workspace_slide::select(state, index);
+            }
+        }
+        Hit::RemoveDesktop(index) => {
+            if state.wm.remove_desktop(index) {
+                state.apply_layout(false);
+            }
+        }
         Hit::Close(id) => {
             state.close_window(&id);
         }
@@ -306,31 +418,16 @@ pub(crate) fn elements(
         )
     };
     let label = |renderer: &mut GlesRenderer, out: &mut Vec<_>, text: &str, r: Rect| {
-        let Some(font) = state.title_font.as_ref() else {
-            return;
-        };
         if r.w < 12 || r.h < 17 {
             return;
         }
-        let mut canvas = crate::frame::Canvas::new(r.w, TITLE);
-        crate::frame::draw_text_px(
-            &mut canvas,
-            font,
-            text,
-            7.0,
-            18.0,
-            (r.w - 14) as f32,
-            13.0,
-            palette.text,
-        );
-        let buffer = MemoryRenderBuffer::from_slice(
-            &canvas.data,
-            Fourcc::Argb8888,
-            (r.w, TITLE),
-            1,
-            Transform::Normal,
-            None,
-        );
+        let Some(buffer) =
+            state
+                .overview_labels
+                .buffer(text, r.w, palette.text, state.title_font.as_ref())
+        else {
+            return;
+        };
         if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(
             renderer,
             phys((f64::from(r.x) - off.0, f64::from(r.y) - off.1), scale).to_f64(),
@@ -398,6 +495,23 @@ pub(crate) fn elements(
             );
         }
     }
+    if let Some(slot) = layout.add {
+        let r = add_rect(slot, progress);
+        let hot = hovered(r) && slide.is_none() && drag.is_none();
+        let color = if hot { palette.accent } else { palette.text };
+        let x = r.x + r.w / 2;
+        let y = r.y + r.h / 2;
+        let arm = (r.w / 4).min(9);
+        paint(out, Rect::new(x - arm, y - 1, arm * 2, 2), color, 1.0);
+        paint(out, Rect::new(x - 1, y - arm, 2, arm * 2), color, 1.0);
+        paint(out, inset(r, 1), palette.title_bg, 1.0);
+        paint(
+            out,
+            r,
+            if hot { palette.accent } else { palette.stroke },
+            1.0,
+        );
+    }
     for (i, rect) in layout.strip.iter().copied().enumerate() {
         let rect = strip_rect(rect, progress);
         let ws = i as u32;
@@ -410,7 +524,24 @@ pub(crate) fn elements(
                 1.0,
             );
         }
-        label(renderer, out, &format!("Desktop {}", i + 1), rect);
+        let mut title = rect;
+        if layout.strip.len() > 1 && drag.is_none() {
+            let button = remove_rect(rect);
+            if hovered(button) && slide.is_none() {
+                paint(out, inset(button, 2), palette.accent, 0.28);
+            }
+            label(renderer, out, "×", button);
+            title.w = button.x - rect.x;
+            if title.w < 24 {
+                title = Rect::new(rect.x, button.bottom(), rect.w, TITLE);
+            }
+        }
+        let name = if title.w >= 86 {
+            format!("Desktop {}", i + 1)
+        } else {
+            (i + 1).to_string()
+        };
+        label(renderer, out, &name, title);
         if let Some(recent) = state
             .wm
             .windows()
@@ -425,9 +556,9 @@ pub(crate) fn elements(
                 &recent.id,
                 Rect::new(
                     rect.x + 6,
-                    rect.y + TITLE,
+                    title.y + TITLE,
                     (rect.w - 12).max(0),
-                    (rect.h - TITLE - 6).max(0),
+                    (rect.bottom() - title.y - TITLE - 6).max(0),
                 ),
                 scale,
                 off,
@@ -623,6 +754,28 @@ pub(super) fn thumbnail(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_controls_fit_and_follow_strip_motion() {
+        for width in [320, 480, 1024, 1920] {
+            let area = Rect::new(40, 20, width, 600);
+            for count in 1..=crate::wm::MAX_DESKTOPS {
+                let (strip, add) = desktop_strip(area, count);
+                assert_eq!(strip.len(), count as usize);
+                assert_eq!(add.is_some(), count < crate::wm::MAX_DESKTOPS);
+                for rect in &strip {
+                    assert!(area.contains(rect));
+                    assert!(rect.contains(&remove_rect(*rect)));
+                }
+                if let Some(slot) = add {
+                    let button = add_rect(slot, 1.);
+                    assert!(area.contains(&button));
+                    assert!(strip.last().unwrap().right() < button.x);
+                    assert!(add_rect(slot, 0.).bottom() <= area.y);
+                }
+            }
+        }
+    }
+
     #[test]
     fn flyout_starts_at_unclipped_window_and_preserves_aspect() {
         let window = Rect::new(-60, 34, 800, 400);
