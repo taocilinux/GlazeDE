@@ -67,7 +67,7 @@ pub fn load_cover(path: &Path, out_w: u32, out_h: u32) -> Option<Pixmap> {
     let px = src.data_mut();
     match info.pixel_format {
         jpeg_decoder::PixelFormat::RGB24 => {
-            for (i, c) in data.chunks_exact(3).enumerate() {
+            for (i, c) in data.as_chunks::<3>().0.iter().enumerate() {
                 px[i * 4..i * 4 + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
             }
         }

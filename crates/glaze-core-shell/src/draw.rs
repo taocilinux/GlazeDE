@@ -210,6 +210,7 @@ impl Painter {
     }
 
     /// Draw one line with its top-left at `(x, y)`, clipped to `max_w`.
+    #[allow(clippy::too_many_arguments)]
     pub fn text(
         &mut self,
         pm: &mut Pixmap,

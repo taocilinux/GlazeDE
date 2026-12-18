@@ -267,9 +267,8 @@ pub fn strip_field_codes(exec: &str) -> String {
     let mut it = exec.chars().peekable();
     while let Some(c) = it.next() {
         if c == '%' {
-            match it.next() {
-                Some('%') => out.push('%'),
-                _ => {}
+            if it.next() == Some('%') {
+                out.push('%');
             }
         } else {
             out.push(c);
@@ -319,6 +318,12 @@ fn hash_of<T: Hash>(t: &T) -> u64 {
     h.finish()
 }
 
+#[cfg(not(unix))]
+fn local_clock() -> (String, String) {
+    (String::new(), String::new())
+}
+
+#[cfg(unix)]
 fn local_clock() -> (String, String) {
     let t = unsafe { libc::time(std::ptr::null_mut()) };
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
