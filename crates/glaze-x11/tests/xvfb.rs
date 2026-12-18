@@ -58,8 +58,12 @@ impl Drop for X {
             let _ = wm.kill();
             let _ = wm.wait();
         }
-        let _ = self.xvfb.kill();
-        let _ = self.xvfb.wait();
+        // SIGTERM, so Xvfb removes its /tmp/.X<n>-lock and socket (SIGKILL
+        // left hundreds of stale locks that later runs collided with).
+        unsafe { libc::kill(self.xvfb.id() as i32, libc::SIGTERM) };
+        if self.xvfb.wait().is_err() {
+            let _ = self.xvfb.kill();
+        }
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -79,7 +83,13 @@ impl X {
             eprintln!("Xvfb not installed: skipping");
             return None;
         }
-        let n = 40 + (std::process::id() % 300) * 4 + NEXT.fetch_add(1, Ordering::SeqCst);
+        // A free display: skip numbers another server (or a stale lock) holds.
+        let n = loop {
+            let n = 40 + (std::process::id() % 300) * 16 + NEXT.fetch_add(1, Ordering::SeqCst);
+            if !std::path::Path::new(&format!("/tmp/.X{n}-lock")).exists() {
+                break n;
+            }
+        };
         let display = format!(":{n}");
         let dir = std::env::temp_dir().join(format!("glaze-x11-test-{n}"));
         let _ = std::fs::remove_dir_all(&dir);
