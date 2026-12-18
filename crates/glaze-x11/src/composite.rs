@@ -359,13 +359,11 @@ impl Comp {
 
     // --- animation hooks (called from Glaze::apply) ---------------------------
 
+    /// Something still needs frames. A finished animation counts until a
+    /// paint has drawn its end state and dropped it: sampling it just before
+    /// the end and then stopping left windows at 99% opacity for good.
     pub fn animating(&self) -> bool {
-        let now = self.now();
-        !self.ghosts.is_empty()
-            || self
-                .wins
-                .iter()
-                .any(|w| w.anim.is_some_and(|a| !a.is_done(now)))
+        !self.ghosts.is_empty() || self.wins.iter().any(|w| w.anim.is_some())
     }
 
     /// A window appears: open, restore from the taskbar, or slide in.
