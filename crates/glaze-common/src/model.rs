@@ -228,3 +228,109 @@ pub struct ShellStatus {
     pub app_count: usize,
     pub window_count: usize,
 }
+
+/// Remember only the windows hidden by Show Desktop, separately per desktop.
+#[derive(Default)]
+pub struct ShowDesktop(std::collections::HashMap<u32, Vec<String>>);
+
+impl ShowDesktop {
+    pub fn toggle(
+        &mut self,
+        workspace: u32,
+        windows: &[WindowInfo],
+        mut change: impl FnMut(&str, bool) -> bool,
+    ) {
+        let here = || windows.iter().filter(|w| w.workspace == Some(workspace));
+        if let Some(ids) = self.0.remove(&workspace) {
+            let mut restored = false;
+            for id in ids {
+                // Sway removes minimized windows from their workspace. The
+                // remembered ID still ties them to the desktop that hid them.
+                if windows.iter().any(|w| {
+                    w.id == id
+                        && w.minimized
+                        && (w.workspace.is_none() || w.workspace == Some(workspace))
+                }) {
+                    restored |= change(&id, false);
+                }
+            }
+            if restored {
+                return;
+            }
+        }
+        let mut visible: Vec<_> = here().filter(|w| !w.minimized).collect();
+        // Preserve stacking order and restore focus last.
+        visible.sort_by_key(|w| w.focused);
+        let ids: Vec<_> = visible
+            .into_iter()
+            .filter(|w| change(&w.id, true))
+            .map(|w| w.id.clone())
+            .collect();
+        if !ids.is_empty() {
+            self.0.insert(workspace, ids);
+        }
+    }
+}
+
+#[test]
+fn show_desktop_is_local_and_skips_moved_and_already_hidden_windows() {
+    let mut action = ShowDesktop::default();
+    let mut windows: Vec<WindowInfo> = serde_json::from_str(r#"[{"id":"a","title":"","workspace":0,"focused":true},{"id":"b","title":"","workspace":0},{"id":"c","title":"","workspace":0,"minimized":true},{"id":"d","title":"","workspace":1}]"#).unwrap();
+    let mut calls = Vec::new();
+    let mut record = |id: &str, hide| {
+        calls.push((id.to_string(), hide));
+        true
+    };
+    action.toggle(0, &windows, &mut record);
+    windows[0].minimized = true;
+    windows[1].minimized = true;
+    windows[1].workspace = Some(1);
+    action.toggle(1, &windows, &mut record);
+    action.toggle(0, &windows, &mut record);
+    assert_eq!(
+        calls,
+        [
+            ("b".into(), true),
+            ("a".into(), true),
+            ("d".into(), true),
+            ("a".into(), false)
+        ]
+    );
+}
+
+#[test]
+fn show_desktop_restores_scratchpad_windows_on_their_original_workspace() {
+    let mut action = ShowDesktop::default();
+    let mut windows: Vec<WindowInfo> = serde_json::from_str(
+        r#"[
+            {"id":"a","title":"","workspace":0},
+            {"id":"b","title":"","workspace":1},
+            {"id":"already-hidden","title":"","minimized":true}
+        ]"#,
+    )
+    .unwrap();
+    let mut calls = Vec::new();
+    let mut record = |id: &str, hide| {
+        calls.push((id.to_string(), hide));
+        true
+    };
+
+    action.toggle(0, &windows, &mut record);
+    windows[0].workspace = None;
+    windows[0].minimized = true;
+    action.toggle(1, &windows, &mut record);
+    windows[1].workspace = None;
+    windows[1].minimized = true;
+    action.toggle(1, &windows, &mut record);
+    action.toggle(0, &windows, &mut record);
+
+    assert_eq!(
+        calls,
+        [
+            ("a".into(), true),
+            ("b".into(), true),
+            ("b".into(), false),
+            ("a".into(), false),
+        ]
+    );
+}

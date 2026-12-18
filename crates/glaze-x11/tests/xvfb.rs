@@ -3,6 +3,7 @@
 #![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -127,12 +128,29 @@ impl X {
     }
 
     fn start_wm(&mut self) {
+        self.start_wm_with_terminal(None);
+    }
+
+    fn start_wm_with_terminal(&mut self, terminal: Option<&str>) {
         let log = std::fs::File::create(self.dir.join("wm.log")).unwrap();
-        let wm = Command::new(env!("CARGO_BIN_EXE_glaze-x11"))
+        let mut wm = Command::new(env!("CARGO_BIN_EXE_glaze-x11"));
+        match terminal {
+            Some(command) => wm.env("TERMINAL", command),
+            None => wm.env_remove("TERMINAL"),
+        };
+        let wm = wm
             .env("DISPLAY", &self.display)
             .env("GLAZE_COMPOSITOR_SOCKET", &self.sock)
             .env("XDG_RUNTIME_DIR", &self.dir)
             .env("GLAZE_LOG", "debug")
+            .env(
+                "PATH",
+                std::env::join_paths(
+                    std::iter::once(self.dir.clone())
+                        .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+                )
+                .unwrap(),
+            )
             .stderr(log)
             .spawn()
             .unwrap();
@@ -255,6 +273,30 @@ impl X {
 
     fn managed(&self, win: Window) -> bool {
         self.root_prop("_NET_CLIENT_LIST").contains(&win)
+    }
+
+    fn input_focus(&self) -> Window {
+        self.conn.get_input_focus().unwrap().reply().unwrap().focus
+    }
+
+    fn set_layer_keyboard(&self, win: Window, keyboard: &str) {
+        let spec = serde_json::json!({"namespace": "test-panel", "keyboard": keyboard});
+        self.conn
+            .change_property8(
+                PropMode::REPLACE,
+                win,
+                atom(&self.conn, "_GLAZE_LAYER"),
+                AtomEnum::STRING,
+                spec.to_string().as_bytes(),
+            )
+            .unwrap();
+        self.conn.flush().unwrap();
+    }
+
+    fn mock_program(&self, name: &str, script: &str) {
+        let path = self.dir.join(name);
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
 }
 
@@ -453,6 +495,8 @@ fn workspaces_and_minimise_over_the_socket() {
             != MapState::VIEWABLE
     });
     assert_eq!(x.prop(w, "WM_STATE").first(), Some(&3), "iconic");
+    // An error lets the panel show its window list instead of a native overview.
+    assert_eq!(x.request(r#"{"kind":"toggle-overview"}"#)["kind"], "error");
     let r = x.request(&format!(r#"{{"kind":"restore-window","id":"{id}"}}"#));
     assert_eq!(r["kind"], "ok", "{r}");
     wait_until("frame mapped again", || {
@@ -528,6 +572,64 @@ fn layer_windows_reserve_the_work_area() {
     ));
     wait_until("maximised above the panel", || {
         x.rect(frame) == (0, 0, W, H - 48)
+    });
+}
+
+#[test]
+fn keyboard_returns_to_the_app_when_a_layer_menu_closes() {
+    let Some(mut x) = X::new() else { return };
+    if !have("xdotool") {
+        return;
+    }
+    x.start_wm();
+    let panel = x.window(200, 48, "panel");
+    x.set_layer_keyboard(panel, "on-demand");
+    x.map(panel);
+    wait_until("panel mapped", || {
+        x.conn
+            .get_window_attributes(panel)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .map_state
+            == MapState::VIEWABLE
+    });
+    let (px, py, _, _) = x.rect(panel);
+    x.xdotool(&[
+        "mousemove",
+        &(px + 20).to_string(),
+        &(py + 20).to_string(),
+        "click",
+        "1",
+    ]);
+    wait_until("panel focused by click", || x.input_focus() == panel);
+
+    let app = x.window(300, 200, "app");
+    x.map(app);
+    wait_until("new app focused after panel click", || {
+        x.input_focus() == app
+    });
+
+    // A shell may restore on-demand directly, or the WM can observe only
+    // that value if the intermediate property write was already replaced.
+    for mode in ["on-demand", "none"] {
+        x.set_layer_keyboard(panel, "exclusive");
+        wait_until("menu focused", || x.input_focus() == panel);
+        x.set_layer_keyboard(panel, mode);
+        wait_until("app focused after menu closed", || x.input_focus() == app);
+    }
+
+    x.set_layer_keyboard(panel, "exclusive");
+    wait_until("menu focused", || x.input_focus() == panel);
+    x.conn.unmap_window(panel).unwrap().check().unwrap();
+    wait_until("app focused after menu unmapped", || x.input_focus() == app);
+    x.map(panel);
+    wait_until("focus on remapped menu", || x.input_focus() == panel);
+    x.conn.destroy_window(app).unwrap().check().unwrap();
+    wait_until("app removed", || !x.managed(app));
+    x.set_layer_keyboard(panel, "none");
+    wait_until("root focused with no app left", || {
+        x.input_focus() == x.root
     });
 }
 
@@ -635,4 +737,60 @@ fn compositing_draws_the_windows() {
     x.conn.flush().unwrap();
     wait_until("unmanaged", || !x.managed(win));
     assert!(x.wm_alive());
+}
+
+#[test]
+fn start_opens_on_super_release_and_super_space_but_not_other_chords() {
+    let Some(mut x) = X::new() else { return };
+    if !have("xdotool") {
+        return;
+    }
+    x.mock_program(
+        "glaze-shell",
+        r#"#!/bin/sh
+echo "$1" >> "$XDG_RUNTIME_DIR/taps"
+"#,
+    );
+    x.start_wm();
+    let taps = || std::fs::read_to_string(x.dir.join("taps")).unwrap_or_default();
+    x.xdotool(&["key", "Super_L+Up", "Control_L+Super_L", "Super_L+Super_R"]);
+    assert!(taps().is_empty());
+    x.xdotool(&["keydown", "Super_L"]);
+    assert!(taps().is_empty(), "Start toggled before release");
+    x.xdotool(&["keyup", "Super_L"]);
+    wait_until("left Super toggle", || taps().lines().count() == 1);
+    // Sending the Super_R keysym through xdotool also presses Super_L.
+    // Send Xvfb's physical right Super keycode with Caps Lock active.
+    x.xdotool(&["key", "Caps_Lock", "134", "Caps_Lock"]);
+    wait_until("right Super toggle", || taps().lines().count() == 2);
+    x.xdotool(&["keydown", "Super_L", "keydown", "space", "sleep", "0.9"]);
+    assert_eq!(taps().lines().count(), 3, "held Space toggled repeatedly");
+    x.xdotool(&["keyup", "Super_L", "keyup", "space", "key", "Super_L+space"]);
+    wait_until("next Super+Space toggle", || taps().lines().count() == 4);
+    assert_eq!(taps(), "--toggle-start\n".repeat(4));
+}
+
+#[test]
+fn terminal_shortcuts_use_the_override_or_fallback() {
+    if !have("xdotool") {
+        return;
+    }
+    for (terminal, expected) in [
+        (Some("mock-terminal custom"), "custom\n"),
+        (Some("   "), "fallback\n"),
+        (None, "fallback\n"),
+    ] {
+        let Some(mut x) = X::new() else { return };
+        let script =
+            "#!/bin/sh\nprintf '%s\\n' \"${1:-fallback}\" >> \"$XDG_RUNTIME_DIR/terminal\"\n";
+        x.mock_program("mock-terminal", script);
+        x.mock_program("x-terminal-emulator", script);
+        x.start_wm_with_terminal(terminal);
+        let launches = || std::fs::read_to_string(x.dir.join("terminal")).unwrap_or_default();
+        x.xdotool(&["key", "super+Return"]);
+        wait_until("Super+Enter terminal", || !launches().is_empty());
+        x.xdotool(&["key", "ctrl+alt+t"]);
+        wait_until("Ctrl+Alt+T terminal", || launches().lines().count() >= 2);
+        assert_eq!(launches(), expected.repeat(2));
+    }
 }

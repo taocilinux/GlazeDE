@@ -1,6 +1,6 @@
 # Glaze desktop bugs
 
-Last reviewed 17 December 2026. Done means verified locally. Release status is tracked separately.
+Last reviewed 19 December 2026. Done means verified locally. Release status is tracked separately.
 
 ## In progress
 
@@ -8,6 +8,9 @@ Last reviewed 17 December 2026. Done means verified locally. Release status is t
 | --- | --- |
 | Pink flash on tile click | Replaced index-based accent fills with neutral tiles and a pressed outline. Holding Foot stayed neutral in the nested dark session. Check for a transient flash on release with a physical pointer. |
 | Search coverage | Repeat file, calculator and keyboard checks in light mode and verify contrast after changing themes with Search open. |
+| Show Desktop toggle and Sway scratchpad restore | Unit tests cover per-workspace restore, including remembered Sway scratchpad windows without a workspace. Verify the panel toggle in Sway and Core across multiple workspaces. |
+| Core window snapshots | Focus and tiling unit tests verify that the comparison detects changes. Check taskbar updates during focus and layout changes in nested Core. |
+| Core frame pacing | The debug build showed slow frames in nested Core. |
 
 ## Not done
 
@@ -21,6 +24,8 @@ Last reviewed 17 December 2026. Done means verified locally. Release status is t
 
 | Issue | Fix and checks |
 | --- | --- |
+| Core gray blocks | Corrected logical sizes. Automated tests verified the menu and Start at 1.75× in a private nested Core session. Unit tests passed for reversal, reduced motion, input and search. |
+| X11 Start and terminal shortcuts | Passed 14 X11 unit tests and 11 Xvfb tests. Shortcut tests used mock command launchers. In a full X11 session, Ctrl+Alt+T launched XFCE Terminal and Super opened and closed Start. |
 | Dragging a tile left new apps without a neighbour | Block pointer moves and free resizes of tiles. Tested Settings with title and Super drags, then opened Chromium and Foot and toggled floating in nested Glaze. |
 | Side snap rebounded when Settings could not fit | Respect client minimum sizes in snap targets and previews. Settings collapses its sidebar on narrow surfaces. Sampled both edges through the transition at 2160 × 1360 and verified that they settled at the midpoint without reversing. Also checked drag snap and a delayed client. |
 | Restore and edge snap briefly enlarged the window | Keep the previous texture during shrink and hold the destination until the client responds. Reproduced and checked both transitions with Settings paused in nested Glaze. |
