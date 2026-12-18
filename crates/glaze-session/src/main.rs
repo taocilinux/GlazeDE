@@ -465,6 +465,7 @@ fn run_x11() -> ExitCode {
 }
 
 /// Restart glaze-x11 unless it already crashed less than a minute ago.
+#[cfg_attr(not(unix), allow(dead_code))]
 fn x11_should_restart(since_last_crash: Option<Duration>) -> bool {
     since_last_crash.is_none_or(|d| d >= Duration::from_secs(60))
 }
