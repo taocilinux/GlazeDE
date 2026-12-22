@@ -1050,13 +1050,15 @@ mod tests {
         let mut cfg = GlazeConfig::default();
         cfg.appearance.theme = ThemeKind::Celadon;
         cfg.appearance.theme_file = None;
-        // The scheme does not matter: Celadon is dark only.
-        for dark in [true, false] {
+        for (dark, title, accent, on_accent, desktop) in [
+            (true, 0x060C0A, 0x83C5AE, 0x06120F, 0x040706),
+            (false, 0xF4F0E3, 0x2F7F6B, 0xFFFDF6, 0xEFEBDD),
+        ] {
             let p = Palette::for_config(&cfg, dark);
-            assert_eq!(p.title_bg, Rgba::hex(0x060C0A));
-            assert_eq!(p.close_hover, Rgba::hex(0x83C5AE));
-            assert_eq!(p.close_glyph_hover, Rgba::hex(0x06120F));
-            assert_eq!(p.desktop, Rgba::hex(0x040706));
+            assert_eq!(p.title_bg, Rgba::hex(title));
+            assert_eq!(p.close_hover, Rgba::hex(accent));
+            assert_eq!(p.close_glyph_hover, Rgba::hex(on_accent));
+            assert_eq!(p.desktop, Rgba::hex(desktop));
         }
         cfg.appearance.theme = ThemeKind::Clay;
         assert_eq!(Palette::for_config(&cfg, true), Palette::clay_dark());

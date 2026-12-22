@@ -434,6 +434,37 @@ fn classic_dark() -> Palette {
     }
 }
 
+fn celadon_light() -> Palette {
+    // The logo turned around: cream clay sheets with the tile's deeper green
+    // as the glaze. The accent is for fills, links use the darker `focus`.
+    Palette {
+        canvas: Color::rgb(0xEF, 0xEB, 0xDD),
+        surface: Color::rgb(0xFA, 0xF6, 0xEC),
+        surface_raised: Color::rgb(0xFA, 0xF6, 0xEC),
+        // Input fields and code.
+        surface_sunken: Color::rgb(0xFF, 0xFD, 0xF6),
+        // 18 % and 34 % of the text colour.
+        border: Color::rgba(0x14, 0x23, 0x1E, 0x2E),
+        control_border: Color::rgba(0x14, 0x23, 0x1E, 0x57),
+        text_primary: Color::rgb(0x14, 0x23, 0x1E),
+        text_secondary: Color::rgb(0x4A, 0x5C, 0x54),
+        accent: Color::rgb(0x2F, 0x7F, 0x6B),
+        // The logo's cream is 4.45:1 on the accent, this is 4.7:1.
+        accent_text: Color::rgb(0xFF, 0xFD, 0xF6),
+        // Focus rings and links.
+        focus: Color::rgb(0x24, 0x65, 0x55),
+        danger: Color::rgb(0xA8, 0x34, 0x28),
+        success: Color::rgb(0x2C, 0x6B, 0x3C),
+        warning: Color::rgb(0x7D, 0x54, 0x10),
+        shadow: Color::rgba(0x14, 0x23, 0x1E, 0x24),
+        highlight: Color::rgba(0xFF, 0xFF, 0xFF, 0xC8),
+        panel: Color::rgb(0xF4, 0xF0, 0xE3),
+        ink: Color::rgb(0x14, 0x23, 0x1E),
+        accent_soft: Color::rgb(0xD5, 0xE6, 0xDC),
+        accent_soft_text: Color::rgb(0x1D, 0x54, 0x46),
+    }
+}
+
 fn celadon_dark() -> Palette {
     // Green pottery glaze over near-black, matching glaze.mandrusia.com and
     // the 釉 logo. Text on the accent is always the dark glaze, never white.
@@ -644,17 +675,13 @@ impl Shadows {
 impl ThemeTokens {
     /// Build the built-in tokens for a theme kind and colour scheme.
     pub fn for_kind(kind: ThemeKind, scheme: ColorScheme) -> Self {
-        // Celadon has no light palette yet, so it stays dark.
-        let scheme = match kind {
-            ThemeKind::Celadon => ColorScheme::Dark,
-            _ => scheme,
-        };
         let palette = match (kind, scheme) {
             (ThemeKind::Clay, ColorScheme::Light) => clay_light(),
             (ThemeKind::Clay, ColorScheme::Dark) => clay_dark(),
             (ThemeKind::Classic, ColorScheme::Light) => classic_light(),
             (ThemeKind::Classic, ColorScheme::Dark) => classic_dark(),
-            (ThemeKind::Celadon, _) => celadon_dark(),
+            (ThemeKind::Celadon, ColorScheme::Light) => celadon_light(),
+            (ThemeKind::Celadon, ColorScheme::Dark) => celadon_dark(),
         };
         let (metrics, typography, shadows) = match kind {
             ThemeKind::Clay => (ThemeMetrics::clay(), Typography::clay(), Shadows::clay()),
@@ -848,6 +875,20 @@ mod tests {
             (clay.danger, clay.success, clay.warning)
         );
         assert!(t.display_font_stack().ends_with("sans-serif"));
+
+        let p = ThemeTokens::for_kind(ThemeKind::Celadon, ColorScheme::Light).palette;
+        for (role, hex) in [
+            (p.canvas, "#efebdd"),
+            (p.panel, "#f4f0e3"),
+            (p.surface, "#faf6ec"),
+            (p.surface_sunken, "#fffdf6"),
+            (p.text_primary, "#14231e"),
+            (p.text_secondary, "#4a5c54"),
+            (p.accent, "#2f7f6b"),
+            (p.focus, "#246555"),
+        ] {
+            assert_eq!(role.to_hex(), hex);
+        }
     }
 
     /// Buttons in Clay and Classic keep the edge they always had.

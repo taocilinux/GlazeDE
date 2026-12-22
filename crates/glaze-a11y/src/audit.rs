@@ -226,8 +226,12 @@ mod tests {
     /// the pairs the shell draws today.
     #[test]
     fn celadon_text_meets_aa_on_every_background() {
-        for amoled in [false, true] {
-            let mut t = ThemeTokens::for_kind(ThemeKind::Celadon, ColorScheme::Dark);
+        for (scheme, amoled) in [
+            (ColorScheme::Light, false),
+            (ColorScheme::Dark, false),
+            (ColorScheme::Dark, true),
+        ] {
+            let mut t = ThemeTokens::for_kind(ThemeKind::Celadon, scheme);
             if amoled {
                 glaze_design::amoled::apply(&mut t);
             }
@@ -244,7 +248,6 @@ mod tests {
                     ThemeRole::TextPrimary,
                     ThemeRole::TextSecondary,
                     ThemeRole::Ink,
-                    ThemeRole::Accent,
                     ThemeRole::Focus,
                     ThemeRole::AccentSoftText,
                     ThemeRole::Danger,
@@ -254,11 +257,14 @@ mod tests {
                     let r = p.get(fg).contrast_ratio(p.get(bg));
                     assert!(
                         r >= AA_NORMAL_TEXT,
-                        "{} on {} = {r:.2} (amoled {amoled})",
+                        "{} on {} = {r:.2} ({scheme:?}, amoled {amoled})",
                         fg.key(),
                         bg.key()
                     );
                 }
+                // The accent is only drawn as shapes: fills, lines and rings.
+                let r = p.accent.contrast_ratio(p.get(bg));
+                assert!(r >= 3.0, "accent on {} = {r:.2} ({scheme:?})", bg.key());
             }
             assert!(p.accent_text.contrast_ratio(p.accent) >= AA_NORMAL_TEXT);
         }
