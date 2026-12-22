@@ -38,13 +38,15 @@
   var depth = new Float32Array(COLS * ROWS), tone = new Float32Array(COLS * ROWS), pen = new Uint8Array(COLS * ROWS);
   function draw() {
     var ca = Math.cos(angle), sa = Math.sin(angle), ct = Math.cos(0.16), st = Math.sin(0.16), i, j;
+    // The character never reads backwards: its width flips sign while it is edge on, where that hardly shows.
+    var t = Math.max(-1, Math.min(1, ca / 0.3)), flip = t * (1.5 - 0.5 * t * t), side = flip < 0 ? -1 : 1;
     depth.fill(-9);
     for (i = 0; i < points.length; i += 7) {
-      var x = points[i] * ca + points[i + 2] * sa, q = points[i + 2] * ca - points[i] * sa, y = points[i + 1] * ct - q * st, z = points[i + 1] * st + q * ct;
+      var u = points[i] * flip, x = u * ca + points[i + 2] * sa, q = points[i + 2] * ca - u * sa, y = points[i + 1] * ct - q * st, z = points[i + 1] * st + q * ct;
       var k = 4 / (4 - z), at = Math.floor(COLS / 2 + x * k * COLS * 0.45) + COLS * Math.floor(ROWS / 2 + y * k * COLS * 0.27);
       if (z <= depth[at]) continue; // also false outside the grid
       if (!(at >= 0 && at < depth.length)) continue;
-      var nx = points[i + 3] * ca + points[i + 5] * sa, p = points[i + 5] * ca - points[i + 3] * sa, ny = points[i + 4] * ct - p * st, nz = points[i + 4] * st + p * ct;
+      var n = points[i + 3] * side, nx = n * ca + points[i + 5] * sa, p = points[i + 5] * ca - n * sa, ny = points[i + 4] * ct - p * st, nz = points[i + 4] * st + p * ct;
       var lit = Math.max(0, nx * light[0] + ny * light[1] + nz * light[2]), gloss = points[i + 6] ? 0 : Math.pow(Math.max(0, nx * half[0] + ny * half[1] + nz * half[2]), 26);
       depth[at] = z; tone[at] = 0.12 + 0.62 * lit + 0.4 * gloss; pen[at] = points[i + 6] ? 0 : gloss > 0.62 ? 2 : 1;
     }
