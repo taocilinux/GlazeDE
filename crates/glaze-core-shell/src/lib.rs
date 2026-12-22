@@ -367,7 +367,16 @@ fn start_items(apps: &[AppEntry]) -> Vec<Item> {
 
 fn default_pins(apps: &[AppEntry]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for needle in ["files", "firefox", "terminal", "text", "store"] {
+    // The installer's entry only exists on the Taoci medium, where there are no
+    // desktop icons to start it from in Core.
+    for needle in [
+        "taoci-install",
+        "files",
+        "firefox",
+        "terminal",
+        "text",
+        "store",
+    ] {
         if let Some(a) = apps
             .iter()
             .find(|a| a.id.to_ascii_lowercase().contains(needle) && !out.iter().any(|o| o == &a.id))
@@ -502,6 +511,18 @@ fn load_logo() -> Option<Pixmap> {
     let mut pm = pm.or_else(|| draw::line_icon(ico::RING, 20, 2.2))?;
     draw::whiten(&mut pm);
     Some(pm)
+}
+
+/// How well an app's name fits a search: 0 when it starts with the query, 1
+/// when it has every word, 2 when only its keywords or description match.
+fn name_rank(name: &str, query: &str, words: &[&str]) -> u8 {
+    if name.starts_with(query.trim()) {
+        0
+    } else if words.iter().all(|word| name.contains(word)) {
+        1
+    } else {
+        2
+    }
 }
 
 impl CoreShell {
@@ -1701,21 +1722,20 @@ impl CoreShell {
         let search = self.search.as_mut().expect("active Start search");
         let query = search.query.to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();
-        self.items = self
+        let mut hits: Vec<_> = self
             .apps
             .iter()
             .enumerate()
             .filter_map(|(i, app)| {
-                if words.is_empty() {
-                    return Some(Item::App(i));
-                }
                 let haystack = app.search_blob();
                 words
                     .iter()
                     .all(|word| haystack.contains(word))
-                    .then_some(Item::App(i))
+                    .then(|| (name_rank(&app.name.to_lowercase(), &query, &words), i))
             })
             .collect();
+        hits.sort();
+        self.items = hits.into_iter().map(|(_, i)| Item::App(i)).collect();
         search.selected = 0;
         self.scroll = 0;
         self.hover = None;
@@ -2224,6 +2244,18 @@ mod tests {
         assert!(!s.start_open());
         assert!(s.search.is_none());
         assert_eq!(s.items[0], Item::Heading('F'));
+    }
+
+    #[test]
+    fn search_puts_name_matches_before_keyword_matches() {
+        let mut s = shell();
+        // apps are sorted by name, so app 0 would come first
+        let word = s.apps[2].name.to_lowercase();
+        s.apps[0].keywords.push(word.clone());
+        let (x, y) = target_point(&mut s, Target::Search);
+        s.pointer_press(x, y, PointerButton::Left);
+        s.search_key(&word);
+        assert_eq!(s.items, [Item::App(2), Item::App(0)]);
     }
 
     #[test]
