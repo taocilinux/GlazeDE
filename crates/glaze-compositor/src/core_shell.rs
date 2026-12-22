@@ -1,13 +1,15 @@
 //! Glaze Core: the shell drawn by the compositor (`GLAZE_PROFILE=core`).
 //!
-//! `glaze-core-shell` lays out and rasterises the taskbar, Start menu,
+//! `glaze-core-shell` lays out and rasterises the taskbar, flyouts, Start menu,
 //! right-click menus and wallpaper as cached CPU layers. This module uploads
 //! changed layers, composites each popup for a shared fade and slide, and keeps
 //! its last image through dismissal. Input goes only to the live shell layout.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::mpsc;
 use std::time::Duration;
 
+use glaze_core_shell::status::{self, Control};
 use glaze_core_shell::{Action, CoreShell, Group, Layer, Outcome, PointerButton, Rect};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::{
@@ -17,7 +19,7 @@ use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::output::Output;
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Transform};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::anim::{durations, Easing, Intensity, MotionConfig, Tween};
 use crate::render::GlazeElement;
@@ -32,6 +34,8 @@ pub struct Core {
     desktop: glaze_common::model::ShowDesktop,
     pressed_buttons: HashSet<u32>,
     row_button: Option<u32>,
+    /// To the thread that reads and changes volume, network and the like.
+    controls: Option<mpsc::Sender<Control>>,
 }
 
 impl Core {
@@ -45,6 +49,7 @@ impl Core {
             desktop: Default::default(),
             pressed_buttons: HashSet::new(),
             row_button: None,
+            controls: None,
         }
     }
 
@@ -266,7 +271,38 @@ pub fn init(state: &mut State) {
             .ok()
             .and_then(|c| c.desktop.wallpaper),
     ));
+    start_status(state);
     state.update_work_area();
+}
+
+fn start_status(state: &mut State) {
+    let (tx, rx) = calloop::channel::channel();
+    let res = state.loop_handle.insert_source(rx, |event, _, state| {
+        if let calloop::channel::Event::Msg(now) = event {
+            if let Some(core) = state.core.as_mut() {
+                state.needs_redraw |= core.shell.set_status(now);
+            }
+            run_pending(state);
+        }
+    });
+    if let Err(e) = res {
+        warn!(%e, "core status: event source");
+        return;
+    }
+    match status::start(move |now| tx.send(now).is_ok()) {
+        Ok(controls) => state.core.as_mut().unwrap().controls = Some(controls),
+        Err(e) => warn!(%e, "core status: thread"),
+    }
+}
+
+/// Actions the shell queued on its own while handling an event.
+fn run_pending(state: &mut State) {
+    let Some(core) = state.core.as_mut() else {
+        return;
+    };
+    for action in core.shell.take_actions() {
+        run(state, action);
+    }
 }
 
 /// Once a second, from the compositor's housekeeping timer.
@@ -313,6 +349,7 @@ pub fn motion(state: &mut State, pos: Point<f64, Logical>) {
             state.needs_redraw = true;
         }
     }
+    run_pending(state);
 }
 
 /// Match a shell-consumed press even if the popup or output is gone.
@@ -335,6 +372,7 @@ pub fn button_release(state: &mut State, button: u32) -> bool {
         for action in outcome.actions {
             run(state, action);
         }
+        run_pending(state);
     }
     outcome.consumed
 }
@@ -348,6 +386,7 @@ pub fn button_press(state: &mut State, button: u32) -> bool {
         return false;
     };
     let out = c.press(button, p.0, p.1);
+    run_pending(state);
     if !out.consumed {
         return false;
     }
@@ -369,6 +408,7 @@ pub fn open_desktop_menu(state: &mut State, button: u32) -> bool {
     }
     core.pressed_buttons.insert(button);
     state.needs_redraw = true;
+    run_pending(state);
     true
 }
 
@@ -383,6 +423,7 @@ pub fn axis(state: &mut State, dy: f64) -> bool {
     let took = c.shell.scroll(p.0, p.1, dy);
     if took {
         state.needs_redraw = true;
+        run_pending(state);
     }
     took
 }
@@ -394,22 +435,36 @@ pub fn toggle_start(state: &mut State) -> bool {
     };
     c.shell.toggle_start();
     state.needs_redraw = true;
+    run_pending(state);
     true
 }
 
-/// Escape: close Start or a menu. True when one was open.
+/// Escape: close Start, a flyout or a menu. True when one was open.
 pub fn escape(state: &mut State) -> bool {
     let Some(c) = state.core.as_mut() else {
         return false;
     };
     let was = c.shell.dismiss();
     state.needs_redraw |= was;
+    run_pending(state);
     was
 }
 
 fn run(state: &mut State, action: Action) {
+    if let Action::Control(control) = action {
+        // Not logged: a drag sends one for every step.
+        let controls = state.core.as_ref().and_then(|c| c.controls.as_ref());
+        if let Some(controls) = controls {
+            let _ = controls.send(control);
+        }
+        return;
+    }
     info!(?action, "core shell");
     match action {
+        Action::Control(_) => {}
+        Action::Close(id) => {
+            state.close_window(&id);
+        }
         Action::Launch(cmd) => state.spawn(&cmd),
         Action::Activate(id) => {
             state.activate_window(&id);
@@ -519,7 +574,7 @@ fn prepare_popup<'a>(popups: &'a mut Vec<Popup>, group: Group, layers: &[Layer])
     popups.last_mut().unwrap()
 }
 
-/// Taskbar, Start and menus for `output`, top-most first.
+/// Taskbar, flyouts, Start and menus for `output`, top-most first.
 pub fn shell_elements(
     renderer: &mut GlesRenderer,
     state: &mut State,
@@ -554,7 +609,7 @@ pub fn shell_elements(
     }
     bufs.retain(|key, _| Some(*key) == *wall_key || taskbar.iter().any(|layer| layer.key == *key));
 
-    let groups = [Group::Start, Group::Menu, Group::Submenu];
+    let groups = [Group::Start, Group::Panel, Group::Menu, Group::Submenu];
     let mut live_groups = popup_layers.chunk_by(|a, b| a.group == b.group).peekable();
     let live_ids = groups.map(|group| {
         let layers = live_groups.next_if(|layers| layers[0].group == group)?;
@@ -576,7 +631,7 @@ pub fn shell_elements(
     // Sample after layout, rasterization, compositing and the initial upload.
     // An opening schedules another frame even while its first sample is clear.
     let now = start_time.elapsed();
-    let mut offsets = [None; 3];
+    let mut offsets = [None; 4];
     for ((group, live), offset) in groups.into_iter().zip(live_ids).zip(&mut offsets) {
         for popup in popups.iter_mut().filter(|popup| popup.group == group) {
             let open = live == Some(popup.id);
@@ -588,7 +643,8 @@ pub fn shell_elements(
     }
     popups.retain(|popup| popup.visibility.open || popup.visibility.visible > 0.0);
     // Live menus go above outgoing menus. Within either set, keep the submenu
-    // above its parent, and keep Start below all menus, even when it reopens.
+    // above its parent, and keep Start and flyouts below all menus, even when
+    // they reopen.
     for include in [true, false] {
         for group in [Group::Submenu, Group::Menu] {
             for popup in popups
@@ -600,10 +656,13 @@ pub fn shell_elements(
             }
         }
     }
-    for popup in popups.iter().filter(|popup| popup.group == Group::Start) {
+    for popup in popups
+        .iter()
+        .filter(|popup| matches!(popup.group, Group::Start | Group::Panel))
+    {
         push_popup(renderer, popup, out, scale, &motion);
     }
-    shell.set_popup_offsets(offsets[0], offsets[1], offsets[2]);
+    shell.set_popup_offsets(offsets[0], offsets[1], offsets[2], offsets[3]);
 }
 
 fn push_popup(

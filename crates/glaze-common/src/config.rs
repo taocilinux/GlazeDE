@@ -833,7 +833,8 @@ pub enum CoreButtons {
 pub struct CoreConfig {
     pub search: CoreSearch,
     pub buttons: CoreButtons,
-    /// Desktop file ids pinned to the Core taskbar. Empty uses the defaults.
+    /// Desktop file ids pinned to the Core taskbar. Empty uses the defaults,
+    /// and a single blank entry means no pins at all.
     pub pinned: Vec<String>,
 }
 
