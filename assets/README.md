@@ -8,6 +8,12 @@ here is copied from Windows, Microsoft, GNOME, KDE or any other vendor: Windows
   as the Glaze code.
 - Visual contract: [`docs/visual-spec.md` §5.5](../docs/visual-spec.md).
 
+Glaze uses the [Paper Icon Theme](https://github.com/snwh/paper-icon-theme) by
+Sam Hewitt for app and folder icons by default. The distribution supplies it
+through the `paper-icon-theme` package under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Glaze falls
+back to the system icon theme if Paper is unavailable.
+
 ## Geometry contract
 
 Every icon in this directory obeys the same rules so a shell panel row looks
@@ -34,7 +40,8 @@ current role colour. Glaze's own rule is to pick the colour from a
 
 | File | Purpose | Used by |
 |---|---|---|
-| `glaze-mark.svg` | the Glaze mark: clay tile + F letterform | start button, about pages, packaging |
+| `glaze-mark.svg` | the Glaze mark: 釉 on a jade tile | about pages, website |
+| `glaze-lockup.svg`, `glaze-lockup-on-dark.svg` | 釉 with the Glaze name | README, website |
 | `icons/glaze-application-symbolic.svg` | generic application / running window | taskbar fallback when a `.desktop` icon cannot be resolved |
 | `icons/glaze-settings-symbolic.svg` | settings (gear) | `glaze-settings` launcher entry, shell settings action |
 | `icons/glaze-terminal-symbolic.svg` | terminal | `Terminal=true` launcher entries / terminal fallback |
