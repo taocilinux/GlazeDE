@@ -25,6 +25,16 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const DRAG_THRESHOLD: i32 = 4;
 const MIN_W: i32 = 120;
 const MIN_H: i32 = 60;
+const TOGGLE_START: &str = "glaze-shell --toggle-start";
+const TERMINAL_FALLBACK: &str = r#"
+for terminal in x-terminal-emulator xfce4-terminal konsole gnome-terminal alacritty kitty xterm; do
+    if command -v "$terminal" >/dev/null; then
+        exec "$terminal"
+    fi
+done
+echo 'glaze-x11: no terminal found on PATH' >&2
+exit 127
+"#;
 
 impl Glaze {
     pub fn handle(&mut self, ev: Event) {
@@ -48,6 +58,7 @@ impl Glaze {
             }
             Event::ButtonPress(e) => {
                 self.time = e.time;
+                self.super_tap = None;
                 self.on_button_press(e);
             }
             Event::ButtonRelease(e) => {
@@ -74,6 +85,8 @@ impl Glaze {
             }
             Event::FocusIn(e) => self.on_focus_in(e),
             Event::MappingNotify(_) => {
+                self.super_tap = None;
+                self.launcher_key = None;
                 let _ = self.load_keymap();
                 let _ = self.grab_keys();
             }
@@ -107,6 +120,7 @@ impl Glaze {
             self.docks[i].mapped = true;
             let _ = self.conn.map_window(win);
             self.relayout_docks();
+            self.layer_keyboard_changed(i);
             self.apply();
         } else {
             self.manage(win, false);
@@ -126,11 +140,10 @@ impl Glaze {
             }
             self.unmanage(i, false);
         } else if let Some(i) = self.dock_index(e.window) {
-            if e.event == e.window || e.event == self.root {
+            if self.docks[i].mapped && (e.event == e.window || e.event == self.root) {
                 self.docks[i].mapped = false;
                 if self.layer_focus == Some(e.window) {
                     self.layer_focus = None;
-                    self.focused_win = None;
                 }
                 self.relayout_docks();
                 self.apply();
@@ -284,14 +297,15 @@ impl Glaze {
             }
         } else if let Some(i) = self.dock_index(e.window) {
             if e.atom == a._GLAZE_LAYER {
-                let old = self.docks[i].spec.as_ref().map(|s| s.keyboard);
+                let old = self.docks[i].keyboard();
                 self.docks[i].spec = self.read_layer(e.window);
                 self.docks[i].rect = Rect::new(0, 0, 0, 0);
                 self.relayout_docks();
-                self.apply();
-                if self.docks[i].spec.as_ref().map(|s| s.keyboard) != old {
+                if self.docks[i].keyboard() != old {
+                    self.time = e.time;
                     self.layer_keyboard_changed(i);
                 }
+                self.apply();
             } else if e.atom == a._NET_WM_STRUT_PARTIAL || e.atom == a._NET_WM_STRUT {
                 self.relayout_docks();
                 self.apply();
@@ -332,16 +346,11 @@ impl Glaze {
             if let Some(id) = id {
                 self.activate(&id);
             } else if let Some(i) = self.dock_index(e.window) {
-                // GTK presents every layer window this way, the click-catcher
-                // included: only ones that take the keyboard get focus.
+                // GTK presents layer windows at startup too. On-demand
+                // surfaces get keyboard focus from a click.
                 let d = &self.docks[i];
-                let takes_keys = d
-                    .spec
-                    .as_ref()
-                    .is_some_and(|s| s.keyboard != Keyboard::None);
-                if takes_keys {
-                    let win = d.win;
-                    self.focus_layer(win);
+                if d.mapped && d.keyboard() == Keyboard::Exclusive {
+                    self.focus_layer(d.win);
                 }
             }
         } else if t == a._NET_CLOSE_WINDOW {
@@ -467,10 +476,20 @@ impl Glaze {
 
     fn on_key(&mut self, e: KeyPressEvent) {
         let sym = self.keymap.keysym(e.detail);
+        if self.super_tap == Some(e.detail) || self.launcher_key == Some(e.detail) {
+            return;
+        }
+        self.super_tap = None;
+        let mods = mods_of(e.state);
+        if keys::is_super(sym) {
+            if !mods.super_ && !mods.shift && !mods.ctrl && !mods.alt && self.locker.is_none() {
+                self.super_tap = Some(e.detail);
+            }
+            return;
+        }
         let Some(key) = key_of(sym) else {
             return;
         };
-        let mods = mods_of(e.state);
         if let Some(action) = comp_binding(mods, &key) {
             self.comp_action(action);
             return;
@@ -501,13 +520,26 @@ impl Glaze {
             Applied::Close(id) => {
                 self.close(&id);
             }
-            Applied::Launcher => info!("launcher requested (the shell owns the launcher)"),
+            Applied::Launcher => {
+                self.launcher_key = Some(e.detail);
+                if self.locker.is_none() {
+                    self.spawn(TOGGLE_START);
+                }
+            }
             Applied::Ignored(reason) => debug!(?action, reason, "action ignored"),
         }
     }
 
     fn on_key_release(&mut self, e: KeyReleaseEvent) {
         let sym = self.keymap.keysym(e.detail);
+        if self.super_tap.take() == Some(e.detail) && self.locker.is_none() {
+            self.spawn(TOGGLE_START);
+        }
+        // The passive grab can end on Super release before the launcher
+        // key is released, so clear the latch on either release.
+        if self.launcher_key == Some(e.detail) || keys::is_super(sym) {
+            self.launcher_key = None;
+        }
         if self.cycling_grab && (sym == keys::sym::ALT_L || sym == keys::sym::ALT_R) {
             self.cycling_grab = false;
             let _ = self.conn.ungrab_keyboard(CURRENT_TIME);
@@ -524,9 +556,12 @@ impl Glaze {
                 info!(?action, "not available on X11 yet");
             }
             CompAction::Terminal => {
-                let term =
-                    std::env::var("TERMINAL").unwrap_or_else(|_| "x-terminal-emulator".into());
-                self.spawn(&term);
+                let term = std::env::var("TERMINAL").unwrap_or_default();
+                self.spawn(if term.trim().is_empty() {
+                    TERMINAL_FALLBACK
+                } else {
+                    &term
+                });
             }
             CompAction::Exit => self.running = false,
             CompAction::Lock => self.start_locker(),
@@ -615,8 +650,9 @@ impl Glaze {
         if let Some(d) = self.dock_index(e.event) {
             // A click on an on-demand layer window (the panel's search box).
             let _ = self.conn.allow_events(Allow::REPLAY_POINTER, e.time);
-            let win = self.docks[d].win;
-            if self.layer_focus != Some(win) {
+            let dock = &self.docks[d];
+            let win = dock.win;
+            if dock.mapped && dock.keyboard() != Keyboard::None && self.layer_focus != Some(win) {
                 self.focus_layer(win);
             }
             return;
