@@ -4,7 +4,7 @@
 (function () {
   var box = document.querySelector('.spin'), still = matchMedia('(prefers-reduced-motion: reduce)');
   if (!box) return;
-  var COLS = 84, ROWS = 50, N = 170, TURN = 20; // characters, samples across the mark, seconds a turn
+  var COLS = 84, ROWS = 50, N = 170, TURN = 10, RAMP_UP = 6; // characters, samples across the mark, seconds a turn, how much faster edge on than face on
   var RAMP = '.,:-=+*oa#%@', pens = ['side', 'face', 'shine'], points, pres, angle = -0.55, last = 0, frame = 0, seen = true;
   var light = unit([-0.55, -0.65, 0.8]), half = unit([-0.55, -0.65, 1.8]); // half way between the light and the eye
   function unit(v) { var l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; }
@@ -62,8 +62,9 @@
   }
   function tick(now) {
     frame = 0;
-    if (now - last > 38) { // about 25 a second is plenty for text
-      angle += Math.min(0.1, (now - last) / 1000) * 2 * Math.PI / TURN; last = now; draw();
+    if (now - last > 28) { // about 30 a second is plenty for text
+      var edge = Math.sin(angle);
+      angle += Math.min(0.1, (now - last) / 1000) * 2 * Math.PI / TURN / Math.sqrt(RAMP_UP) * (1 + (RAMP_UP - 1) * edge * edge); last = now; draw();
     }
     wake();
   }
