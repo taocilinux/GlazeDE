@@ -50,8 +50,7 @@ pub fn build(app: &App) -> gtk::Widget {
     let page = PageBuilder::new(app, Page::About);
 
     // Logo ---------------------------------------------------------------------
-    // Taoci artwork only on Taoci (or when chosen); otherwise the neutral Glaze
-    // symbol with the distro name as text.
+    // The system's own logo; the Glaze symbol only when none can be found.
     let cfg = app.cfg();
     let brand = Brand::detect(&cfg.branding);
     let dark = app.tokens().scheme == ColorScheme::Dark;

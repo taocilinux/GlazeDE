@@ -109,7 +109,8 @@ pub fn parse_meminfo_kib(text: &str) -> u64 {
 }
 
 /// CPU model from `lscpu` output ("Model name:"), with the vendor when the
-/// model is only a code name (arm64).
+/// model is only a code name (arm64). x86 reports a raw CPUID string there
+/// ("GenuineIntel"), and its model already names the maker.
 pub fn parse_lscpu(text: &str) -> (String, usize) {
     let mut model = String::new();
     let mut vendor = String::new();
@@ -120,8 +121,17 @@ pub fn parse_lscpu(text: &str) -> (String, usize) {
         };
         let v = v.trim();
         match k.trim() {
-            "Model name" if model.is_empty() && v != "-" => model = v.to_string(),
-            "Vendor ID" => vendor = v.to_string(),
+            "Model name" if model.is_empty() && v != "-" => {
+                model = v.replace("(R)", "").replace("(TM)", "")
+            }
+            "Vendor ID" => {
+                vendor = match v {
+                    "GenuineIntel" => "Intel",
+                    "AuthenticAMD" => "AMD",
+                    v => v,
+                }
+                .to_string()
+            }
             "CPU(s)" => cpus = v.parse().unwrap_or(0),
             _ => {}
         }
@@ -809,7 +819,9 @@ mod tests {
         let arm = "Architecture: aarch64\nCPU(s): 4\nVendor ID: Apple\nModel name: -\n";
         assert_eq!(parse_lscpu(arm), ("Apple".into(), 4));
         let x86 = "CPU(s): 8\nVendor ID: GenuineIntel\nModel name: Intel(R) Core(TM) i7\n";
-        assert_eq!(parse_lscpu(x86).0, "GenuineIntel Intel(R) Core(TM) i7");
+        assert_eq!(parse_lscpu(x86).0, "Intel Core i7");
+        let amd = "CPU(s): 16\nVendor ID: AuthenticAMD\nModel name: AMD Ryzen 7 5800X\n";
+        assert_eq!(parse_lscpu(amd).0, "AMD Ryzen 7 5800X");
         let generic = "CPU(s): 2\nVendor ID: ARM\nModel name: Cortex-A72\n";
         assert_eq!(parse_lscpu(generic), ("ARM Cortex-A72".into(), 2));
     }

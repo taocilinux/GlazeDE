@@ -154,7 +154,35 @@ const KNOWN_ART: &[(&str, &[(&str, bool)], &[(&str, bool)])] = &[(
     &[("/usr/share/pixmaps/kedi-menu-icon.png", false)],
 )];
 
-/// Where an icon-theme name from os-release `LOGO` is looked up.
+/// Icon names a distribution's own logo may be installed under: os-release
+/// `LOGO`, then the usual names built from its `ID` (Debian ships
+/// `debian-logo.png` without setting `LOGO`), then the generic distributor one.
+fn os_logo_names(os: &OsRelease) -> Vec<String> {
+    let mut v = Vec::new();
+    if !os.logo.is_empty() {
+        v.push(os.logo.clone());
+    }
+    if !os.id.is_empty() {
+        for suffix in ["menu-icon", "logo", "logo-icon"] {
+            v.push(format!("{}-{suffix}", os.id));
+        }
+        v.push(format!("{}linux-logo", os.id));
+        v.push(format!("distributor-logo-{}", os.id));
+    }
+    v.push("distributor-logo".to_string());
+    v.retain(|n| !n.contains('/'));
+    v
+}
+
+/// The distribution's own logo image (mark only), when it is installed.
+pub fn os_logo_path(os: &OsRelease, exists: &dyn Fn(&std::path::Path) -> bool) -> Option<PathBuf> {
+    os_logo_names(os)
+        .iter()
+        .flat_map(|n| logo_icon_candidates(n))
+        .find(|p| exists(p))
+}
+
+/// Where a logo's icon name is looked up.
 fn logo_icon_candidates(name: &str) -> Vec<PathBuf> {
     let mut v = Vec::new();
     for dir in [
@@ -162,6 +190,8 @@ fn logo_icon_candidates(name: &str) -> Vec<PathBuf> {
         "/usr/share/icons/hicolor/512x512/apps",
         "/usr/share/icons/hicolor/256x256/apps",
         "/usr/share/icons/hicolor/128x128/apps",
+        "/usr/share/icons/hicolor/64x64/apps",
+        "/usr/share/icons/hicolor/48x48/apps",
         "/usr/share/pixmaps",
     ] {
         for ext in ["svg", "png"] {
@@ -239,21 +269,13 @@ fn find_distro_art_in(
             }
         }
     }
-    if !os.logo.is_empty() {
-        if let Some(p) = logo_icon_candidates(&os.logo)
-            .into_iter()
-            .find(|p| exists(p))
-        {
-            return Some(DistroArt {
-                light: Some(ArtImage {
-                    path: p,
-                    has_name: false,
-                }),
-                dark: None,
-            });
-        }
-    }
-    None
+    os_logo_path(os, exists).map(|path| DistroArt {
+        light: Some(ArtImage {
+            path,
+            has_name: false,
+        }),
+        dark: None,
+    })
 }
 
 /// Resolved branding for this machine.
@@ -511,12 +533,26 @@ mod tests {
     }
 
     #[test]
-    fn hostile_id_is_not_used_as_a_path() {
-        let os = OsRelease::parse("ID=../../etc\n");
-        assert_eq!(
-            Brand::resolve_with(&os, &auto(), &|_| true).logo,
-            Logo::Glaze
-        );
+    fn debian_logo_is_found_without_a_logo_key() {
+        let os = OsRelease::parse(DEBIAN);
+        let file = std::path::Path::new("/usr/share/pixmaps").join("debian-logo.png");
+        let b = Brand::resolve_with(&os, &auto(), &|p| p == file);
+        let i = art(&b).pick(true).unwrap();
+        assert_eq!((&i.path, i.has_name), (&file, false));
+    }
+
+    #[test]
+    fn os_release_logo_wins_over_names_built_from_the_id() {
+        let os = OsRelease::parse(FEDORA);
+        let p = os_logo_path(&os, &|_| true).unwrap();
+        assert_eq!(p.file_stem().unwrap(), "fedora-logo-icon");
+    }
+
+    #[test]
+    fn hostile_names_are_not_used_as_a_path() {
+        let os = OsRelease::parse("ID=../../etc\nLOGO=../../../tmp/x\n");
+        let hit = |p: &std::path::Path| p.components().any(|c| c.as_os_str() == "..");
+        assert_eq!(Brand::resolve_with(&os, &auto(), &hit).logo, Logo::Glaze);
     }
 
     #[test]

@@ -5,7 +5,7 @@ Glaze is distro-neutral. Taoci artwork shows only on Taoci.
 ## Detection
 
 `glaze_common::brand` parses `/etc/os-release` (fallback `/usr/lib/os-release`): `ID`, `ID_LIKE`, `NAME`, `PRETTY_NAME`, `VERSION_ID`, `LOGO`.
-`ID=taoci` or `taoci` in `ID_LIKE` means Taoci. Anything else (Void, Debian, Fedora, Arch, missing file) gets the neutral Glaze mark and the distro name as text (`PRETTY_NAME`, else `NAME`, else "Linux").
+`ID=taoci` or `taoci` in `ID_LIKE` means Taoci. Anything else (Void, Debian, Fedora, Arch) gets its own installed logo, or the Glaze mark when none can be found, with the distro name as text (`PRETTY_NAME`, else `NAME`, else "Linux").
 
 ## Config
 
@@ -15,8 +15,8 @@ logo = "auto"   # auto | taoci | glaze | /path/to/image.svg
 name = "auto"   # auto | literal text
 ```
 
-- `auto` logo: Taoci symbol on Taoci, Glaze mark elsewhere.
-- On the Launcher button, when `logo = auto` on a non-Taoci distro, the os-release `LOGO=` icon is used if the icon theme has it; otherwise the Glaze mark. On Taoci the Launcher button keeps the ink "start" glyph.
+- `auto` logo: the system's own logo, looked up as os-release `LOGO`, then `<ID>-menu-icon`, `<ID>-logo`, `<ID>-logo-icon`, `<ID>linux-logo` and `distributor-logo` in hicolor and `/usr/share/pixmaps`. The Glaze mark is only the fallback.
+- The Launcher button, start menu header, classic bar, About page and Glaze Core all follow the same rule.
 - A file path is used on the Launcher button, start menu header and About page; an unreadable file falls back to the Glaze mark.
 - Settings > About > Branding edits both keys.
 
