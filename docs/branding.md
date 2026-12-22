@@ -22,7 +22,7 @@ name = "auto"   # auto | literal text
 
 ## Artwork
 
-Glaze mark: rounded tile with one drip, 24 px grid, 1.5 px stroke. Mono `currentColor` source `apps/glaze-shell/resources/glaze-mark.svg`; full colour `glaze-symbol.svg` / `glaze-symbol-on-dark.svg` (shell resources and `apps/glaze-settings/resources/brand/`).
+Glaze mark: 釉, the Chinese word for glaze, brushed like the 陶瓷 in the Taoci logo. The outlines start from Ma Shan Zheng (SIL OFL 1.1), with the left leg redrawn as a run of glaze and the panes of 由 opened up. `glaze-symbol.svg` / `glaze-symbol-on-dark.svg` are the jade tile (shell resources and `apps/glaze-settings/resources/brand/`), `apps/glaze-shell/resources/glaze-mark.svg` is the plain character in `currentColor`, and `assets/glaze-lockup.svg` / `glaze-lockup-on-dark.svg` add the name. Jade is `#2F7F6B` on light and `#83C5AE` on dark.
 
 ## Taoci-only by design (not distro-aware)
 

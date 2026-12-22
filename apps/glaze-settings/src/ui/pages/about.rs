@@ -194,7 +194,7 @@ pub fn build(app: &App) -> gtk::Widget {
     let r = widgets::info_row("Glaze", env!("CARGO_PKG_LICENSE"));
     app.register("about.licences", &r, &r);
     lic.add(&r);
-    lic.add(&widgets::info_row("Artwork", "Wallpapers, ink icons, paper textures, the Glaze mark and the Taoci logo are original Glaze artwork under the same licence."));
+    lic.add(&widgets::info_row("Artwork", "Wallpapers, ink icons, paper textures and the Taoci logo are original Glaze artwork under the same licence. The Glaze mark is drawn from Ma Shan Zheng outlines (SIL OFL 1.1)."));
     lic.add(&widgets::info_row(
         "Fonts",
         "System fonts (Noto: SIL Open Font Licence 1.1)",

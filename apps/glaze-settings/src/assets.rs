@@ -154,7 +154,7 @@ pub const TAOCI_LOCKUP_FULL: &str = include_str!("../resources/brand/taoci-locku
 pub const TAOCI_LOCKUP_FULL_ON_DARK: &str =
     include_str!("../resources/brand/taoci-lockup-full-on-dark.svg");
 
-/// Neutral Glaze symbol (24 px grid, full colour) for non-Taoci systems.
+/// Neutral Glaze symbol (jade tile, 24 px nominal size) for non-Taoci systems.
 pub const GLAZE_SYMBOL: &str = include_str!("../resources/brand/glaze-symbol.svg");
 pub const GLAZE_SYMBOL_ON_DARK: &str = include_str!("../resources/brand/glaze-symbol-on-dark.svg");
 
@@ -212,6 +212,10 @@ mod tests {
             }
         }
         assert!(TAOCI_LOCKUP_FULL.contains("Taoci GNU/Linux"));
+        // about.rs rescales the symbol by replacing this exact size.
+        for svg in [GLAZE_SYMBOL, GLAZE_SYMBOL_ON_DARK] {
+            assert!(svg.contains("width=\"24\" height=\"24\""));
+        }
         // about.rs rescales the lockup by replacing this exact size.
         for svg in [TAOCI_LOCKUP_FULL, TAOCI_LOCKUP_FULL_ON_DARK] {
             assert!(svg.contains("width=\"1016\" height=\"256\""));

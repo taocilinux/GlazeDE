@@ -1,3 +1,10 @@
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/glaze-lockup-on-dark.svg">
+  <img src="assets/glaze-lockup.svg" alt="Glaze" width="300">
+</picture>
+</p>
+
 # GlazeDE
 
 Glaze is the desktop environment for Taoci GNU/Linux, a native Wayland desktop laid out like Windows 2000, taskbar and start menu included, drawn in a flat cut-paper style with ink accents.
