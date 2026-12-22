@@ -353,11 +353,9 @@ pub fn panel_thickness(ctx: &Ctx) -> i32 {
 // Start button and pinned launchers
 // ---------------------------------------------------------------------------
 
-/// Original Start mark for the classic bar: a terracotta ring with a cream
-/// five-point star, pixel-snapped for 16-20 px.
+/// Start mark for the classic bar: the system's own logo in the taskbar's ink
+/// (Kedi's cat), Taoci's mark on Taoci, and the Glaze mark when none is found.
 pub fn start_mark(ctx: &Ctx, px: i32) -> gtk4::Widget {
-    // The distribution's own mark (Kedi's cat) in the taskbar's ink, a bit
-    // larger than the star; the star only when the system ships none.
     let big = px + 6;
     if let Some(tex) =
         icons::distro_mark_path().and_then(|p| icons::distro_mark(&p, big, ctx.ink()))
@@ -368,35 +366,9 @@ pub fn start_mark(ctx: &Ctx, px: i32) -> gtk4::Widget {
         img.add_css_class("glaze-start-mark");
         return img.upcast();
     }
-    let ring = ctx.tokens.palette.accent.to_rgb().to_hex();
-    let star = ctx.tokens.palette.surface_raised.to_rgb().to_hex();
-    // Star points on a radius-5.4 circle around (10,10), inner radius 2.3.
-    let mut pts = String::new();
-    for i in 0..10 {
-        let r = if i % 2 == 0 { 5.4 } else { 2.35 };
-        let a = std::f64::consts::PI * (i as f64) / 5.0 - std::f64::consts::FRAC_PI_2;
-        pts.push_str(&format!(
-            "{:.2},{:.2} ",
-            10.0 + r * a.cos(),
-            10.2 + r * a.sin()
-        ));
-    }
-    let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
-<circle cx="10" cy="10" r="9" fill="{ring}"/>
-<polygon points="{pts}" fill="{star}" stroke="{star}" stroke-width="0.6" stroke-linejoin="round"/>
-</svg>"##
-    );
-    match icons::render_svg_size(&svg, px, px) {
-        Some(tex) => {
-            let img = gtk4::Image::from_paintable(Some(&tex));
-            img.set_pixel_size(px);
-            img.set_valign(gtk4::Align::Center);
-            img.add_css_class("glaze-start-mark");
-            img.upcast()
-        }
-        None => icons::icon("start", Glyph::StartDots, px, ctx.ink(), ctx.stroke()),
-    }
+    let mark = icons::os_brand_mark(big, ctx.ink(), ctx.stroke());
+    mark.add_css_class("glaze-start-mark");
+    mark
 }
 
 /// Task view: every open window as a card (icon, title, workspace); click

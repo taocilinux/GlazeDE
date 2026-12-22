@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use glaze_common::brand::{Brand, Logo, OsRelease};
+use glaze_common::brand::{os_logo_path, ArtImage, Brand, DistroArt, Logo, OsRelease};
 use glaze_common::color::Color;
 use glaze_common::config::{BrandingConfig, IconStyle};
 use gtk4::prelude::*;
@@ -177,40 +177,30 @@ thread_local! {
     static OS: OsRelease = OsRelease::load();
 }
 
-/// The distribution's own small menu mark, if it ships one: the `LOGO=`
-/// icon from os-release, else `/usr/share/pixmaps/<ID>-menu-icon.png` (Kedi's
-/// cat) or `<ID>-logo.png`/`.svg`. Used as a mask, so any colour works.
+/// The distribution's own logo file, if it ships one (os-release `LOGO`,
+/// Kedi's `kedi-menu-icon`, Debian's `debian-logo`).
 pub fn distro_mark_path() -> Option<PathBuf> {
-    OS.with(|os| {
-        let mut names: Vec<String> = Vec::new();
-        if !os.logo.is_empty() {
-            names.push(os.logo.clone());
-        }
-        if !os.id.is_empty() {
-            names.push(format!("{}-menu-icon", os.id));
-            names.push(format!("{}-logo", os.id));
-        }
-        for name in &names {
-            for ext in ["svg", "png"] {
-                let p = PathBuf::from(format!("/usr/share/pixmaps/{name}.{ext}"));
-                if p.is_file() {
-                    return Some(p);
-                }
-            }
-            for dir in [
-                "/usr/share/icons/hicolor/scalable/apps",
-                "/usr/share/icons/hicolor/256x256/apps",
-            ] {
-                for ext in ["svg", "png"] {
-                    let p = PathBuf::from(format!("{dir}/{name}.{ext}"));
-                    if p.is_file() {
-                        return Some(p);
-                    }
-                }
-            }
-        }
-        None
-    })
+    OS.with(|os| os_logo_path(os, &|p| p.is_file()))
+}
+
+/// Taoci's symbol on Taoci, else the Glaze mark.
+pub fn os_brand_mark(size: i32, color: Color, stroke: f64) -> gtk4::Widget {
+    let taoci = OS.with(|os| os.is_taoci());
+    taoci
+        .then(|| taoci_symbol(size, color.relative_luminance() > 0.5))
+        .flatten()
+        .unwrap_or_else(|| glaze_mark(size, color, stroke))
+}
+
+/// The Glaze character in one colour, for launcher buttons on systems whose
+/// own logo can't be found.
+pub fn glaze_mark(size: i32, color: Color, stroke: f64) -> gtk4::Widget {
+    let svg = include_str!("../resources/glaze-mark.svg")
+        .replace("currentColor", &color.to_rgb().to_hex());
+    match render_svg(&svg, size) {
+        Some(t) => picture(&t, size),
+        None => icon("start", Glyph::StartDots, size, color, stroke),
+    }
 }
 
 /// The distribution mark alone, cropped to what is drawn, fitted in a
@@ -296,7 +286,7 @@ pub fn distro_mark(mark: &std::path::Path, px: i32, fg: Color) -> Option<gdk::Te
 
 /// Branding for this machine from os-release plus `[branding]`.
 pub fn brand(cfg: &BrandingConfig) -> Brand {
-    OS.with(|os| Brand::resolve(os, cfg))
+    OS.with(|os| Brand::resolve_with(os, cfg, &|p| p.is_file()))
 }
 
 /// A user-chosen image file (`[branding] logo = <path>`), aspect preserved.
@@ -305,22 +295,30 @@ fn file_logo(path: &std::path::Path, size: i32) -> Option<gtk4::Widget> {
     Some(picture(&gdk::Texture::for_pixbuf(&pb), size))
 }
 
+/// The distribution's mark without its name. A mark drawn for the other colour
+/// scheme (Kedi's white cat on a light panel) is redrawn in `ink`.
+fn distro_symbol(a: &DistroArt, size: i32, dark: bool, ink: Color) -> Option<gtk4::Widget> {
+    let mark = |i: Option<&ArtImage>| i.filter(|i| !i.has_name).map(|i| i.path.clone());
+    mark(a.pick(dark))
+        .and_then(|p| file_logo(&p, size))
+        .or_else(|| {
+            mark(a.pick(!dark))
+                .or_else(distro_mark_path)
+                .and_then(|p| distro_mark(&p, size, ink))
+                .map(|t| picture(&t, size))
+        })
+}
+
 /// Full-colour brand symbol for headers (start menu): Taoci symbol, neutral
 /// Glaze symbol, or the configured file. Falls back to the Glaze symbol when
 /// a file cannot be read.
-pub fn brand_symbol(brand: &Brand, size: i32, dark: bool) -> Option<gtk4::Widget> {
+pub fn brand_symbol(brand: &Brand, size: i32, dark: bool, ink: Color) -> Option<gtk4::Widget> {
     match &brand.logo {
         Logo::Taoci => taoci_symbol(size, dark),
         Logo::Glaze => glaze_symbol(size, dark),
         Logo::File(p) => file_logo(p, size).or_else(|| glaze_symbol(size, dark)),
-        // Lockups with the name are too wide for a header: use the mark-only
-        // image when the distro has one, else the Glaze symbol.
-        Logo::Distro(a) => [a.pick(dark), a.pick(!dark)]
-            .into_iter()
-            .flatten()
-            .find(|i| !i.has_name)
-            .and_then(|i| file_logo(&i.path, size))
-            .or_else(|| glaze_symbol(size, dark)),
+        // Lockups with the name are too wide for a header, so only the mark.
+        Logo::Distro(a) => distro_symbol(a, size, dark, ink).or_else(|| glaze_symbol(size, dark)),
     }
 }
 
@@ -346,38 +344,22 @@ fn theme_icon(name: &str, size: i32) -> Option<gtk4::Widget> {
     Some(img.upcast())
 }
 
-/// Start-button icon. Taoci shows its brush mark; other distros get the
-/// os-release `LOGO` theme icon when installed. An unrecognised os-release
-/// gets a plain O ring, like Plasma's neutral launcher. An explicit
-/// `[branding] logo` file wins.
+/// Start-button icon: the system's own logo (Taoci's brush mark on Taoci), or
+/// an explicit `[branding] logo` file. The Glaze mark shows only when that
+/// logo can't be found or read.
 pub fn start_icon(brand: &Brand, size: i32, color: Color, stroke: f64) -> gtk4::Widget {
-    let ring = || ring_icon(size, color, stroke);
+    let dark = color.relative_luminance() > 0.5;
     match &brand.logo {
-        Logo::Taoci => taoci_symbol(size, color.relative_luminance() > 0.5).unwrap_or_else(ring),
-        Logo::File(p) => file_logo(p, size).unwrap_or_else(ring),
-        Logo::Glaze | Logo::Distro(_) => brand
+        Logo::Taoci => taoci_symbol(size, dark),
+        Logo::File(p) => file_logo(p, size),
+        Logo::Distro(a) => brand
             .os_icon
             .as_deref()
             .and_then(|n| theme_icon(n, size))
-            .unwrap_or_else(ring),
+            .or_else(|| distro_symbol(a, size, dark, color)),
+        Logo::Glaze => brand.os_icon.as_deref().and_then(|n| theme_icon(n, size)),
     }
-}
-
-/// The neutral launcher mark: an O ring in the text colour.
-fn ring_icon(size: i32, color: Color, stroke: f64) -> gtk4::Widget {
-    let svg = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/></svg>",
-        color.to_rgb().to_hex(),
-        (stroke * 1.6).max(2.0)
-    );
-    match render_svg(&svg, size) {
-        Some(t) => picture(&t, size),
-        None => icons_start(size, color, stroke),
-    }
-}
-
-fn icons_start(size: i32, color: Color, stroke: f64) -> gtk4::Widget {
-    icon("start", Glyph::StartDots, size, color, stroke)
+    .unwrap_or_else(|| glaze_mark(size, color, stroke))
 }
 
 /// Ink icon name for an app, when the ink set has one.

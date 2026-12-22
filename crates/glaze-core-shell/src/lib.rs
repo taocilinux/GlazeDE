@@ -71,7 +71,6 @@ mod ico {
     pub const ACCOUNT: &str =
         "<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6\"/>";
     pub const SETTINGS: &str = "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1\"/>";
-    pub const RING: &str = "<circle cx=\"12\" cy=\"12\" r=\"8\"/>";
     pub const POWER: &str = "<path d=\"M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0\"/>";
     pub const APP: &str =
         "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"1\"/><path d=\"M3 9h18\"/>";
@@ -81,6 +80,8 @@ mod ico {
 
 const TAOCI_MARK: &str =
     include_str!("../../../apps/glaze-shell/resources/taoci-symbol-small-on-dark.svg");
+
+const GLAZE_MARK: &str = include_str!("../../../apps/glaze-shell/resources/glaze-mark.svg");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Rect {
@@ -476,30 +477,16 @@ fn icon_path_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
 }
 
 /// The Start mark, drawn white: the Taoci brush mark on Taoci, the
-/// os-release `LOGO=` image elsewhere, and a plain O ring (like Plasma's
-/// neutral launcher) when the os-release is not recognised.
+/// distribution's own logo elsewhere, and the Glaze mark when none is found.
 fn load_logo() -> Option<Pixmap> {
     let os = glaze_common::brand::OsRelease::load();
     let mut pm = None;
     if os.is_taoci() {
         pm = draw::svg(TAOCI_MARK, 20);
-    } else if !os.logo.is_empty() {
-        for p in [
-            format!("/usr/share/pixmaps/{}.svg", os.logo),
-            format!("/usr/share/pixmaps/{}.png", os.logo),
-            format!("/usr/share/icons/hicolor/scalable/apps/{}.svg", os.logo),
-            format!("/usr/share/icons/hicolor/48x48/apps/{}.png", os.logo),
-        ] {
-            let p = PathBuf::from(p);
-            if p.is_file() {
-                pm = draw::image_file(&p, 20);
-                if pm.is_some() {
-                    break;
-                }
-            }
-        }
+    } else if let Some(p) = glaze_common::brand::os_logo_path(&os, &|p| p.is_file()) {
+        pm = draw::image_file(&p, 20);
     }
-    let mut pm = pm.or_else(|| draw::line_icon(ico::RING, 20, 2.2))?;
+    let mut pm = pm.or_else(|| draw::svg(&GLAZE_MARK.replace("currentColor", "#ffffff"), 20))?;
     draw::whiten(&mut pm);
     Some(pm)
 }
