@@ -8,14 +8,14 @@
 <link rel="canonical" href="https://glaze.mandrusia.com/">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#171614" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="site.css">
+<meta name="theme-color" content="#060c0a">
+<link rel="stylesheet" href="site.css?v=2">
 </head>
 <body>
+<div class="sky-back" aria-hidden="true"></div>
 <header class="top">
   <div class="top-in">
-    <a class="brand" href="./"><picture><source srcset="assets/glaze-lockup-on-dark.svg" media="(prefers-color-scheme: dark)"><img src="assets/glaze-lockup.svg" alt="Glaze" width="97" height="40"></picture></a>
+    <a class="brand" href="./"><img src="assets/glaze-lockup-on-dark.svg" alt="Glaze" width="97" height="40"></a>
     <nav aria-label="Main">
       <a href="./" aria-current="page">Overview</a>
       <a href="desktop/">Desktop</a>
@@ -27,7 +27,8 @@
   </div>
 </header>
 <main>
-<div class="prose">
+<div class="hero">
+<div>
 <h1>Glaze</h1>
 <p class="lead">A Wayland desktop written in Rust, and the default desktop of <a href="https://taocilinux.org/">Taoci GNU/Linux</a>.</p>
 <dl class="facts">
@@ -37,9 +38,11 @@
 </dl>
 <p class="actions"><a class="btn main" href="desktop/">GlazeDE</a> <a class="btn" href="mobile/">Raku (mobile)</a> <a class="btn" href="docs/">Documentation</a></p>
 </div>
+<div class="spin" data-mark="assets/glaze-mark.svg" aria-hidden="true"><img src="assets/glaze-mark.svg" alt="" width="256" height="256"></div>
+</div>
 <figure class="shot">
-  <img src="assets/desktop.webp" alt="GlazeDE running on Taoci GNU/Linux in QEMU" width="1275" height="793">
-  <figcaption>GlazeDE on Taoci GNU/Linux, ARM64 build in QEMU.</figcaption>
+  <img src="assets/desktop.webp" alt="GlazeDE in dark mode on Taoci GNU/Linux, with the Start menu, a terminal and the file manager open" width="1600" height="1000">
+  <figcaption>GlazeDE in dark mode on Taoci GNU/Linux 26.12, x86_64 build in QEMU.</figcaption>
 </figure>
 <div class="prose">
 <h2>Parts</h2>
@@ -63,5 +66,6 @@
     </nav>
   </div>
 </footer>
+<script src="spin.js" defer></script>
 </body>
 </html>
