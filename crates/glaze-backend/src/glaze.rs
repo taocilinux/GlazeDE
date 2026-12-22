@@ -212,6 +212,8 @@ impl Backend for GlazeBackend {
                 "other_text": c.other_text,
                 "other_border": c.other_border,
                 "urgent_bg": c.urgent_bg,
+                "accent_text": c.accent_text,
+                "desktop": c.desktop,
             }),
         )
     }

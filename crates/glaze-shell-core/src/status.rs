@@ -217,8 +217,8 @@ mod tests {
     fn build_status_without_backend_uses_none_and_zero() {
         let cfg = GlazeConfig::default();
         let status = build_status(&cfg, 0, &backend_summary(None));
-        assert_eq!(status.theme, "clay");
-        assert_eq!(status.scheme, "light");
+        assert_eq!(status.theme, cfg.appearance.theme.slug());
+        assert_eq!(status.scheme, cfg.appearance.scheme.slug());
         assert_eq!(status.compositor_backend, "none");
         assert_eq!(status.app_count, 0);
         assert_eq!(status.window_count, 0);

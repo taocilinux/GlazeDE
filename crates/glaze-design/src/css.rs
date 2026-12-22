@@ -6,7 +6,7 @@
 //! or [`CssOptions`], so a theme file or the user config can change any of
 //! them and the shell reloads the CSS live.
 
-use crate::kinds::{ColorScheme, ThemeKind};
+use crate::kinds::ColorScheme;
 use crate::theme::{Shadow, ThemeTokens, MIN_TOUCH_TARGET_PX};
 
 /// Options that alter CSS emission without changing the tokens themselves.
@@ -93,7 +93,7 @@ impl ThemeTokens {
         } else {
             "light"
         };
-        let flat = self.kind == ThemeKind::Clay;
+        let flat = self.kind.is_flat();
         let effects = !opts.reduced_effects;
 
         let shadow_color = if effects {
@@ -259,7 +259,7 @@ impl ThemeTokens {
         css.push_str(&format!(
             ".glaze-panel button.glaze-task-button {{\n  min-height: {h}px;\n  border-radius: {r}px;\n  \
              padding: 0 8px 0 9px;\n  background-color: @glaze_surface_raised;\n  color: @glaze_text_primary;\n  \
-             border: {sw} solid @glaze_border;\n  box-shadow: {raised_sh};\n  \
+             border: {sw} solid @glaze_control_border;\n  box-shadow: {raised_sh};\n  \
              transition: background-color {micro}ms {ease}, border-color {micro}ms {ease}, opacity {micro}ms {ease};\n}}\n\
              .glaze-panel button.glaze-task-button:hover {{ background-color: {hover_bg}; }}\n\
              .glaze-panel button.glaze-task-button:active {{ background-color: @glaze_surface_sunken; box-shadow: {sunken_sh}; }}\n\
@@ -725,6 +725,7 @@ impl ThemeTokens {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kinds::ThemeKind;
     use crate::theme::ThemeRole;
 
     fn all() -> Vec<ThemeTokens> {

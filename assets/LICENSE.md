@@ -20,7 +20,7 @@ Same `SPDX-License-Identifier` applies to:
 
 | File | Notes |
 |---|---|
-| `glaze-mark.svg` | the Glaze mark used by the start button |
+| `glaze-mark.svg` | the Glaze mark used by desktop files, see the exception below |
 | `icons/*.svg` | the shell icon set (application, settings, terminal, files, power, network, volume, battery) |
 
 ## Third-party exceptions
@@ -28,8 +28,9 @@ Same `SPDX-License-Identifier` applies to:
 | File | Author | Licence | Source |
 |---|---|---|---|
 | `wallpapers/core/cave-sun-rays.jpg` | Bruno van der Kraan | [Unsplash License](https://unsplash.com/license) | https://unsplash.com/photos/v2HgNzRDfII |
+| `glaze-mark.svg`, and the Glaze symbols in the shell and Settings resources | Ma Shan Zheng Project Authors | [SIL OFL 1.1](https://openfontlicense.org) | https://github.com/googlefonts/mashanzheng |
 
-The Glaze Core default wallpaper is a photograph, not original Glaze artwork, so the MIT terms above don't cover it. The Unsplash License allows free use and redistribution but not selling the photo unaltered or as part of a competing photo service. Credit the photographer as shown.
+The Glaze mark is redrawn from outlines of the Ma Shan Zheng typeface. The Glaze Core default wallpaper is a photograph, not original Glaze artwork, so the MIT terms above don't cover it. The Unsplash License allows free use and redistribution but not selling the photo unaltered or as part of a competing photo service. Credit the photographer as shown.
 
 ## Provenance
 

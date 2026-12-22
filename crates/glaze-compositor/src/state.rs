@@ -401,7 +401,7 @@ pub struct State {
     keyboard_keymaps: [Keymap; 2],
     applied_keymap: Keymap,
     /// (dark, accent) last derived from config, to apply only real changes.
-    pub config_look: Option<(bool, Option<String>)>,
+    pub config_look: Option<Palette>,
     /// Motion from the command line / environment (wins over config).
     pub motion_override: bool,
 
@@ -754,25 +754,11 @@ impl State {
             Some("light") => false,
             _ => cfg.as_ref().is_some_and(config_is_dark),
         };
-        let accent = cfg.as_ref().and_then(|c| {
-            if c.appearance.theme_file.is_none() {
-                return c.appearance.accent.clone();
-            }
-            let mut c = c.clone();
-            c.appearance.scheme = if dark {
-                glaze_common::config::ColorScheme::Dark
-            } else {
-                glaze_common::config::ColorScheme::Light
-            };
-            let (tokens, _, _) = glaze_common::config_check::load_tokens(&c);
-            Some(tokens.palette.accent.to_rgb().to_hex())
-        });
-        let look = (dark, accent.clone());
-        if force || self.config_look.as_ref() != Some(&look) {
-            info!(dark, accent = ?accent, "frame scheme from config");
-            self.config_look = Some(look);
-            let accent = accent.as_deref().and_then(crate::frame::Rgba::parse);
-            self.set_palette(Palette::for_scheme(dark, accent));
+        let palette = Palette::for_config(cfg.as_ref().unwrap_or(&Default::default()), dark);
+        if force || self.config_look != Some(palette) {
+            info!(dark, "frame colours from config");
+            self.config_look = Some(palette);
+            self.set_palette(palette);
         }
         if let (Some(c), false) = (&cfg, self.motion_override) {
             use glaze_common::config::MotionStyle;

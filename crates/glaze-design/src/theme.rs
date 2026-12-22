@@ -1,8 +1,9 @@
 //! Design tokens: the single source of truth for Glaze's visual language.
 //!
-//! Two token families (`docs/decisions.md` Q7): **Glaze Clay** (default, flat
+//! Three token families (`docs/decisions.md` Q7): **Glaze Clay** (default, flat
 //! cut paper, hairline warm strokes, terracotta accent) and **Glaze Classic**
-//! (Windows 2000 heritage, square, bevelled). Both share one [`ThemeTokens`]
+//! (Windows 2000 heritage, square, bevelled), and **Glaze Celadon** (green
+//! glaze on near-black, the default off Taoci). All share one [`ThemeTokens`]
 //! structure so every Glaze surface renders from the same values. Every token
 //! can be overridden from a theme file or the user config
 //! ([`crate::overrides`]); the GTK CSS emitter lives in [`crate::css`].
@@ -25,6 +26,9 @@ pub enum ThemeRole {
     SurfaceRaised,
     SurfaceSunken,
     Border,
+    /// Edge of buttons. Same as [`ThemeRole::Border`] unless a theme wants
+    /// buttons to stand out more.
+    ControlBorder,
     TextPrimary,
     TextSecondary,
     Accent,
@@ -47,12 +51,13 @@ pub enum ThemeRole {
 
 impl ThemeRole {
     /// Every role, in a stable order (used by the CSS emitter and tests).
-    pub const ALL: [ThemeRole; 19] = [
+    pub const ALL: [ThemeRole; 20] = [
         ThemeRole::Canvas,
         ThemeRole::Surface,
         ThemeRole::SurfaceRaised,
         ThemeRole::SurfaceSunken,
         ThemeRole::Border,
+        ThemeRole::ControlBorder,
         ThemeRole::TextPrimary,
         ThemeRole::TextSecondary,
         ThemeRole::Accent,
@@ -78,6 +83,7 @@ impl ThemeRole {
             ThemeRole::SurfaceRaised => "surface_raised",
             ThemeRole::SurfaceSunken => "surface_sunken",
             ThemeRole::Border => "border",
+            ThemeRole::ControlBorder => "control_border",
             ThemeRole::TextPrimary => "text_primary",
             ThemeRole::TextSecondary => "text_secondary",
             ThemeRole::Accent => "accent",
@@ -109,6 +115,7 @@ pub struct Palette {
     pub surface_raised: Color,
     pub surface_sunken: Color,
     pub border: Color,
+    pub control_border: Color,
     pub text_primary: Color,
     pub text_secondary: Color,
     pub accent: Color,
@@ -143,6 +150,7 @@ impl Palette {
             ThemeRole::SurfaceRaised => &self.surface_raised,
             ThemeRole::SurfaceSunken => &self.surface_sunken,
             ThemeRole::Border => &self.border,
+            ThemeRole::ControlBorder => &self.control_border,
             ThemeRole::TextPrimary => &self.text_primary,
             ThemeRole::TextSecondary => &self.text_secondary,
             ThemeRole::Accent => &self.accent,
@@ -167,6 +175,7 @@ impl Palette {
             ThemeRole::SurfaceRaised => &mut self.surface_raised,
             ThemeRole::SurfaceSunken => &mut self.surface_sunken,
             ThemeRole::Border => &mut self.border,
+            ThemeRole::ControlBorder => &mut self.control_border,
             ThemeRole::TextPrimary => &mut self.text_primary,
             ThemeRole::TextSecondary => &mut self.text_secondary,
             ThemeRole::Accent => &mut self.accent,
@@ -327,6 +336,7 @@ fn clay_light() -> Palette {
         surface_raised: Color::rgb(0xFC, 0xFB, 0xF7),
         surface_sunken: Color::rgb(0xEC, 0xE7, 0xDB),
         border: Color::rgb(0xCF, 0xC6, 0xB4),
+        control_border: Color::rgb(0xCF, 0xC6, 0xB4),
         text_primary: Color::rgb(0x2B, 0x29, 0x26),
         text_secondary: Color::rgb(0x6B, 0x66, 0x5C),
         // Brand terracotta as a fill; dark text on it clears WCAG AA (5.6:1).
@@ -356,6 +366,7 @@ fn clay_dark() -> Palette {
         surface_raised: Color::rgb(0x33, 0x30, 0x2C),
         surface_sunken: Color::rgb(0x24, 0x22, 0x1F),
         border: Color::rgb(0x4A, 0x46, 0x40),
+        control_border: Color::rgb(0x4A, 0x46, 0x40),
         text_primary: Color::rgb(0xF3, 0xEF, 0xE6),
         text_secondary: Color::rgb(0xB3, 0xAC, 0x9F),
         accent: Color::rgb(0xD9, 0x77, 0x57),
@@ -380,6 +391,7 @@ fn classic_light() -> Palette {
         surface_raised: Color::rgb(0xEF, 0xED, 0xE8),
         surface_sunken: Color::rgb(0xBF, 0xBB, 0xB2),
         border: Color::rgb(0x80, 0x80, 0x80),
+        control_border: Color::rgb(0x80, 0x80, 0x80),
         text_primary: Color::rgb(0x00, 0x00, 0x00),
         text_secondary: Color::rgb(0x40, 0x40, 0x40),
         accent: Color::rgb(0x0A, 0x24, 0x6A),
@@ -404,6 +416,7 @@ fn classic_dark() -> Palette {
         surface_raised: Color::rgb(0x3D, 0x3D, 0x3D),
         surface_sunken: Color::rgb(0x20, 0x20, 0x20),
         border: Color::rgb(0x6E, 0x6E, 0x6E),
+        control_border: Color::rgb(0x6E, 0x6E, 0x6E),
         text_primary: Color::rgb(0xE6, 0xE6, 0xE6),
         text_secondary: Color::rgb(0xA8, 0xA8, 0xA8),
         accent: Color::rgb(0x3B, 0x5B, 0xA5),
@@ -418,6 +431,38 @@ fn classic_dark() -> Palette {
         ink: Color::rgb(0xE6, 0xE6, 0xE6),
         accent_soft: Color::rgb(0x2A, 0x38, 0x5C),
         accent_soft_text: Color::rgb(0xDC, 0xE4, 0xF8),
+    }
+}
+
+fn celadon_dark() -> Palette {
+    // Green pottery glaze over near-black, matching glaze.mandrusia.com and
+    // the 釉 logo. Text on the accent is always the dark glaze, never white.
+    // Status colours are Clay's.
+    let clay = clay_dark();
+    Palette {
+        canvas: Color::rgb(0x04, 0x07, 0x06),
+        surface: Color::rgb(0x0C, 0x14, 0x12),
+        surface_raised: Color::rgb(0x0C, 0x14, 0x12),
+        // Input fields and code.
+        surface_sunken: Color::rgb(0x0F, 0x19, 0x16),
+        // 15 % and 28 % of a pale glaze.
+        border: Color::rgba(0xD6, 0xF0, 0xE6, 0x26),
+        control_border: Color::rgba(0xD6, 0xF0, 0xE6, 0x47),
+        text_primary: Color::rgb(0xF1, 0xF3, 0xEC),
+        text_secondary: Color::rgb(0xA5, 0xB5, 0xAD),
+        accent: Color::rgb(0x83, 0xC5, 0xAE),
+        accent_text: Color::rgb(0x06, 0x12, 0x0F),
+        // Focus rings and links.
+        focus: Color::rgb(0x93, 0xD3, 0xBD),
+        danger: clay.danger,
+        success: clay.success,
+        warning: clay.warning,
+        shadow: Color::rgba(0x00, 0x00, 0x00, 0x4C),
+        highlight: Color::rgba(0xF4, 0xFF, 0xF9, 0x0F),
+        panel: Color::rgb(0x06, 0x0C, 0x0A),
+        ink: Color::rgb(0xF1, 0xF3, 0xEC),
+        accent_soft: Color::rgb(0x0C, 0x2A, 0x23),
+        accent_soft_text: Color::rgb(0x93, 0xD3, 0xBD),
     }
 }
 
@@ -527,6 +572,15 @@ impl Typography {
         }
     }
 
+    /// Clay's faces without the serif: Celadon is sans throughout.
+    pub fn celadon() -> Self {
+        let clay = Typography::clay();
+        Typography {
+            display_family: clay.ui_family.clone(),
+            ..clay
+        }
+    }
+
     /// The UI stack with its generic fallback.
     pub fn ui_stack(&self) -> String {
         format!("{}, sans-serif", self.ui_family)
@@ -536,7 +590,9 @@ impl Typography {
     pub fn display_stack(&self, kind: ThemeKind) -> String {
         match kind {
             ThemeKind::Clay => format!("{}, serif", self.display_family),
-            ThemeKind::Classic => format!("{}, sans-serif", self.display_family),
+            ThemeKind::Classic | ThemeKind::Celadon => {
+                format!("{}, sans-serif", self.display_family)
+            }
         }
     }
 
@@ -588,11 +644,17 @@ impl Shadows {
 impl ThemeTokens {
     /// Build the built-in tokens for a theme kind and colour scheme.
     pub fn for_kind(kind: ThemeKind, scheme: ColorScheme) -> Self {
+        // Celadon has no light palette yet, so it stays dark.
+        let scheme = match kind {
+            ThemeKind::Celadon => ColorScheme::Dark,
+            _ => scheme,
+        };
         let palette = match (kind, scheme) {
             (ThemeKind::Clay, ColorScheme::Light) => clay_light(),
             (ThemeKind::Clay, ColorScheme::Dark) => clay_dark(),
             (ThemeKind::Classic, ColorScheme::Light) => classic_light(),
             (ThemeKind::Classic, ColorScheme::Dark) => classic_dark(),
+            (ThemeKind::Celadon, _) => celadon_dark(),
         };
         let (metrics, typography, shadows) = match kind {
             ThemeKind::Clay => (ThemeMetrics::clay(), Typography::clay(), Shadows::clay()),
@@ -601,6 +663,7 @@ impl ThemeTokens {
                 Typography::classic(),
                 Shadows::classic(),
             ),
+            ThemeKind::Celadon => (ThemeMetrics::clay(), Typography::celadon(), Shadows::clay()),
         };
         ThemeTokens {
             kind,
@@ -757,6 +820,45 @@ mod tests {
         let d = ThemeTokens::for_kind(ThemeKind::Clay, ColorScheme::Dark).palette;
         assert_eq!(d.accent, Color::rgb(0xD9, 0x77, 0x57));
         assert!(d.surface.r >= d.surface.b, "dark paper must stay warm");
+    }
+
+    #[test]
+    fn celadon_matches_the_brand_colours() {
+        let t = ThemeTokens::for_kind(ThemeKind::Celadon, ColorScheme::Dark);
+        let p = t.palette;
+        for (role, hex) in [
+            (p.canvas, "#040706"),
+            (p.panel, "#060c0a"),
+            (p.surface, "#0c1412"),
+            (p.surface_raised, "#0c1412"),
+            (p.surface_sunken, "#0f1916"),
+            (p.text_primary, "#f1f3ec"),
+            (p.text_secondary, "#a5b5ad"),
+            (p.accent, "#83c5ae"),
+            (p.accent_text, "#06120f"),
+            (p.focus, "#93d3bd"),
+        ] {
+            assert_eq!(role.to_hex(), hex);
+        }
+        assert_eq!(p.border.to_css(), "rgba(214, 240, 230, 0.149)");
+        assert_eq!(p.control_border.to_css(), "rgba(214, 240, 230, 0.278)");
+        let clay = clay_dark();
+        assert_eq!(
+            (p.danger, p.success, p.warning),
+            (clay.danger, clay.success, clay.warning)
+        );
+        assert!(t.display_font_stack().ends_with("sans-serif"));
+    }
+
+    /// Buttons in Clay and Classic keep the edge they always had.
+    #[test]
+    fn older_themes_have_one_border_colour() {
+        for kind in [ThemeKind::Clay, ThemeKind::Classic] {
+            for scheme in ColorScheme::ALL {
+                let p = ThemeTokens::for_kind(kind, scheme).palette;
+                assert_eq!(p.control_border, p.border);
+            }
+        }
     }
 
     #[test]

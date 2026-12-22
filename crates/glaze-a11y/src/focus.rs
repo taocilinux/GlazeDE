@@ -190,7 +190,7 @@ mod tests {
             report.checks.len(),
             ThemeKind::ALL.len() * ColorScheme::ALL.len() * FOCUS_BACKGROUNDS.len()
         );
-        assert_eq!(report.checks.len(), 12);
+        assert_eq!(report.checks.len(), 18);
     }
 
     #[test]
@@ -207,8 +207,8 @@ mod tests {
     #[test]
     fn reduced_motion_is_honoured_everywhere() {
         let report = reduced_motion_report();
-        assert_eq!(report.themes_checked, 4);
-        assert_eq!(report.themes_honouring_reduced_motion, 4);
+        assert_eq!(report.themes_checked, 6);
+        assert_eq!(report.themes_honouring_reduced_motion, 6);
         assert!(report.all_honour_reduced_motion);
     }
 

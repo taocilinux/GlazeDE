@@ -233,7 +233,7 @@ button.fs-btn, .fs-page button:not(.fs-tile):not(.fs-swatch):not(.fs-link),
 window.fs-dialog button, headerbar.fs-headerbar button.fs-btn {{
   min-height: {h}px; padding: 0 12px; border-radius: {r}px;
   background-color: @glaze_surface; background-image: none; color: @glaze_text_primary;
-  border: {sw} solid @glaze_border; box-shadow: {raised}; text-shadow: none;
+  border: {sw} solid @glaze_control_border; box-shadow: {raised}; text-shadow: none;
   transition: background-color {micro}ms {ease}, border-color {micro}ms {ease}, box-shadow {micro}ms {ease};
 }}
 .fs-page button:hover, window.fs-dialog button:hover, headerbar.fs-headerbar button.fs-btn:hover {{ background-color: @glaze_surface_sunken; }}
@@ -434,6 +434,18 @@ text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-
 .fs-schemes button:checked .fs-scheme-preview { box-shadow: 0 0 0 2px @glaze_surface_raised, 0 0 0 4px @glaze_accent; }
 .fs-schemes button:checked label { color:@glaze_text_primary; font-weight:600; }
 "#);
+    if t.kind == ThemeKind::Celadon {
+        // Real surfaces and hairlines instead of tints of the ink.
+        out.push_str(
+            r#"
+.fs-window .fs-card { background: @glaze_surface; border: 1px solid @glaze_border; }
+.fs-window .fs-search { background: @glaze_surface_sunken; border: 1px solid @glaze_control_border; }
+.fs-window .fs-page .fs-card .fs-row dropdown > button { background: @glaze_surface; border: 1px solid @glaze_control_border; }
+.fs-window .fs-page .fs-card .fs-row dropdown > button:hover { background: @glaze_surface_sunken; }
+.fs-window list.fs-nav > row:selected { background: @glaze_accent_soft; box-shadow: inset 3px 0 0 0 @glaze_accent; }
+"#,
+        );
+    }
     out
 }
 

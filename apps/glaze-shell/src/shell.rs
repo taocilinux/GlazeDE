@@ -699,16 +699,23 @@ impl Shell {
         let Some(be) = &self.backend else { return };
         let p = self.tokens().palette;
         let hex = |c: glaze_common::color::Color| c.to_rgb().to_hex();
+        // Celadon title bars match the taskbar, the others are a raised sheet.
+        let title = match self.tokens().kind {
+            glaze_design::kinds::ThemeKind::Celadon => p.panel,
+            _ => p.surface_raised,
+        };
         let colors = glaze_backend::FrameColors {
-            focused_bg: hex(p.surface_raised),
+            focused_bg: hex(title),
             focused_text: hex(p.text_primary),
             focused_border: hex(p.accent),
-            focused_frame: hex(p.surface_raised.mix(p.accent, 0.22)),
+            focused_frame: hex(title.mix(p.accent, 0.22)),
             other_bg: hex(p.panel),
             other_text: hex(p.text_secondary),
-            other_border: hex(p.border),
+            other_border: hex(p.border.over(p.panel, 1.0)),
             other_frame: hex(p.panel),
             urgent_bg: hex(p.danger),
+            accent_text: hex(p.accent_text),
+            desktop: hex(p.canvas),
         };
         match be.set_frame_colors(&colors) {
             Ok(()) => eprintln!(

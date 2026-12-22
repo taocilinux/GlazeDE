@@ -20,6 +20,9 @@ use std::path::Path;
 
 use crate::Rect;
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
+use glaze_common::color::Color;
+use glaze_common::config::{ColorScheme, GlazeConfig, ThemeKind};
+use glaze_common::theme::ThemeTokens;
 
 /// Title bar height including the top hairline and the separator line.
 pub const TITLE_H: i32 = 28;
@@ -169,6 +172,35 @@ pub struct FrameColorsMsg {
     pub other_border: String,
     #[serde(default)]
     pub urgent_bg: String,
+    /// Glyphs on the accent (close button under the pointer).
+    #[serde(default)]
+    pub accent_text: String,
+    /// Bare desktop, before a wallpaper client draws.
+    #[serde(default)]
+    pub desktop: String,
+}
+
+impl From<&ThemeTokens> for FrameColorsMsg {
+    fn from(t: &ThemeTokens) -> Self {
+        let p = &t.palette;
+        // Celadon title bars match the taskbar, the others are a raised sheet.
+        let title = match t.kind {
+            ThemeKind::Celadon => p.panel,
+            _ => p.surface_raised,
+        };
+        let hex = |c: Color| c.to_rgb().to_hex();
+        FrameColorsMsg {
+            focused_bg: hex(title),
+            focused_text: hex(p.text_primary),
+            focused_border: hex(p.accent),
+            other_bg: hex(p.panel),
+            other_text: hex(p.text_secondary),
+            other_border: hex(p.border.over(p.panel, 1.0)),
+            urgent_bg: hex(p.danger),
+            accent_text: hex(p.accent_text),
+            desktop: hex(p.canvas),
+        }
+    }
 }
 
 impl Palette {
@@ -183,6 +215,29 @@ impl Palette {
             p = p.with_accent(a);
         }
         p
+    }
+
+    /// Frame colours for a config, before the shell pushes its live tokens.
+    /// `dark` is the resolved scheme.
+    pub fn for_config(cfg: &GlazeConfig, dark: bool) -> Self {
+        let look = &cfg.appearance;
+        if look.theme_file.is_none() && look.theme != ThemeKind::Celadon {
+            return Self::for_scheme(dark, look.accent.as_deref().and_then(Rgba::parse));
+        }
+        let mut cfg = cfg.clone();
+        cfg.appearance.scheme = if dark {
+            ColorScheme::Dark
+        } else {
+            ColorScheme::Light
+        };
+        let (tokens, _, _) = glaze_common::config_check::load_tokens(&cfg);
+        if tokens.kind == ThemeKind::Celadon {
+            if let Some(palette) = Self::from_tokens(&FrameColorsMsg::from(&tokens)) {
+                return palette;
+            }
+        }
+        let accent = tokens.palette.accent.to_rgb().to_hex();
+        Self::for_scheme(dark, Rgba::parse(&accent))
     }
 
     /// Recolour everything that follows the accent.
@@ -212,9 +267,14 @@ impl Palette {
             text_inactive: Rgba::parse(&c.other_text).unwrap_or(base.text_inactive),
             stroke: Rgba::parse(&c.other_border).unwrap_or(base.stroke),
             glyph: Rgba::parse(&c.focused_text).unwrap_or(base.glyph),
+            desktop: Rgba::parse(&c.desktop).unwrap_or(base.desktop),
             ..base
         };
-        Some(p.with_accent(Rgba::parse(&c.focused_border).unwrap_or(base.accent)))
+        let mut p = p.with_accent(Rgba::parse(&c.focused_border).unwrap_or(base.accent));
+        if let Some(glyph) = Rgba::parse(&c.accent_text) {
+            p.close_glyph_hover = glyph;
+        }
+        Some(p)
     }
 }
 
@@ -983,6 +1043,24 @@ mod tests {
             pressed: None,
             maximized: false,
         }
+    }
+
+    #[test]
+    fn celadon_frames_use_the_brand_colours() {
+        let mut cfg = GlazeConfig::default();
+        cfg.appearance.theme = ThemeKind::Celadon;
+        cfg.appearance.theme_file = None;
+        // The scheme does not matter: Celadon is dark only.
+        for dark in [true, false] {
+            let p = Palette::for_config(&cfg, dark);
+            assert_eq!(p.title_bg, Rgba::hex(0x060C0A));
+            assert_eq!(p.close_hover, Rgba::hex(0x83C5AE));
+            assert_eq!(p.close_glyph_hover, Rgba::hex(0x06120F));
+            assert_eq!(p.desktop, Rgba::hex(0x040706));
+        }
+        cfg.appearance.theme = ThemeKind::Clay;
+        assert_eq!(Palette::for_config(&cfg, true), Palette::clay_dark());
+        assert_eq!(Palette::for_config(&cfg, false), Palette::clay_light());
     }
 
     #[test]

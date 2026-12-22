@@ -325,3 +325,26 @@ height = 2340
 seed = 1
 source = "classic-teal/src/classic-teal-dark-portrait-1080x2340.svg"
 renders = ["classic-teal/classic-teal-dark-portrait-1080x2340.png"]
+
+[[set]]
+id = "celadon"
+title = "Celadon"
+description = "Near-black pooling into green glaze. The default outside Taoci."
+
+[[set.variant]]
+scheme = "dark"
+orientation = "landscape"
+file = "celadon/celadon-dark-landscape-1920x1080.png"
+width = 1920
+height = 1080
+seed = 1
+source = "tools/gen-celadon.py"
+
+[[set.variant]]
+scheme = "dark"
+orientation = "portrait"
+file = "celadon/celadon-dark-portrait-1080x2340.png"
+width = 1080
+height = 2340
+seed = 1
+source = "tools/gen-celadon.py"

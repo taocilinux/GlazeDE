@@ -353,11 +353,10 @@ pub fn panel_thickness(ctx: &Ctx) -> i32 {
 // Start button and pinned launchers
 // ---------------------------------------------------------------------------
 
-/// Original Start mark for the classic bar: a terracotta ring with a cream
-/// five-point star, pixel-snapped for 16-20 px.
+/// Start mark for the classic bar: the distribution's own, else the Glaze one.
 pub fn start_mark(ctx: &Ctx, px: i32) -> gtk4::Widget {
     // The distribution's own mark (Kedi's cat) in the taskbar's ink, a bit
-    // larger than the star; the star only when the system ships none.
+    // larger than the Glaze mark, which shows only when there is none.
     let big = px + 6;
     if let Some(tex) =
         icons::distro_mark_path().and_then(|p| icons::distro_mark(&p, big, ctx.ink()))
@@ -368,29 +367,15 @@ pub fn start_mark(ctx: &Ctx, px: i32) -> gtk4::Widget {
         img.add_css_class("glaze-start-mark");
         return img.upcast();
     }
-    let ring = ctx.tokens.palette.accent.to_rgb().to_hex();
-    let star = ctx.tokens.palette.surface_raised.to_rgb().to_hex();
-    // Star points on a radius-5.4 circle around (10,10), inner radius 2.3.
-    let mut pts = String::new();
-    for i in 0..10 {
-        let r = if i % 2 == 0 { 5.4 } else { 2.35 };
-        let a = std::f64::consts::PI * (i as f64) / 5.0 - std::f64::consts::FRAC_PI_2;
-        pts.push_str(&format!(
-            "{:.2},{:.2} ",
-            10.0 + r * a.cos(),
-            10.2 + r * a.sin()
-        ));
-    }
-    let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
-<circle cx="10" cy="10" r="9" fill="{ring}"/>
-<polygon points="{pts}" fill="{star}" stroke="{star}" stroke-width="0.6" stroke-linejoin="round"/>
-</svg>"##
-    );
-    match icons::render_svg_size(&svg, px, px) {
+    let fallback = if icons::on_taoci() {
+        icons::taoci_mark(big, ctx.ink())
+    } else {
+        icons::glaze_mark(big, ctx.ink())
+    };
+    match fallback {
         Some(tex) => {
             let img = gtk4::Image::from_paintable(Some(&tex));
-            img.set_pixel_size(px);
+            img.set_pixel_size(big);
             img.set_valign(gtk4::Align::Center);
             img.add_css_class("glaze-start-mark");
             img.upcast()
@@ -520,7 +505,7 @@ fn start_button(ctx: &Ctx, pcfg: &PanelConfig, vertical: bool) -> gtk4::Button {
     let inner = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     // Dark Clay uses a tinted Start pill (CSS), so the mark follows its text.
     let mark_fg = if ctx.tokens.scheme == glaze_design::kinds::ColorScheme::Dark
-        && ctx.tokens.kind == glaze_design::kinds::ThemeKind::Clay
+        && ctx.tokens.kind.is_flat()
     {
         ctx.tokens.palette.accent_soft_text
     } else {

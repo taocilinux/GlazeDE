@@ -44,6 +44,37 @@ fn unquote(v: &str) -> String {
 }
 
 impl OsRelease {
+    /// The distribution's own small mark: the `LOGO=` icon, else
+    /// `<ID>-menu-icon` (Kedi's cat) or `<ID>-logo`. Callers use it as a mask,
+    /// so any colour works.
+    pub fn mark_path(&self) -> Option<PathBuf> {
+        self.mark_path_with(&|p| p.is_file())
+    }
+
+    fn mark_path_with(&self, exists: &dyn Fn(&std::path::Path) -> bool) -> Option<PathBuf> {
+        let mut names = Vec::new();
+        if !self.logo.is_empty() {
+            names.push(self.logo.clone());
+        }
+        if !self.id.is_empty() {
+            names.push(format!("{}-menu-icon", self.id));
+            names.push(format!("{}-logo", self.id));
+        }
+        const DIRS: [&str; 4] = [
+            "/usr/share/pixmaps",
+            "/usr/share/icons/hicolor/scalable/apps",
+            "/usr/share/icons/hicolor/256x256/apps",
+            "/usr/share/icons/hicolor/48x48/apps",
+        ];
+        names.iter().find_map(|name| {
+            DIRS.iter()
+                .flat_map(|dir| {
+                    ["svg", "png"].map(|ext| PathBuf::from(format!("{dir}/{name}.{ext}")))
+                })
+                .find(|p| exists(p))
+        })
+    }
+
     /// Parse os-release text. Unknown keys, comments and junk lines are ignored.
     pub fn parse(text: &str) -> OsRelease {
         let mut o = OsRelease::default();
@@ -265,6 +296,8 @@ pub struct Brand {
     /// Icon-theme name from os-release `LOGO`, preferred on the Start button
     /// when `logo = auto` and the machine is not Taoci.
     pub os_icon: Option<String>,
+    /// The distribution's own small mark on disk (automatic logo, not Taoci).
+    pub own_mark: Option<PathBuf>,
     pub is_taoci: bool,
 }
 
@@ -310,10 +343,14 @@ impl Brand {
             "Linux".to_string()
         };
         let os_icon = (auto && !is_taoci && !os.logo.is_empty()).then(|| os.logo.clone());
+        let own_mark = (auto && !is_taoci)
+            .then(|| os.mark_path_with(exists))
+            .flatten();
         Brand {
             logo,
             name,
             os_icon,
+            own_mark,
             is_taoci,
         }
     }
@@ -344,6 +381,20 @@ mod tests {
 
     fn auto() -> BrandingConfig {
         BrandingConfig::default()
+    }
+
+    #[test]
+    fn a_distro_mark_is_found_by_logo_then_id() {
+        let os = OsRelease::parse("ID=kedi\nLOGO=kedi-cat\n");
+        let cat = "/usr/share/icons/hicolor/48x48/apps/kedi-cat.png";
+        let menu = "/usr/share/pixmaps/kedi-menu-icon.png";
+        let find = |have: &[&str]| {
+            os.mark_path_with(&|p| have.iter().any(|h| p == std::path::Path::new(h)))
+        };
+        assert_eq!(find(&[menu, cat]), Some(cat.into()));
+        assert_eq!(find(&[menu]), Some(menu.into()));
+        assert_eq!(find(&[]), None);
+        assert_eq!(OsRelease::default().mark_path_with(&|_| true), None);
     }
 
     #[test]

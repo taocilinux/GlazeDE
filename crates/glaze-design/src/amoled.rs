@@ -49,6 +49,7 @@ pub fn apply(tokens: &mut ThemeTokens) {
     // Elevation by hairline: stronger border than the stock dark palette
     // (shadows vanish on black).
     p.border = p.border.lighten(0.22);
+    p.control_border = p.control_border.lighten(0.22);
     p.shadow = Color::rgba(0, 0, 0, 0);
     p.highlight = Color::rgba(255, 255, 255, 0x1A);
     tokens.shadows.strength = 0.0;
@@ -81,7 +82,7 @@ mod tests {
 
     #[test]
     fn backgrounds_are_pure_black() {
-        for kind in [ThemeKind::Clay, ThemeKind::Classic] {
+        for kind in ThemeKind::ALL {
             let t = amoled(kind);
             for r in [
                 ThemeRole::Canvas,
@@ -97,7 +98,7 @@ mod tests {
 
     #[test]
     fn contrast_holds_on_black() {
-        for kind in [ThemeKind::Clay, ThemeKind::Classic] {
+        for kind in ThemeKind::ALL {
             let t = amoled(kind);
             let p = &t.palette;
             for (r, min) in [

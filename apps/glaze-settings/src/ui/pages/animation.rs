@@ -33,7 +33,7 @@ fn demo(app: &App) -> gtk::Box {
                 cr.set_source_rgb(c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0)
             };
             let (w, h) = (w as f64, h as f64);
-            set(p.border);
+            set(p.border.over(p.surface, 1.0));
             cr.rectangle(16.0, h / 2.0, w - 32.0, 1.0);
             let _ = cr.fill();
             let s = 30.0;
