@@ -20,7 +20,7 @@
     function near(i, j, s) { if (deep[j] + s < deep[i]) deep[i] = deep[j] + s; }
     for (y = 1; y < w - 1; y++) for (x = 1; x < w - 1; x++) { i = y * w + x; near(i, i - 1, 1); near(i, i - w, 1); near(i, i - w - 1, 1.41); near(i, i - w + 1, 1.41); }
     for (y = w - 2; y > 0; y--) for (x = w - 2; x > 0; x--) { i = y * w + x; near(i, i + 1, 1); near(i, i + w, 1); near(i, i + w + 1, 1.41); near(i, i + w - 1, 1.41); }
-    var ROUND = 6, THICK = 0.13, BULGE = 0.09;
+    var ROUND = 6, THICK = 0.05, BULGE = 0.05;
     function rise(i) { var t = 1 - Math.min(deep[i] / ROUND, 1); return BULGE * Math.sqrt(1 - t * t); }
     for (y = 1; y < w - 1; y++) for (x = 1; x < w - 1; x++) {
       i = y * w + x; if (!deep[i]) continue;
