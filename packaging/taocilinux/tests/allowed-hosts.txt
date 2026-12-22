@@ -8,5 +8,5 @@ fwupd.org
 cdn.fwupd.org
 dl.flathub.org
 flathub.org
-# Taoci repo: set real domain when chosen
-repo.mandrusia.tech
+# Taoci package source (release snapshots)
+repo.taocilinux.org
