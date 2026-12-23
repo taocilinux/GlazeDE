@@ -146,13 +146,13 @@ pub fn build(app: &App) -> gtk::Widget {
     sys.add(&widgets::info_row(
         "Processor",
         &format!(
-            "{} · {} cores",
+            "{} · {} threads",
             if info.cpu.is_empty() {
                 "Unknown"
             } else {
                 &info.cpu
             },
-            info.cores
+            info.threads
         ),
     ));
     sys.add(&widgets::info_row(
