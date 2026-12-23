@@ -143,6 +143,10 @@ pub fn build(app: &App) -> gtk::Widget {
     s.add_mark(0.0, gtk::PositionType::Bottom, Some("1×"));
     s.add_mark(-1.0, gtk::PositionType::Bottom, Some("½×"));
     s.add_mark(1.0, gtk::PositionType::Bottom, Some("2×"));
+    // Level with the track, not with track and marks together.
+    if let Some(value) = s.next_sibling() {
+        value.set_valign(gtk::Align::Start);
+    }
     motion.add(&r.root);
     let movement = match cfg.motion.intensity.trim().to_ascii_lowercase().as_str() {
         "off" | "none" => 0,

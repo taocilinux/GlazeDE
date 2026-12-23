@@ -781,6 +781,51 @@ pub fn build(app: &App) -> gtk::Widget {
             .unwrap_or_else(|| tokens.palette.accent.to_rgb().to_hex());
         let sw_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let mut swatches = Vec::new();
+        // The theme's own accent comes first when no preset has it, so the
+        // colour in use is always in the row.
+        let own = gtk::Button::new();
+        own.add_css_class("fs-swatch");
+        own.set_tooltip_text(Some("Theme colour"));
+        own.update_property(&[gtk::accessible::Property::Label("Accent: theme colour")]);
+        sw_row.append(&own);
+        let own_css = gtk::CssProvider::new();
+        #[allow(deprecated)]
+        own.style_context()
+            .add_provider(&own_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 20);
+        let weak_own = own.downgrade();
+        let sync_own = move |a: &App| {
+            let Some(own) = weak_own.upgrade() else {
+                return;
+            };
+            let mut cfg = a.cfg();
+            let picked = cfg.appearance.accent.take();
+            cfg.appearance.scheme = a.tokens().scheme;
+            let src = crate::cli::active_theme_src(&cfg);
+            let hex = glaze_common::config_check::resolve_tokens(&cfg, src.as_deref())
+                .0
+                .palette
+                .accent
+                .to_rgb()
+                .to_hex();
+            own.set_visible(!PRESETS.iter().any(|(_, p)| p.eq_ignore_ascii_case(&hex)));
+            own_css.load_from_string(&format!(
+                "button {{ background-color: {hex}; background-image: none; }}"
+            ));
+            if picked.is_none_or(|p| p.eq_ignore_ascii_case(&hex)) {
+                own.add_css_class("fs-selected");
+            } else {
+                own.remove_css_class("fs-selected");
+            }
+        };
+        sync_own(app);
+        app.on_change.borrow_mut().push(Box::new(sync_own));
+        let a = app.clone();
+        own.connect_clicked(move |_| {
+            if a.cfg().appearance.accent.is_some() {
+                let _ = a.remove(Doc::Main, "appearance.accent", "Accent: theme default");
+                a.rebuild(Some("appearance.accent"));
+            }
+        });
         for (name, hex) in PRESETS {
             let b = gtk::Button::new();
             b.add_css_class("fs-swatch");

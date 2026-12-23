@@ -100,6 +100,8 @@ pub struct AppInner {
 pub enum IconTone {
     Ink,
     Secondary,
+    /// On an accent fill (the picked row).
+    OnAccent,
 }
 
 pub fn run(opts: Options) -> ExitCode {
@@ -176,17 +178,55 @@ fn texture_dir() -> std::path::PathBuf {
     glaze_common::paths::cache_home().join("glaze/settings/textures")
 }
 
-/// Write an embedded paper tile to the cache once and return its URL.
-fn texture_url(set: &str, scheme: ColorScheme) -> Option<String> {
-    let file = glaze_design::texture::tile_file(set, scheme)?;
-    let bytes = crate::assets::texture(&file)?;
+/// The sidebar's paper tile as a URL, written to the cache once. The grain is
+/// mixed into the panel colour here: GTK's cairo renderer blends a see-through
+/// tile differently when it repaints only part of one, which left darker
+/// patches behind rows.
+fn texture_url(set: &str, intensity: f64, tokens: &ThemeTokens) -> Option<String> {
+    let intensity = intensity.clamp(0.0, 1.0);
+    let baked = glaze_design::texture::baked_file(set, tokens.scheme, intensity)?;
+    let panel = tokens.palette.panel.to_rgb();
+    let hex = panel.to_hex();
     let dir = texture_dir();
-    let path = dir.join(&file);
-    if std::fs::read(&path).ok().as_deref() != Some(bytes) {
+    let path = dir.join(format!("{}-{baked}", hex.trim_start_matches('#')));
+    if !path.is_file() {
+        let file = glaze_design::texture::tile_file(set, tokens.scheme)?;
+        let grain =
+            gdk::Texture::from_bytes(&glib::Bytes::from_static(crate::assets::texture(&file)?))
+                .ok()?;
+        let (w, h) = (grain.width(), grain.height());
+        let stride = w as usize * 4;
+        let mut px = vec![0u8; stride * h as usize];
+        // Premultiplied, blue first on little endian.
+        grain.download(&mut px, stride);
+        mix_grain(&mut px, [panel.b, panel.g, panel.r], intensity);
+        // One tile is enough: drop those of earlier colours.
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).ok()?;
-        std::fs::write(&path, bytes).ok()?;
+        gdk::MemoryTexture::new(
+            w,
+            h,
+            gdk::MemoryFormat::B8g8r8a8Premultiplied,
+            &glib::Bytes::from_owned(px),
+            stride,
+        )
+        .save_to_png(&path)
+        .ok()?;
     }
     Some(format!("file://{}", path.display()))
+}
+
+/// Lay premultiplied BGRA grain over an opaque colour, at half strength for
+/// full intensity.
+fn mix_grain(px: &mut [u8], under: [u8; 3], intensity: f64) {
+    let k = 0.5 * intensity;
+    for p in px.chunks_exact_mut(4) {
+        let left = 1.0 - k * f64::from(p[3]) / 255.0;
+        for (c, u) in p.iter_mut().zip(under) {
+            *c = (k * f64::from(*c) + left * f64::from(u)).round() as u8;
+        }
+        p[3] = 255;
+    }
 }
 
 /// Durations: 1/speed, snappy shortens, off/reduced zero.
@@ -278,7 +318,8 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     stack.set_hhomogeneous(false);
     stack.set_hexpand(true);
     stack.set_vexpand(true);
-    stack.set_transition_type(gtk::StackTransitionType::SlideUpDown);
+    // Pages switch at once, like the highlight that picked them.
+    stack.set_transition_type(gtk::StackTransitionType::None);
 
     let results = gtk::ListBox::new();
     results.add_css_class("fs-results");
@@ -503,21 +544,11 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
         });
     });
 
-    // GTK needs the previous child until the slide finishes. Keep only the
-    // current page and the search list after that, even after rapid navigation.
-    let weak = Rc::downgrade(&app);
-    stack.connect_transition_running_notify(move |stack| {
-        if !stack.is_transition_running() {
-            if let Some(app) = weak.upgrade() {
-                app.prune_pages();
-            }
-        }
-    });
-
     // ---- wiring ------------------------------------------------------------
     {
         let a = app.clone();
         nav.connect_row_selected(move |_, row| {
+            a.sync_row_icons();
             if a.building.get() {
                 return;
             }
@@ -536,6 +567,39 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
                     a.update_nav_counts(&[]);
                 }
                 a.show_page(p);
+            }
+        });
+    }
+    {
+        // Pick on press, not on release. Touch keeps GTK's behaviour, since a
+        // finger going down may be the start of a scroll.
+        let press = gtk::GestureClick::new();
+        press.set_button(gdk::BUTTON_PRIMARY);
+        press.set_propagation_phase(gtk::PropagationPhase::Capture);
+        press.connect_pressed(move |g, _, _, y| {
+            let touch = g
+                .current_event_device()
+                .is_some_and(|d| d.source() == gdk::InputSource::Touchscreen);
+            let Some(list) = g.widget().and_downcast::<gtk::ListBox>() else {
+                return;
+            };
+            if let Some(row) = list.row_at_y(y as i32).filter(|r| r.is_selectable()) {
+                if !touch {
+                    list.select_row(Some(&row));
+                }
+            }
+        });
+        nav.add_controller(press);
+    }
+    {
+        let a = app.clone();
+        results.connect_row_selected(move |_, _| a.sync_row_icons());
+    }
+    {
+        let weak = Rc::downgrade(&app);
+        window.connect_is_active_notify(move |_| {
+            if let Some(a) = weak.upgrade() {
+                a.sync_row_icons();
             }
         });
     }
@@ -788,8 +852,11 @@ impl AppInner {
             reduced_motion: reduced_motion(&cfg),
             duration_scale: duration_scale(&cfg),
             reduced_effects: cfg.appearance.reduced_effects,
-            texture_url: texture_url(&cfg.appearance.texture, tokens.scheme),
-            texture_intensity: cfg.appearance.texture_intensity,
+            texture_url: texture_url(
+                &cfg.appearance.texture,
+                cfg.appearance.texture_intensity,
+                &tokens,
+            ),
         };
         self.provider
             .load_from_string(&style::css(&tokens, &inputs));
@@ -801,11 +868,11 @@ impl AppInner {
         } else {
             (tokens.metrics.motion_menu_ms as f64 * inputs.duration_scale).round() as u32
         };
-        self.stack.set_transition_duration(ms.min(150));
         self.toast_revealer.set_transition_duration(ms);
         let old = self.tokens.borrow();
         let recolor = old.palette.ink != tokens.palette.ink
-            || old.palette.text_secondary != tokens.palette.text_secondary;
+            || old.palette.text_secondary != tokens.palette.text_secondary
+            || old.palette.accent_text != tokens.palette.accent_text;
         drop(old);
         *self.tokens.borrow_mut() = tokens;
         if recolor {
@@ -826,6 +893,7 @@ impl AppInner {
         match tone {
             IconTone::Ink => t.palette.ink,
             IconTone::Secondary => t.palette.text_secondary,
+            IconTone::OnAccent => t.palette.accent_text,
         }
         .to_rgb()
         .to_hex()
@@ -859,6 +927,55 @@ impl AppInner {
             .borrow_mut()
             .push((img.downgrade(), name, size, tone));
         img
+    }
+
+    fn set_icon_tone(&self, img: &gtk::Image, tone: IconTone) {
+        let mut icons = self.icons.borrow_mut();
+        let Some(entry) = icons
+            .iter_mut()
+            .find(|(w, ..)| w.upgrade().as_ref() == Some(img))
+        else {
+            return;
+        };
+        if entry.3 == tone {
+            return;
+        }
+        entry.3 = tone;
+        let (_, name, size, _) = *entry;
+        drop(icons);
+        if let Some(t) = self.render_icon(name, size, tone) {
+            img.set_paintable(Some(&t));
+        }
+    }
+
+    /// Icons are textures, so CSS cannot recolour them: match each row's icon
+    /// to its fill (accent while picked in the active window).
+    fn sync_row_icons(&self) {
+        let active = self.window.is_active();
+        for (list, idle) in [
+            (&self.nav, IconTone::Ink),
+            (&self.results, IconTone::Secondary),
+        ] {
+            let mut next = list.first_child();
+            while let Some(child) = next {
+                next = child.next_sibling();
+                let Some(row) = child.downcast_ref::<gtk::ListBoxRow>() else {
+                    continue;
+                };
+                let icon = row
+                    .child()
+                    .and_then(|b| b.first_child())
+                    .and_downcast::<gtk::Image>();
+                if let Some(icon) = icon {
+                    let tone = if active && row.is_selected() {
+                        IconTone::OnAccent
+                    } else {
+                        idle
+                    };
+                    self.set_icon_tone(&icon, tone);
+                }
+            }
+        }
     }
 
     fn recolor_icons(&self) {
@@ -960,7 +1077,7 @@ impl AppInner {
     }
 
     fn prune_pages(&self) {
-        if self.stack.is_transition_running() || self.building.get() {
+        if self.building.get() {
             return;
         }
         for p in Page::ALL {
@@ -1004,8 +1121,6 @@ impl AppInner {
             .get(&visible)
             .is_some_and(gtk::Expander::is_expanded);
         self.release_page();
-        let tr = self.stack.transition_duration();
-        self.stack.set_transition_duration(0);
         self.ensure_page(visible);
         if expanded {
             if let Some(section) = self.advanced.borrow().get(&visible) {
@@ -1014,7 +1129,6 @@ impl AppInner {
         }
         self.stack
             .set_visible_child_name(view.as_deref().unwrap_or(visible.slug()));
-        self.stack.set_transition_duration(tr);
         self.building.set(false);
         let a = self.clone();
         glib::idle_add_local_once(move || {
@@ -1490,3 +1604,16 @@ fn notify_service() {
 
 #[allow(dead_code)]
 fn _assert_gio(_: &gio::Cancellable) {}
+
+#[cfg(test)]
+mod tests {
+    use super::mix_grain;
+
+    #[test]
+    fn grain_is_mixed_into_an_opaque_tile() {
+        // Clear, and black at full alpha.
+        let mut px = [0, 0, 0, 0, 0, 0, 0, 255];
+        mix_grain(&mut px, [10, 20, 200], 1.0);
+        assert_eq!(px, [10, 20, 200, 255, 5, 10, 100, 255]);
+    }
+}

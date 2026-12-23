@@ -75,7 +75,7 @@ impl PageBuilder {
     }
 }
 
-/// A paper card with a serif title and optional note.
+/// A paper card with a title and optional note.
 pub struct Card {
     pub frame: gtk::Box,
     pub heading: gtk::Box,
@@ -225,6 +225,10 @@ pub fn row(app: &App, id: &'static str, sub: Option<&str>, control: &impl IsA<gt
     let c = control.clone().upcast::<gtk::Widget>();
     c.set_valign(gtk::Align::Center);
     line.append(&c);
+    // Rows are taller than a switch: let the line fill them, so title and
+    // control sit in the middle.
+    line.set_vexpand(true);
+    root.set_vexpand(false);
     root.append(&line);
     let error = gtk::Label::new(None);
     error.add_css_class("fs-error");
