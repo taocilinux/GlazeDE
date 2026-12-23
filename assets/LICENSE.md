@@ -1,6 +1,6 @@
 # Glaze assets — license
 
-All artwork in this directory (`assets/`) is **original work created for the Glaze
+Except for the files listed under "Third-party exceptions", all artwork in this directory (`assets/`) is **original work created for the Glaze
 project**. It is not derived from, traced from, or packaged with any third-party
 icon set, and it contains no Microsoft/Windows artwork, fonts, logos or
 trademarks.
@@ -20,15 +20,16 @@ Same `SPDX-License-Identifier` applies to:
 
 | File | Notes |
 |---|---|
-| `glaze-mark.svg` | the Glaze mark used by desktop files, see the exception below |
+| `glaze-mark.svg` | the Glaze mark, drawn from Ma Shan Zheng (SIL OFL 1.1) outlines |
+| `glaze-lockup.svg`, `glaze-lockup-on-dark.svg` | the mark with the Glaze name, same source |
 | `icons/*.svg` | the shell icon set (application, settings, terminal, files, power, network, volume, battery) |
 
 ## Third-party exceptions
 
 | File | Author | Licence | Source |
 |---|---|---|---|
+| `glaze-mark.svg`, `glaze-lockup*.svg` and the Glaze symbols in the shell and Settings resources (outlines, modified; licence text in `OFL-MaShanZheng.txt`) | The Ma Shan Zheng Project Authors | [SIL OFL 1.1](https://openfontlicense.org) | https://github.com/googlefonts/mashanzheng |
 | `wallpapers/core/cave-sun-rays.jpg` | Bruno van der Kraan | [Unsplash License](https://unsplash.com/license) | https://unsplash.com/photos/v2HgNzRDfII |
-| `glaze-mark.svg`, and the Glaze symbols in the shell and Settings resources | Ma Shan Zheng Project Authors | [SIL OFL 1.1](https://openfontlicense.org) | https://github.com/googlefonts/mashanzheng |
 
 The Glaze mark is redrawn from outlines of the Ma Shan Zheng typeface. The Glaze Core default wallpaper is a photograph, not original Glaze artwork, so the MIT terms above don't cover it. The Unsplash License allows free use and redistribution but not selling the photo unaltered or as part of a competing photo service. Credit the photographer as shown.
 

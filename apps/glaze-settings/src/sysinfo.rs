@@ -846,6 +846,8 @@ mod tests {
         let x86 = "CPU(s): 8\nVendor ID: GenuineIntel\nModel name: Intel(R) Core(TM) i7\n";
         assert_eq!(parse_lscpu(x86), ("Intel Core i7".into(), 8));
         assert_eq!(parse_lscpu("Vendor ID: GenuineIntel\n").0, "Intel");
+        let amd = "CPU(s): 16\nVendor ID: AuthenticAMD\nModel name: AMD Ryzen 7 5800X\n";
+        assert_eq!(parse_lscpu(amd).0, "AMD Ryzen 7 5800X");
         for (raw, clean) in [
             (
                 "13th Gen Intel(R) Core(TM) i7-13620H",

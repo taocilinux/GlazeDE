@@ -135,13 +135,13 @@ pub fn attach(
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
     card.set_size_request(width, height);
 
-    // Header: brand symbol + name (Taoci only on Taoci).
+    // Header: the system's logo + name.
     let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     header.set_margin_start(4);
     header.set_margin_top(2);
     let dark = ctx.tokens.scheme == glaze_common::config::ColorScheme::Dark;
     let brand = icons::brand(&ctx.cfg.branding);
-    if let Some(sym) = icons::brand_symbol(&brand, 22, dark) {
+    if let Some(sym) = icons::brand_symbol(&brand, 22, dark, ctx.ink()) {
         header.append(&sym);
     }
     let title = gtk4::Label::new(Some(&brand.short_name()));

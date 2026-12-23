@@ -82,11 +82,11 @@ mod ico {
     pub const RIGHT: &str = "<path d=\"m9 5 7 7-7 7\"/>";
 }
 
-/// The 釉 mark.
-const GLAZE_MARK: &str = include_str!("glaze-mark.svg");
-
 const TAOCI_MARK: &str =
     include_str!("../../../apps/glaze-shell/resources/taoci-symbol-small-on-dark.svg");
+
+/// The 釉 mark.
+const GLAZE_MARK: &str = include_str!("../../../apps/glaze-shell/resources/glaze-mark.svg");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Rect {
@@ -536,15 +536,16 @@ fn icon_path_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
 }
 
 /// The Start mark, drawn white: the Taoci brush mark on Taoci, the
-/// distribution's own mark elsewhere, and the Glaze mark when there is none.
+/// distribution's own logo elsewhere, and the Glaze mark when none is found.
 fn load_logo() -> Option<Pixmap> {
     let os = glaze_common::brand::OsRelease::load();
-    let own = if os.is_taoci() {
-        draw::svg(TAOCI_MARK, 20)
-    } else {
-        os.mark_path().and_then(|p| draw::image_file(&p, 20))
-    };
-    let mut pm = own.or_else(|| draw::svg(GLAZE_MARK, 24))?;
+    let mut pm = None;
+    if os.is_taoci() {
+        pm = draw::svg(TAOCI_MARK, 20);
+    } else if let Some(p) = glaze_common::brand::os_logo_path(&os, &|p| p.is_file()) {
+        pm = draw::image_file(&p, 20);
+    }
+    let mut pm = pm.or_else(|| draw::svg(&GLAZE_MARK.replace("currentColor", "#ffffff"), 20))?;
     draw::whiten(&mut pm);
     Some(pm)
 }

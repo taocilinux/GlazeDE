@@ -353,10 +353,9 @@ pub fn panel_thickness(ctx: &Ctx) -> i32 {
 // Start button and pinned launchers
 // ---------------------------------------------------------------------------
 
-/// Start mark for the classic bar: the distribution's own, else the Glaze one.
+/// Start mark for the classic bar: the system's own logo in the taskbar's ink
+/// (Kedi's cat), Taoci's mark on Taoci, and the Glaze mark when none is found.
 pub fn start_mark(ctx: &Ctx, px: i32) -> gtk4::Widget {
-    // The distribution's own mark (Kedi's cat) in the taskbar's ink, a bit
-    // larger than the Glaze mark, which shows only when there is none.
     let big = px + 6;
     if let Some(tex) =
         icons::distro_mark_path().and_then(|p| icons::distro_mark(&p, big, ctx.ink()))
@@ -367,21 +366,9 @@ pub fn start_mark(ctx: &Ctx, px: i32) -> gtk4::Widget {
         img.add_css_class("glaze-start-mark");
         return img.upcast();
     }
-    let fallback = if icons::on_taoci() {
-        icons::taoci_mark(big, ctx.ink())
-    } else {
-        icons::glaze_mark(big, ctx.ink())
-    };
-    match fallback {
-        Some(tex) => {
-            let img = gtk4::Image::from_paintable(Some(&tex));
-            img.set_pixel_size(big);
-            img.set_valign(gtk4::Align::Center);
-            img.add_css_class("glaze-start-mark");
-            img.upcast()
-        }
-        None => icons::icon("start", Glyph::StartDots, px, ctx.ink(), ctx.stroke()),
-    }
+    let mark = icons::os_brand_mark(big, ctx.ink(), ctx.stroke());
+    mark.add_css_class("glaze-start-mark");
+    mark
 }
 
 /// Task view: every open window as a card (icon, title, workspace); click
