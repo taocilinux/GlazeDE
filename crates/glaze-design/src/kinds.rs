@@ -15,6 +15,9 @@ pub enum ThemeKind {
     Clay,
     /// Heritage Windows-2000-inspired token set on the same layout.
     Classic,
+    /// Celadon glaze on near-black: Glaze's own look, the default on every
+    /// distribution except Taoci. Dark only for now.
+    Celadon,
 }
 
 impl ThemeKind {
@@ -23,6 +26,7 @@ impl ThemeKind {
         match self {
             ThemeKind::Clay => "clay",
             ThemeKind::Classic => "classic",
+            ThemeKind::Celadon => "celadon",
         }
     }
 
@@ -31,20 +35,27 @@ impl ThemeKind {
         match self {
             ThemeKind::Clay => "Glaze Clay",
             ThemeKind::Classic => "Glaze Classic",
+            ThemeKind::Celadon => "Glaze Celadon",
         }
     }
 
-    /// Parse from a slug (`clay` / `classic`), case-insensitively.
+    /// Parse from a slug (`clay` / `classic` / `celadon`), case-insensitively.
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "clay" | "glaze-clay" | "glaze_clay" => Some(ThemeKind::Clay),
             "classic" | "glaze-classic" | "glaze_classic" => Some(ThemeKind::Classic),
+            "celadon" | "glaze-celadon" | "glaze_celadon" => Some(ThemeKind::Celadon),
             _ => None,
         }
     }
 
-    /// Both themes, in preference order.
-    pub const ALL: [ThemeKind; 2] = [ThemeKind::Clay, ThemeKind::Classic];
+    /// Flat surfaces with hairline edges (everything but the bevelled Classic).
+    pub const fn is_flat(self) -> bool {
+        !matches!(self, ThemeKind::Classic)
+    }
+
+    /// Every theme, in preference order.
+    pub const ALL: [ThemeKind; 3] = [ThemeKind::Clay, ThemeKind::Classic, ThemeKind::Celadon];
 }
 
 /// Light/dark colour scheme. Dark is a deliberate palette, not an inversion.

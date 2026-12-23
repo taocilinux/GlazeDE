@@ -492,7 +492,7 @@ fn start_button(ctx: &Ctx, pcfg: &PanelConfig, vertical: bool) -> gtk4::Button {
     let inner = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     // Dark Clay uses a tinted Start pill (CSS), so the mark follows its text.
     let mark_fg = if ctx.tokens.scheme == glaze_design::kinds::ColorScheme::Dark
-        && ctx.tokens.kind == glaze_design::kinds::ThemeKind::Clay
+        && ctx.tokens.kind.is_flat()
     {
         ctx.tokens.palette.accent_soft_text
     } else {

@@ -238,7 +238,10 @@ fn artwork(app: &App, manager: &Manager, page: &PageBuilder) -> gtk::Button {
     picture.set_size_request(152, 86);
     picture.set_can_shrink(true);
     picture.set_halign(gtk::Align::Start);
-    load_thumb(app, asset("background.png"), &picture);
+    // Without the artwork package there is nothing to show, not a gap.
+    let art = asset("background.png");
+    picture.set_visible(art.is_file());
+    load_thumb(app, art, &picture);
     row.append(&picture);
     let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let save = export(app, "background.png", "Save background…");

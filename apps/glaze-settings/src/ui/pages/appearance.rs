@@ -106,7 +106,7 @@ fn preview_colours(palette: Palette) -> PreviewColours {
         palette.canvas,
         palette.surface_raised,
         palette.panel,
-        palette.border,
+        palette.border.over(palette.surface_raised, 1.0),
         palette.text_primary,
         palette.accent,
         palette.accent_text,
@@ -325,8 +325,18 @@ fn theme_presets(appearance: &AppearanceConfig) -> (Vec<Preset>, usize) {
             spec: None,
             overrides: None,
         },
+        Preset {
+            name: "Celadon".into(),
+            kind: ThemeKind::Celadon,
+            spec: None,
+            overrides: None,
+        },
     ];
-    let mut selected = usize::from(appearance.theme == ThemeKind::Classic);
+    let mut selected = match appearance.theme {
+        ThemeKind::Clay => 0,
+        ThemeKind::Classic => 1,
+        ThemeKind::Celadon => 2,
+    };
     let current = appearance.theme_file.as_deref();
     let mut specs: Vec<_> = BUNDLED_THEMES
         .iter()
@@ -572,6 +582,8 @@ type AccentCommit = std::rc::Rc<dyn Fn(&App, &str)>;
 // Draw at thumbnail size. Never decode a desktop-sized wallpaper on this page.
 fn scheme_tiles(group: &gtk::Box, buttons: &[gtk::ToggleButton], cfg: &GlazeConfig) {
     let src = crate::cli::active_theme_src(cfg);
+    // Clay hills for the clay themes, pools of the accent for the others.
+    let clay = cfg.appearance.theme != ThemeKind::Celadon;
     let mut preview_cfg = cfg.clone();
     let palettes = [ColorScheme::Light, ColorScheme::Dark].map(|scheme| {
         preview_cfg.appearance.scheme = scheme;
@@ -603,6 +615,14 @@ fn scheme_tiles(group: &gtk::Box, buttons: &[gtk::ToggleButton], cfg: &GlazeConf
                     cr.clip();
                 }
                 let p = palettes[usize::from(dark)];
+                let hills = if clay {
+                    [0xc17a54, 0x98563d, 0x673f32]
+                } else {
+                    [0.45, 0.3, 0.18].map(|t| {
+                        let c = p.canvas.mix(p.accent, t);
+                        u32::from_be_bytes([0, c.r, c.g, c.b])
+                    })
+                };
                 let rect = |x, y, w, h, r, c| {
                     source(cr, c);
                     rounded(cr, x, y, w, h, r);
@@ -610,7 +630,7 @@ fn scheme_tiles(group: &gtk::Box, buttons: &[gtk::ToggleButton], cfg: &GlazeConf
                 };
                 rect(0., 0., 104., 64., 0., p.canvas);
                 rect(67., 7., 24., 24., 12., p.accent);
-                for (j, colour) in [0xc17a54, 0x98563d, 0x673f32].iter().enumerate() {
+                for (j, colour) in hills.iter().enumerate() {
                     let y = 32. + j as f64 * 11.;
                     let k = if dark { 0.0019 } else { 0.0039 };
                     cr.set_source_rgb(
@@ -631,8 +651,8 @@ fn scheme_tiles(group: &gtk::Box, buttons: &[gtk::ToggleButton], cfg: &GlazeConf
                     rect(x, y, 63., 35., 3., c);
                 }
                 rect(31., 21., 15., 35., 2., p.panel);
-                rect(52., 28., 28., 2., 1., p.border);
-                rect(52., 33., 23., 2., 1., p.border);
+                rect(52., 28., 28., 2., 1., p.border.over(p.surface_raised, 1.0));
+                rect(52., 33., 23., 2., 1., p.border.over(p.surface_raised, 1.0));
                 rect(52., 42., 14., 5., 1., p.accent);
                 let _ = cr.restore();
             }
@@ -761,6 +781,51 @@ pub fn build(app: &App) -> gtk::Widget {
             .unwrap_or_else(|| tokens.palette.accent.to_rgb().to_hex());
         let sw_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let mut swatches = Vec::new();
+        // The theme's own accent comes first when no preset has it, so the
+        // colour in use is always in the row.
+        let own = gtk::Button::new();
+        own.add_css_class("fs-swatch");
+        own.set_tooltip_text(Some("Theme colour"));
+        own.update_property(&[gtk::accessible::Property::Label("Accent: theme colour")]);
+        sw_row.append(&own);
+        let own_css = gtk::CssProvider::new();
+        #[allow(deprecated)]
+        own.style_context()
+            .add_provider(&own_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 20);
+        let weak_own = own.downgrade();
+        let sync_own = move |a: &App| {
+            let Some(own) = weak_own.upgrade() else {
+                return;
+            };
+            let mut cfg = a.cfg();
+            let picked = cfg.appearance.accent.take();
+            cfg.appearance.scheme = a.tokens().scheme;
+            let src = crate::cli::active_theme_src(&cfg);
+            let hex = glaze_common::config_check::resolve_tokens(&cfg, src.as_deref())
+                .0
+                .palette
+                .accent
+                .to_rgb()
+                .to_hex();
+            own.set_visible(!PRESETS.iter().any(|(_, p)| p.eq_ignore_ascii_case(&hex)));
+            own_css.load_from_string(&format!(
+                "button {{ background-color: {hex}; background-image: none; }}"
+            ));
+            if picked.is_none_or(|p| p.eq_ignore_ascii_case(&hex)) {
+                own.add_css_class("fs-selected");
+            } else {
+                own.remove_css_class("fs-selected");
+            }
+        };
+        sync_own(app);
+        app.on_change.borrow_mut().push(Box::new(sync_own));
+        let a = app.clone();
+        own.connect_clicked(move |_| {
+            if a.cfg().appearance.accent.is_some() {
+                let _ = a.remove(Doc::Main, "appearance.accent", "Accent: theme default");
+                a.rebuild(Some("appearance.accent"));
+            }
+        });
         for (name, hex) in PRESETS {
             let b = gtk::Button::new();
             b.add_css_class("fs-swatch");
@@ -1503,20 +1568,18 @@ mod tests {
 
     #[test]
     fn preset_order_and_reopening_match_the_saved_spec() {
-        for (index, spec) in [None, None, Some("fern"), Some("tide"), Some("ember")]
+        for (index, spec) in [None, None, None, Some("fern"), Some("tide"), Some("ember")]
             .into_iter()
             .enumerate()
         {
             let mut cfg = GlazeConfig::default();
-            if index == 1 {
-                cfg.appearance.theme = ThemeKind::Classic;
-            }
+            cfg.appearance.theme = *ThemeKind::ALL.get(index).unwrap_or(&ThemeKind::Clay);
             cfg.appearance.theme_file = spec.map(String::from);
             let (presets, selected) = theme_presets(&cfg.appearance);
             assert_eq!(selected, index);
             assert_eq!(
                 presets[index].name,
-                ["Glaze Clay", "Classic", "Fern", "Tide", "Ember"][index]
+                ["Glaze Clay", "Classic", "Celadon", "Fern", "Tide", "Ember"][index]
             );
             assert_eq!(presets[index].spec.as_deref(), spec);
         }

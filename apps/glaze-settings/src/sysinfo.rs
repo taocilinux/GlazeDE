@@ -81,7 +81,7 @@ pub struct About {
     pub kernel: String,
     pub arch: String,
     pub cpu: String,
-    pub cores: usize,
+    pub threads: usize,
     pub memory_kib: u64,
     pub hostname: String,
 }
@@ -108,9 +108,27 @@ pub fn parse_meminfo_kib(text: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// CPU model from `lscpu` output ("Model name:"), with the vendor when the
-/// model is only a code name (arm64). x86 reports a raw CPUID string there
-/// ("GenuineIntel"), and its model already names the maker.
+/// Model name without trademark marks, clock speed and core count.
+fn clean_cpu_model(model: &str) -> String {
+    let m = model
+        .replace("(R)", "")
+        .replace("(TM)", "")
+        .replace("(tm)", "");
+    let m = m.split(" @ ").next().unwrap_or_default();
+    let mut words: Vec<&str> = m.split_whitespace().collect();
+    if words.last() == Some(&"CPU") {
+        words.pop();
+    }
+    if let [.., cores, "Processor"] = words[..] {
+        if cores.ends_with("-Core") {
+            words.truncate(words.len() - 2);
+        }
+    }
+    words.join(" ")
+}
+
+/// CPU name and thread count from `lscpu` output. The vendor is added when
+/// the model is only a code name (arm64); x86 models already carry the brand.
 pub fn parse_lscpu(text: &str) -> (String, usize) {
     let mut model = String::new();
     let mut vendor = String::new();
@@ -121,20 +139,27 @@ pub fn parse_lscpu(text: &str) -> (String, usize) {
         };
         let v = v.trim();
         match k.trim() {
-            "Model name" if model.is_empty() && v != "-" => {
-                model = v.replace("(R)", "").replace("(TM)", "")
-            }
-            "Vendor ID" => {
-                vendor = match v {
-                    "GenuineIntel" => "Intel",
-                    "AuthenticAMD" => "AMD",
-                    v => v,
-                }
-                .to_string()
-            }
+            "Model name" if model.is_empty() && v != "-" => model = clean_cpu_model(v),
+            "Vendor ID" => vendor = v.to_string(),
             "CPU(s)" => cpus = v.parse().unwrap_or(0),
             _ => {}
         }
+    }
+    // CPUID strings, not names.
+    let brand = match vendor.as_str() {
+        "GenuineIntel" => Some("Intel"),
+        "AuthenticAMD" => Some("AMD"),
+        "HygonGenuine" => Some("Hygon"),
+        "CentaurHauls" => Some("VIA"),
+        _ => None,
+    };
+    if let Some(brand) = brand {
+        let name = if model.is_empty() {
+            brand.into()
+        } else {
+            model
+        };
+        return (name, cpus);
     }
     let name = match (vendor.is_empty(), model.is_empty()) {
         (_, true) => vendor,
@@ -165,7 +190,7 @@ pub fn probe_about() -> About {
         }
     };
     let (os_name, os_version) = parse_os_release(&os_text);
-    let (cpu, cores) = run("lscpu", &[], T)
+    let (cpu, threads) = run("lscpu", &[], T)
         .map(|t| parse_lscpu(&t))
         .unwrap_or_default();
     About {
@@ -174,8 +199,8 @@ pub fn probe_about() -> About {
         kernel: read("/proc/sys/kernel/osrelease").trim().to_string(),
         arch: std::env::consts::ARCH.to_string(),
         cpu,
-        cores: if cores > 0 {
-            cores
+        threads: if threads > 0 {
+            threads
         } else {
             std::thread::available_parallelism()
                 .map(|n| n.get())
@@ -819,9 +844,27 @@ mod tests {
         let arm = "Architecture: aarch64\nCPU(s): 4\nVendor ID: Apple\nModel name: -\n";
         assert_eq!(parse_lscpu(arm), ("Apple".into(), 4));
         let x86 = "CPU(s): 8\nVendor ID: GenuineIntel\nModel name: Intel(R) Core(TM) i7\n";
-        assert_eq!(parse_lscpu(x86).0, "Intel Core i7");
+        assert_eq!(parse_lscpu(x86), ("Intel Core i7".into(), 8));
+        assert_eq!(parse_lscpu("Vendor ID: GenuineIntel\n").0, "Intel");
         let amd = "CPU(s): 16\nVendor ID: AuthenticAMD\nModel name: AMD Ryzen 7 5800X\n";
         assert_eq!(parse_lscpu(amd).0, "AMD Ryzen 7 5800X");
+        for (raw, clean) in [
+            (
+                "13th Gen Intel(R) Core(TM) i7-13620H",
+                "13th Gen Intel Core i7-13620H",
+            ),
+            (
+                "Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz",
+                "Intel Core i5-8250U",
+            ),
+            ("AMD Ryzen 7 5800X 8-Core Processor", "AMD Ryzen 7 5800X"),
+            (
+                "QEMU Virtual CPU version 2.5+",
+                "QEMU Virtual CPU version 2.5+",
+            ),
+        ] {
+            assert_eq!(clean_cpu_model(raw), clean);
+        }
         let generic = "CPU(s): 2\nVendor ID: ARM\nModel name: Cortex-A72\n";
         assert_eq!(parse_lscpu(generic), ("ARM Cortex-A72".into(), 2));
     }

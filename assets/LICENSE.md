@@ -28,10 +28,10 @@ Same `SPDX-License-Identifier` applies to:
 
 | File | Author | Licence | Source |
 |---|---|---|---|
-| `glaze-mark.svg`, `glaze-lockup*.svg` (outlines, modified; licence text in `OFL-MaShanZheng.txt`) | The Ma Shan Zheng Project Authors | [SIL OFL 1.1](https://openfontlicense.org) | https://github.com/googlefonts/mashanzheng |
+| `glaze-mark.svg`, `glaze-lockup*.svg` and the Glaze symbols in the shell and Settings resources (outlines, modified; licence text in `OFL-MaShanZheng.txt`) | The Ma Shan Zheng Project Authors | [SIL OFL 1.1](https://openfontlicense.org) | https://github.com/googlefonts/mashanzheng |
 | `wallpapers/core/cave-sun-rays.jpg` | Bruno van der Kraan | [Unsplash License](https://unsplash.com/license) | https://unsplash.com/photos/v2HgNzRDfII |
 
-The Glaze Core default wallpaper is a photograph, not original Glaze artwork, so the MIT terms above don't cover it. The Unsplash License allows free use and redistribution but not selling the photo unaltered or as part of a competing photo service. Credit the photographer as shown.
+The Glaze mark is redrawn from outlines of the Ma Shan Zheng typeface. The Glaze Core default wallpaper is a photograph, not original Glaze artwork, so the MIT terms above don't cover it. The Unsplash License allows free use and redistribution but not selling the photo unaltered or as part of a competing photo service. Credit the photographer as shown.
 
 ## Provenance
 

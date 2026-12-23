@@ -1,4 +1,4 @@
-//! Glaze Core shell: the taskbar, Start menu, right-click menu and wallpaper,
+//! Glaze Core shell: the taskbar and its flyouts, Start menu, right-click menus and wallpaper,
 //! drawn by glaze-compositor itself instead of a GTK client.
 //!
 //! This crate is portable and has no Wayland code. It lays the shell out,
@@ -14,6 +14,8 @@
 //! `docs/design/glaze-core-plan.md`.
 
 pub mod draw;
+mod panel;
+pub mod status;
 pub mod wallpaper;
 
 use std::collections::hash_map::DefaultHasher;
@@ -28,6 +30,8 @@ use glaze_shell_core::tasks::group_windows;
 use tiny_skia::Pixmap;
 
 use draw::{pal, Painter, Rgba};
+pub use panel::PanelKind;
+use status::{Control, Status};
 
 pub const BAR_H: i32 = 40;
 pub const START_W: i32 = 340;
@@ -49,6 +53,7 @@ const ROW_INSET: i32 = 8;
 const LABEL_X: i32 = ROW_INSET + APP_ICON as i32 + 8;
 const MENU_W: i32 = 212;
 const SUB_W: i32 = 224;
+const TASK_MENU_W: i32 = 240;
 const MENU_ROW: i32 = 30;
 const DESKTOP_MENU_ITEMS: [(&str, &str); 3] = [
     ("Display settings", "glaze-settings --page displays"),
@@ -66,7 +71,6 @@ mod ico {
     pub const NETWORK: &str = "<path d=\"M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h0\"/>";
     pub const VOLUME: &str =
         "<path d=\"M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11\"/>";
-    pub const BATTERY: &str = "<path d=\"M3 8h15v8H3zM21 11v2M6 11v2M9 11v2\"/>";
     pub const NOTIFY: &str = "<path d=\"M4 4h16v12h-8l-4 4v-4H4z\"/>";
     pub const ACCOUNT: &str =
         "<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6\"/>";
@@ -81,6 +85,7 @@ mod ico {
 const TAOCI_MARK: &str =
     include_str!("../../../apps/glaze-shell/resources/taoci-symbol-small-on-dark.svg");
 
+/// The 釉 mark.
 const GLAZE_MARK: &str = include_str!("../../../apps/glaze-shell/resources/glaze-mark.svg");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -109,6 +114,7 @@ pub enum Group {
     Wallpaper,
     Taskbar,
     Start,
+    Panel,
     Menu,
     Submenu,
 }
@@ -133,6 +139,9 @@ pub enum Action {
     Launch(String),
     Activate(String),
     Minimize(String),
+    Close(String),
+    /// Change something shown in a flyout. Goes to the thread in [`status`].
+    Control(Control),
     ShowDesktop,
     TaskView,
     Settings,
@@ -161,7 +170,7 @@ enum Target {
     Search,
     TaskView,
     Task(usize),
-    Tray(usize),
+    Tray(PanelKind),
     Clock,
     Notify,
     ShowDesktop,
@@ -173,11 +182,14 @@ enum Target {
     MenuBg,
     MenuRow(usize),
     SubRow(usize),
+    Panel(panel::Hit),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum MenuKind {
     Taskbar,
+    /// One app's button. [`CoreShell::menu_task`] says which.
+    Task,
     Power,
     Desktop,
 }
@@ -189,6 +201,13 @@ struct Menu {
     y: i32,
     /// Open submenu of the taskbar menu: 0 Search, 1 Taskbar buttons.
     sub: Option<usize>,
+}
+
+/// What a row of an app button's menu does.
+enum TaskCommand {
+    Launch(String),
+    Pin(bool),
+    Close,
 }
 
 struct MenuLayout {
@@ -280,6 +299,7 @@ enum Content {
         body: &'static str,
         hover: bool,
     },
+    Panel(panel::Widget),
     MenuBg,
     MenuRow {
         text: String,
@@ -313,9 +333,21 @@ pub struct CoreShell {
     search: Option<Search>,
     scroll: i32,
     menu: Option<Menu>,
-    popup_hits: Option<[PopupHit; 3]>,
+    menu_task: String,
+    popup_hits: Option<[PopupHit; 4]>,
     clock: (String, String),
-    battery: bool,
+    /// Year, month and day.
+    today: (i32, i32, i32),
+    status: Status,
+    /// [`Control`]s sent so far, to tell an old [`Status`] from a new one.
+    sent: u64,
+    pending: Vec<Action>,
+    panel: Option<PanelKind>,
+    panel_rect: Rect,
+    slider: Option<panel::Hit>,
+    note_scroll: usize,
+    month_offset: i32,
+    wheel: f64,
     logo: Option<Pixmap>,
     icon_dirs: Vec<PathBuf>,
     icons: HashMap<(String, u32), Option<Pixmap>>,
@@ -368,7 +400,16 @@ fn start_items(apps: &[AppEntry]) -> Vec<Item> {
 
 fn default_pins(apps: &[AppEntry]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for needle in ["files", "firefox", "terminal", "text", "store"] {
+    // The installer's entry only exists on the Taoci medium, where there are no
+    // desktop icons to start it from in Core.
+    for needle in [
+        "taoci-install",
+        "files",
+        "firefox",
+        "terminal",
+        "text",
+        "store",
+    ] {
         if let Some(a) = apps
             .iter()
             .find(|a| a.id.to_ascii_lowercase().contains(needle) && !out.iter().any(|o| o == &a.id))
@@ -386,29 +427,47 @@ fn hash_of<T: Hash>(t: &T) -> u64 {
 }
 
 #[cfg(not(unix))]
-fn local_clock() -> (String, String) {
-    (String::new(), String::new())
+fn local_time(_: Option<u64>) -> Option<libc::tm> {
+    None
 }
 
+/// Local time at these Unix seconds, or now.
 #[cfg(unix)]
-fn local_clock() -> (String, String) {
-    let t = unsafe { libc::time(std::ptr::null_mut()) };
+fn local_time(at: Option<u64>) -> Option<libc::tm> {
+    let t = match at {
+        Some(at) => at.try_into().ok()?,
+        None => unsafe { libc::time(std::ptr::null_mut()) },
+    };
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&t, &mut tm) };
+    let ok = unsafe { !libc::localtime_r(&t, &mut tm).is_null() };
+    ok.then_some(tm)
+}
+
+fn time_text(tm: &libc::tm) -> String {
     let h12 = match tm.tm_hour % 12 {
         0 => 12,
         h => h,
     };
     let ampm = if tm.tm_hour < 12 { "AM" } else { "PM" };
-    (
-        format!("{h12}:{:02} {ampm}", tm.tm_min),
-        format!(
-            "{:02}/{:02}/{}",
-            tm.tm_mday,
-            tm.tm_mon + 1,
-            tm.tm_year + 1900
-        ),
-    )
+    format!("{h12}:{:02} {ampm}", tm.tm_min)
+}
+
+fn clock_time(at: u64) -> String {
+    local_time(Some(at)).map_or_else(String::new, |tm| time_text(&tm))
+}
+
+fn today() -> (i32, i32, i32) {
+    local_time(None).map_or((1970, 1, 1), |tm| {
+        (tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
+    })
+}
+
+fn local_clock() -> (String, String) {
+    let Some(tm) = local_time(None) else {
+        return (String::new(), String::new());
+    };
+    let (y, m, d) = (tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    (time_text(&tm), format!("{d:02}/{m:02}/{y}"))
 }
 
 /// Prefer Paper and Papirus artwork, then the standard app icon themes.
@@ -491,6 +550,18 @@ fn load_logo() -> Option<Pixmap> {
     Some(pm)
 }
 
+/// How well an app's name fits a search: 0 when it starts with the query, 1
+/// when it has every word, 2 when only its keywords or description match.
+fn name_rank(name: &str, query: &str, words: &[&str]) -> u8 {
+    if name.starts_with(query.trim()) {
+        0
+    } else if words.iter().all(|word| name.contains(word)) {
+        1
+    } else {
+        2
+    }
+}
+
 impl CoreShell {
     /// A shell with the given settings and app list (tests, or callers that
     /// discovered apps themselves). `cfg_path` is where menu choices are saved.
@@ -502,12 +573,6 @@ impl CoreShell {
         } else {
             cfg.pinned.clone()
         };
-        let battery = std::fs::read_dir("/sys/class/power_supply")
-            .map(|d| {
-                d.flatten()
-                    .any(|e| e.file_name().to_string_lossy().starts_with("BAT"))
-            })
-            .unwrap_or(false);
         let mut s = CoreShell {
             cfg,
             cfg_path,
@@ -524,9 +589,19 @@ impl CoreShell {
             search: None,
             scroll: 0,
             menu: None,
+            menu_task: String::new(),
             popup_hits: None,
             clock: local_clock(),
-            battery,
+            today: today(),
+            status: Status::default(),
+            sent: 0,
+            pending: Vec::new(),
+            panel: None,
+            panel_rect: Rect::default(),
+            slider: None,
+            note_scroll: 0,
+            month_offset: 0,
+            wheel: 0.0,
             logo: None,
             icon_dirs: glaze_common::paths::data_dirs(),
             icons: HashMap::new(),
@@ -590,6 +665,7 @@ impl CoreShell {
     pub fn set_popup_offsets(
         &mut self,
         start: Option<f64>,
+        panel: Option<f64>,
         menu: Option<f64>,
         submenu: Option<f64>,
     ) {
@@ -597,6 +673,10 @@ impl CoreShell {
             PopupHit {
                 id: self.popup_id(Group::Start),
                 offset: start,
+            },
+            PopupHit {
+                id: self.popup_id(Group::Panel),
+                offset: panel,
             },
             PopupHit {
                 id: self.popup_id(Group::Menu),
@@ -612,6 +692,7 @@ impl CoreShell {
     fn popup_id(&self, group: Group) -> Option<u64> {
         match group {
             Group::Start => self.start_open.then_some(0),
+            Group::Panel => self.panel.map(|p| hash_of(&p)),
             Group::Menu => self.menu.map(|m| hash_of(&(m.kind, m.x, m.y))),
             Group::Submenu => self
                 .menu
@@ -626,8 +707,9 @@ impl CoreShell {
         };
         let hit = match group {
             Group::Start => &hits[0],
-            Group::Menu => &hits[1],
-            Group::Submenu => &hits[2],
+            Group::Panel => &hits[1],
+            Group::Menu => &hits[2],
+            Group::Submenu => &hits[3],
             _ => return Some(0.0),
         };
         (hit.id == self.popup_id(group))
@@ -655,6 +737,10 @@ impl CoreShell {
         if windows != self.windows {
             self.tasks = merge_tasks(&self.pinned, &group_windows(&windows), RunningPolicy::Merge);
             self.windows = windows;
+            // The app this menu belongs to can go away under it.
+            if self.menu.is_some_and(|m| m.kind == MenuKind::Task) && self.task_menu().is_empty() {
+                self.menu = None;
+            }
             self.dirty = true;
         }
     }
@@ -664,6 +750,7 @@ impl CoreShell {
         let c = local_clock();
         if c != self.clock {
             self.clock = c;
+            self.today = today();
             self.dirty = true;
             return true;
         }
@@ -861,11 +948,11 @@ impl CoreShell {
             group: Group::Taskbar,
             rect: Rect::new(r, y, NOTIFY_W, BAR_H),
             content: Content::Icon {
-                body: ico::NOTIFY,
+                body: panel::notify_icon(&self.status),
                 w: NOTIFY_W,
                 h: BAR_H,
                 size: 16,
-                hover: hv(Target::Notify, h),
+                hover: hv(Target::Notify, h) || self.panel == Some(PanelKind::Actions),
             },
         });
         let (a, b) = self.clock.clone();
@@ -884,17 +971,21 @@ impl CoreShell {
                 a,
                 b,
                 w: cw,
-                hover: hv(Target::Clock, h),
+                hover: hv(Target::Clock, h) || self.panel == Some(PanelKind::Calendar),
             },
         });
-        let mut tray = vec![ico::CHEVRON, ico::NETWORK, ico::VOLUME];
-        if self.battery {
-            tray.push(ico::BATTERY);
+        let mut tray = vec![
+            (PanelKind::Tray, ico::CHEVRON),
+            (PanelKind::Network, panel::network_icon(&self.status)),
+            (PanelKind::Volume, panel::volume_icon(&self.status)),
+        ];
+        if let Some(b) = self.status.battery {
+            tray.push((PanelKind::Battery, panel::battery_icon(b)));
         }
         r -= TRAY_W * tray.len() as i32;
-        for (i, body) in tray.into_iter().enumerate() {
+        for (i, (kind, body)) in tray.into_iter().enumerate() {
             out.push(Elem {
-                target: Target::Tray(i),
+                target: Target::Tray(kind),
                 group: Group::Taskbar,
                 rect: Rect::new(r + TRAY_W * i as i32, y, TRAY_W, BAR_H),
                 content: Content::Icon {
@@ -902,7 +993,7 @@ impl CoreShell {
                     w: TRAY_W,
                     h: BAR_H,
                     size: 16,
-                    hover: hv(Target::Tray(i), h),
+                    hover: hv(Target::Tray(kind), h) || self.panel == Some(kind),
                 },
             });
         }
@@ -913,10 +1004,7 @@ impl CoreShell {
                 break;
             }
             let t = &self.tasks[i];
-            let app = self
-                .apps
-                .iter()
-                .find(|a| a.id == t.app_id || a.id.trim_end_matches(".desktop") == t.app_id);
+            let app = self.app_of(&t.app_id);
             let name = app
                 .map(|a| a.name.clone())
                 .unwrap_or_else(|| t.label.clone());
@@ -946,6 +1034,9 @@ impl CoreShell {
 
         if self.start_open {
             self.layout_start(&mut out);
+        }
+        if let Some(kind) = self.panel {
+            self.layout_panel(&mut out, kind);
         }
         if let Some(menu) = self.menu {
             self.layout_menu(&mut out, menu);
@@ -1050,19 +1141,27 @@ impl CoreShell {
     fn menu_layout(&self, m: Menu) -> Option<MenuLayout> {
         let sw = self.size.0;
         let bottom = self.bar_y() - 4;
-        let row_h = ((bottom - 8) / 3).min(MENU_ROW);
+        let rows = self.menu_rows(m.kind).len() as i32;
+        let row_h = ((bottom - 8) / rows.max(3)).min(MENU_ROW);
         if sw < 6 || row_h < 1 {
             return None;
         }
         if m.kind != MenuKind::Taskbar {
             let (width, anchor_y) = match m.kind {
                 MenuKind::Desktop => (MENU_W, m.y),
+                MenuKind::Task => (TASK_MENU_W, bottom),
                 _ => (200, bottom),
             };
             let w = sw.min(width);
-            let h = row_h * 3 + 8;
+            // An app's menu is centred over its button.
+            let x = if m.kind == MenuKind::Task {
+                m.x - w / 2
+            } else {
+                m.x
+            };
+            let h = row_h * rows + 8;
             return Some(MenuLayout {
-                parent: Rect::new(m.x.clamp(0, sw - w), anchor_y.clamp(0, bottom - h), w, h),
+                parent: Rect::new(x.clamp(0, sw - w), anchor_y.clamp(0, bottom - h), w, h),
                 sub: None,
                 arrow: None,
                 row_h,
@@ -1147,7 +1246,7 @@ impl CoreShell {
                 layout.parent,
                 i as i32,
                 Target::MenuRow(i),
-                text,
+                &text,
                 None,
                 layout.arrow,
                 m.sub == Some(i),
@@ -1170,12 +1269,80 @@ impl CoreShell {
         }
     }
 
-    fn menu_rows(&self, kind: MenuKind) -> Vec<&'static str> {
+    fn menu_rows(&self, kind: MenuKind) -> Vec<String> {
+        let own = |rows: &[&str]| rows.iter().map(|r| r.to_string()).collect();
         match kind {
-            MenuKind::Taskbar => vec!["Search", "Taskbar buttons"],
-            MenuKind::Power => vec!["Sign out", "Restart", "Shut down"],
-            MenuKind::Desktop => DESKTOP_MENU_ITEMS.iter().map(|(label, _)| *label).collect(),
+            MenuKind::Taskbar => own(&["Search", "Taskbar buttons"]),
+            MenuKind::Power => own(&["Sign out", "Restart", "Shut down"]),
+            MenuKind::Desktop => own(&DESKTOP_MENU_ITEMS.map(|(label, _)| label)),
+            MenuKind::Task => self.task_menu().into_iter().map(|(t, _)| t).collect(),
         }
+    }
+
+    fn app_of(&self, id: &str) -> Option<&AppEntry> {
+        self.apps
+            .iter()
+            .find(|a| a.id == id || a.id.trim_end_matches(".desktop") == id)
+    }
+
+    /// Rows for the app button that was right-clicked. A window without a
+    /// desktop entry can only be closed: there is nothing to start or pin.
+    fn task_menu(&self) -> Vec<(String, TaskCommand)> {
+        let mut rows = Vec::new();
+        let Some(task) = self.tasks.iter().find(|t| t.app_id == self.menu_task) else {
+            return rows;
+        };
+        if let Some(app) = self.app_of(&task.app_id) {
+            rows.push((
+                app.name.clone(),
+                TaskCommand::Launch(strip_field_codes(&app.exec)),
+            ));
+        }
+        if task.pinned {
+            rows.push(("Unpin from taskbar".into(), TaskCommand::Pin(false)));
+        } else if !rows.is_empty() {
+            rows.push(("Pin to taskbar".into(), TaskCommand::Pin(true)));
+        }
+        match task.window_ids.len() {
+            0 => {}
+            1 => rows.push(("Close window".into(), TaskCommand::Close)),
+            _ => rows.push(("Close all windows".into(), TaskCommand::Close)),
+        }
+        rows
+    }
+
+    fn run_task_command(&mut self, row: usize) -> Option<Action> {
+        let (_, command) = self.task_menu().into_iter().nth(row)?;
+        match command {
+            TaskCommand::Launch(cmd) => return Some(Action::Launch(cmd)),
+            TaskCommand::Pin(on) => self.set_pinned(on),
+            TaskCommand::Close => {
+                let task = self.tasks.iter().find(|t| t.app_id == self.menu_task)?;
+                let close = task.window_ids.iter().cloned().map(Action::Close);
+                self.pending.extend(close);
+            }
+        }
+        None
+    }
+
+    fn set_pinned(&mut self, on: bool) {
+        self.pinned
+            .retain(|p| !p.is_empty() && *p != self.menu_task);
+        if on {
+            self.pinned.push(self.menu_task.clone());
+        }
+        self.cfg.pinned = self.pinned.clone();
+        if self.cfg.pinned.is_empty() {
+            // An empty list means the default pins, so keep one blank entry.
+            self.cfg.pinned.push(String::new());
+        }
+        self.save();
+        self.tasks = merge_tasks(
+            &self.pinned,
+            &group_windows(&self.windows),
+            RunningPolicy::Merge,
+        );
+        self.dirty = true;
     }
 
     fn sub_rows(&self, sub: usize) -> Vec<(&'static str, bool)> {
@@ -1484,6 +1651,7 @@ impl CoreShell {
                     Some((w - LABEL_X as f32 - 8.0).max(0.0)),
                 );
             }
+            Content::Panel(widget) => self.draw_widget(&mut pm, widget, r),
             Content::MenuBg => {
                 draw::fill(&mut pm, 0.0, 0.0, w, h, pal::POPUP_BORDER);
                 draw::fill(&mut pm, 1.0, 1.0, w - 2.0, h - 2.0, pal::POPUP);
@@ -1572,6 +1740,7 @@ impl CoreShell {
                 .is_some_and(|dy| rect.contains(x, y - dy))
         };
         (self.start_open && contains(Group::Start, self.start_rect()))
+            || (self.panel.is_some() && contains(Group::Panel, self.panel_rect))
             || self
                 .menu
                 .and_then(|m| self.menu_layout(m))
@@ -1584,6 +1753,9 @@ impl CoreShell {
     /// Pointer motion; true when something needs redrawing.
     pub fn pointer_motion(&mut self, x: f64, y: f64) -> bool {
         self.refresh_layout();
+        if self.slider.is_some() {
+            return self.drag_slider(x);
+        }
         let t = self.hit(x, y);
         if self.pressed_row != t {
             self.pressed_row = None;
@@ -1621,6 +1793,10 @@ impl CoreShell {
     /// Vertical scroll in logical px (positive = down); scrolls the Start list.
     pub fn scroll(&mut self, x: f64, y: f64, dy: f64) -> bool {
         self.refresh_layout();
+        if let Some(Target::Panel(_)) = self.hit(x, y) {
+            self.panel_scroll(dy);
+            return true;
+        }
         let on_list = self.start_open
             && !matches!(
                 self.hit(x, y),
@@ -1651,6 +1827,9 @@ impl CoreShell {
     }
 
     pub fn set_start(&mut self, open: bool) {
+        if open {
+            self.set_panel(None);
+        }
         if open != self.start_open {
             self.pressed_row = None;
             self.start_open = open;
@@ -1663,11 +1842,12 @@ impl CoreShell {
         }
     }
 
-    /// Close Start and menus (Escape, a click elsewhere). True if any was open.
+    /// Close Start, flyouts and menus (Escape, a click elsewhere). True if any was open.
     pub fn dismiss(&mut self) -> bool {
-        let was = self.start_open || self.menu.is_some();
+        let was = self.start_open || self.menu.is_some() || self.panel.is_some();
         self.pressed_row = None;
         self.set_start(false);
+        self.set_panel(None);
         self.menu = None;
         self.hover = None;
         self.dirty |= was;
@@ -1688,21 +1868,20 @@ impl CoreShell {
         let search = self.search.as_mut().expect("active Start search");
         let query = search.query.to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();
-        self.items = self
+        let mut hits: Vec<_> = self
             .apps
             .iter()
             .enumerate()
             .filter_map(|(i, app)| {
-                if words.is_empty() {
-                    return Some(Item::App(i));
-                }
                 let haystack = app.search_blob();
                 words
                     .iter()
                     .all(|word| haystack.contains(word))
-                    .then_some(Item::App(i))
+                    .then(|| (name_rank(&app.name.to_lowercase(), &query, &words), i))
             })
             .collect();
+        hits.sort();
+        self.items = hits.into_iter().map(|(_, i)| Item::App(i)).collect();
         search.selected = 0;
         self.scroll = 0;
         self.hover = None;
@@ -1779,6 +1958,7 @@ impl CoreShell {
         if button != PointerButton::Right {
             self.pressed_row = None;
         }
+        self.slider = None;
         self.refresh_layout();
         let Some(t) = self.hit(x, y) else {
             return Outcome {
@@ -1793,9 +1973,20 @@ impl CoreShell {
         if button == PointerButton::Right {
             if on_bar {
                 self.dismiss();
+                self.hover = Some(t);
+                let (mut kind, mut anchor) = (MenuKind::Taskbar, x as i32);
+                if let Target::Task(i) = t {
+                    if let Some(task) = self.tasks.get(i) {
+                        self.menu_task = task.app_id.clone();
+                    }
+                    let button = self.elems.iter().find(|e| e.target == t);
+                    if let Some(r) = button.map(|e| e.rect) {
+                        (kind, anchor) = (MenuKind::Task, r.x + r.w / 2);
+                    }
+                }
                 self.menu = Some(Menu {
-                    kind: MenuKind::Taskbar,
-                    x: x as i32,
+                    kind,
+                    x: anchor,
                     y: 0,
                     sub: None,
                 });
@@ -1810,6 +2001,8 @@ impl CoreShell {
         }
         if on_bar {
             self.menu = None;
+            let opens = Self::panel_of(t).filter(|k| self.panel != Some(*k));
+            self.set_panel(opens);
         }
         match t {
             Target::Start => self.toggle_start(),
@@ -1830,6 +2023,7 @@ impl CoreShell {
                 }
             }
             Target::Row(_) | Target::SubRow(_) => self.pressed_row = Some(t),
+            Target::Panel(hit) => self.panel_press(hit, x),
             Target::Rail(0) | Target::Rail(1) => {
                 actions.push(Action::Settings);
                 self.set_start(false);
@@ -1869,6 +2063,7 @@ impl CoreShell {
     /// Finish the row press with the caller-matched button. A missing position
     /// cancels it when the shell can no longer receive input.
     pub fn pointer_release(&mut self, position: Option<(f64, f64)>) -> Option<Action> {
+        self.slider = None;
         let target = self.pressed_row.take()?;
         let (x, y) = position?;
         self.refresh_layout();
@@ -1887,10 +2082,19 @@ impl CoreShell {
                         [Action::Logout, Action::Reboot, Action::PowerOff][i].clone()
                     }
                     MenuKind::Desktop => Action::Launch(DESKTOP_MENU_ITEMS[i].1.into()),
+                    MenuKind::Task => {
+                        let action = self.run_task_command(i);
+                        self.dismiss();
+                        return action;
+                    }
                     MenuKind::Taskbar => return None,
                 };
                 self.dismiss();
                 Some(action)
+            }
+            Target::Panel(hit) => {
+                self.panel_release(hit);
+                None
             }
             Target::SubRow(i) => {
                 let sub = self.menu?.sub?;
@@ -1924,7 +2128,7 @@ mod tests {
         .unwrap()
     }
 
-    fn shell() -> CoreShell {
+    pub(super) fn shell() -> CoreShell {
         let mut s = CoreShell::with_apps(
             CoreConfig::default(),
             None,
@@ -1937,6 +2141,81 @@ mod tests {
         s.set_size(1280, 800);
         s.layers();
         s
+    }
+
+    fn window(id: &str, app_id: &str) -> WindowInfo {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "title": id, "app_id": app_id
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn app_buttons_pin_unpin_and_close_from_their_menu() {
+        let mut s = shell();
+        s.set_windows(vec![
+            window("1", "htop"),
+            window("2", "htop"),
+            window("3", "odd"),
+        ]);
+        let rows = |s: &mut CoreShell, i: usize| {
+            let (x, y) = target_point(s, Target::Task(i));
+            assert!(s.pointer_press(x, y, PointerButton::Right).consumed);
+            s.menu_rows(MenuKind::Task)
+        };
+        let choose = |s: &mut CoreShell, row: usize| {
+            let (x, y) = target_point(s, Target::MenuRow(row));
+            assert!(s
+                .pointer_press(x, y, PointerButton::Left)
+                .actions
+                .is_empty());
+            let action = s.pointer_release(Some((x, y)));
+            assert!(!s.menu_open());
+            action
+        };
+        let pinned = s.pinned.clone();
+        let htop = pinned.len();
+
+        assert_eq!(rows(&mut s, 0)[1..], ["Unpin from taskbar"]);
+        assert_eq!(rows(&mut s, htop + 1), ["Close window"]);
+        assert_eq!(
+            rows(&mut s, htop),
+            ["Htop", "Pin to taskbar", "Close all windows"]
+        );
+        assert_eq!(choose(&mut s, 0), Some(Action::Launch("htop".into())));
+        rows(&mut s, htop);
+        assert_eq!(choose(&mut s, 2), None);
+        assert_eq!(
+            s.take_actions(),
+            [Action::Close("1".into()), Action::Close("2".into())]
+        );
+        rows(&mut s, htop);
+        choose(&mut s, 1);
+        assert_eq!(s.config().pinned.last().unwrap(), "htop");
+        assert!(s.tasks[htop].pinned && s.tasks[htop].running);
+
+        // With every pin gone the defaults must not come back.
+        s.set_windows(Vec::new());
+        for _ in 0..=htop {
+            assert_eq!(rows(&mut s, 0).len(), 2);
+            choose(&mut s, 1);
+        }
+        assert!(s.tasks.is_empty());
+        let again = CoreShell::with_apps(s.config().clone(), None, s.apps.clone());
+        assert!(again.tasks.is_empty());
+    }
+
+    #[test]
+    fn app_menu_closes_when_its_only_window_does() {
+        let mut s = shell();
+        s.set_windows(vec![window("1", "odd")]);
+        let i = s.tasks.len() - 1;
+        let (x, y) = target_point(&mut s, Target::Task(i));
+        s.pointer_press(x, y, PointerButton::Right);
+        assert!(s.menu_open());
+        s.set_windows(Vec::new());
+        assert!(!s.menu_open());
+        s.layers();
     }
 
     #[test]
@@ -2069,17 +2348,18 @@ mod tests {
         assert_eq!(s.config().buttons, CoreButtons::AlwaysLabels);
         assert!(!s.menu_open());
 
-        s.pointer_press(700.0, 780.0, PointerButton::Right);
+        // Past the app buttons, which are wide with labels on.
+        s.pointer_press(900.0, 780.0, PointerButton::Right);
         let (x, y) = target_point(&mut s, Target::MenuRow(0));
         s.pointer_motion(x, y);
         let (x, y) = target_point(&mut s, Target::SubRow(1));
-        s.set_popup_offsets(None, Some(0.0), None);
+        s.set_popup_offsets(None, None, Some(0.0), None);
         s.pointer_motion(x, y);
         assert_eq!(s.menu.unwrap().sub, Some(0));
-        s.set_popup_offsets(None, Some(0.0), Some(6.0));
+        s.set_popup_offsets(None, None, Some(0.0), Some(6.0));
         assert!(s.pointer_press(x, y + 6.0, PointerButton::Left).consumed);
         assert_eq!(s.config().search, CoreSearch::Box);
-        s.set_popup_offsets(None, Some(0.0), Some(3.0));
+        s.set_popup_offsets(None, None, Some(0.0), Some(3.0));
         assert_eq!(s.pointer_release(Some((x, y + 3.0))), None);
         assert_eq!(s.config().search, CoreSearch::Icon);
         assert!(!s.menu_open());
@@ -2093,7 +2373,7 @@ mod tests {
         assert_eq!(search.w, BTN_W);
     }
 
-    fn target_point(s: &mut CoreShell, target: Target) -> (f64, f64) {
+    pub(super) fn target_point(s: &mut CoreShell, target: Target) -> (f64, f64) {
         s.refresh_layout();
         let r = s.elems.iter().find(|e| e.target == target).unwrap().rect;
         (f64::from(r.x + r.w / 2), f64::from(r.y + r.h / 2))
@@ -2211,6 +2491,18 @@ mod tests {
         assert!(!s.start_open());
         assert!(s.search.is_none());
         assert_eq!(s.items[0], Item::Heading('F'));
+    }
+
+    #[test]
+    fn search_puts_name_matches_before_keyword_matches() {
+        let mut s = shell();
+        // apps are sorted by name, so app 0 would come first
+        let word = s.apps[2].name.to_lowercase();
+        s.apps[0].keywords.push(word.clone());
+        let (x, y) = target_point(&mut s, Target::Search);
+        s.pointer_press(x, y, PointerButton::Left);
+        s.search_key(&word);
+        assert_eq!(s.items, [Item::App(2), Item::App(0)]);
     }
 
     #[test]

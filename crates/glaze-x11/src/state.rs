@@ -26,6 +26,12 @@ use crate::layer::{self, Keyboard, Layer, LayerSpec, Strut};
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
+/// The user's config, for frame colours until the shell pushes its own.
+fn startup_config() -> glaze_common::config::GlazeConfig {
+    let path = glaze_common::paths::glaze_config_dir().join("config.toml");
+    glaze_common::config::GlazeConfig::load_from(&path).unwrap_or_default()
+}
+
 /// An unframed window placed by its own rules: glaze-shell layer windows,
 /// EWMH docks, desktop windows and notifications.
 #[derive(Debug)]
@@ -189,7 +195,7 @@ impl Glaze {
             wm: WindowManager::new(output),
             clients: Vec::new(),
             docks: Vec::new(),
-            palette: Palette::for_scheme(false, None),
+            palette: Palette::for_config(&startup_config(), false),
             font,
             keymap: KeyMap::default(),
             cursors,

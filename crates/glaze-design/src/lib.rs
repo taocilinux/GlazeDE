@@ -7,7 +7,7 @@
 //!
 //! - [`amoled`]    — true-black dark variant for OLED panels.
 //! - [`color`]     — colour type, hex/CSS serialisation, WCAG contrast.
-//! - [`kinds`]     — `ThemeKind` (Clay/Classic) and `ColorScheme` (light/dark).
+//! - [`kinds`]     — `ThemeKind` (Clay/Classic/Celadon) and `ColorScheme` (light/dark).
 //! - [`theme`]     — palettes, metrics, typography, shadow tokens.
 //! - [`css`]       — the GTK4 CSS emitter.
 //! - [`overrides`] — theme files / user token overrides with validation.

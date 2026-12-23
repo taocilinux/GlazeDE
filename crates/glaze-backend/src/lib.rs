@@ -187,6 +187,10 @@ pub struct FrameColors {
     pub other_text: String,
     pub other_border: String,
     pub urgent_bg: String,
+    /// Glyphs on the accent (Glaze's own compositor only).
+    pub accent_text: String,
+    /// Bare desktop colour (Glaze's own compositor only).
+    pub desktop: String,
     /// The wide window border (resize band) of the focused window.
     pub focused_frame: String,
     /// The wide window border of other windows.

@@ -224,7 +224,7 @@ pub fn font_family(s: &str) -> Result<String, String> {
 pub fn family_list(primary: &str, kind: ThemeKind, display: bool) -> String {
     let fallback = match (kind, display) {
         (ThemeKind::Clay, true) => "\"Noto Serif\", \"DejaVu Serif\"",
-        (ThemeKind::Clay, false) => "\"Noto Sans\", \"Cantarell\"",
+        (ThemeKind::Clay, false) | (ThemeKind::Celadon, _) => "\"Noto Sans\", \"Cantarell\"",
         (ThemeKind::Classic, _) => "\"DejaVu Sans\", \"Noto Sans\"",
     };
     format!("\"{}\", {fallback}", primary.replace('"', ""))
@@ -269,7 +269,9 @@ mod tests {
 
     #[test]
     fn brand_accent_has_no_warnings_but_pale_accent_does() {
-        let cfg = GlazeConfig::default();
+        let mut cfg = GlazeConfig::default();
+        cfg.appearance.theme = ThemeKind::Clay;
+        cfg.appearance.scheme = ColorScheme::Light;
         assert!(
             accent_warnings(&cfg, "#d97757").is_empty(),
             "{:?}",

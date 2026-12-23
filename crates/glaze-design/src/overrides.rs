@@ -12,7 +12,7 @@
 //! [meta]
 //! name = "Warm Clay"
 //! schema = 1
-//! base = "clay"            # clay | classic (optional)
+//! base = "clay"            # clay | classic | celadon (optional)
 //!
 //! [palette.light]          # any ThemeRole key, "#rrggbb" or "#rrggbbaa"
 //! accent = "#c8643f"
@@ -178,7 +178,7 @@ impl ThemeOverrides {
                 },
                 "base" => match v.as_str().and_then(ThemeKind::parse) {
                     Some(kind) => self.base = Some(kind),
-                    None => issues.push(Issue::error(path, "must be \"clay\" or \"classic\"")),
+                    None => issues.push(Issue::error(path, "must be \"clay\", \"classic\" or \"celadon\"")),
                 },
                 "schema" => match v.as_integer() {
                     Some(n) if n <= THEME_SCHEMA => {}
@@ -338,17 +338,24 @@ impl ThemeOverrides {
         };
         let mut touched_accent = false;
         let mut touched_accent_text = false;
+        let mut touched_border = false;
+        let mut touched_control_border = false;
         for map in [&self.palette_any, scheme_map] {
             for (key, color) in map {
                 if let Some(role) = ThemeRole::from_key(key) {
                     tokens.palette.set(role, *color);
                     touched_accent |= role == ThemeRole::Accent;
                     touched_accent_text |= role == ThemeRole::AccentText;
+                    touched_border |= role == ThemeRole::Border;
+                    touched_control_border |= role == ThemeRole::ControlBorder;
                 }
             }
         }
         if touched_accent && !touched_accent_text {
             derive_accent_text(tokens);
+        }
+        if touched_border && !touched_control_border {
+            tokens.palette.control_border = tokens.palette.border;
         }
         let m = &mut tokens.metrics;
         for (k, v) in &self.int_metrics {

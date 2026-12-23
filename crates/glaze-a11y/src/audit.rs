@@ -222,11 +222,59 @@ pub fn report_to_text(report: &AuditReport) -> String {
 mod tests {
     use super::*;
 
+    /// Celadon holds AA for every text colour on every background, not only
+    /// the pairs the shell draws today.
+    #[test]
+    fn celadon_text_meets_aa_on_every_background() {
+        for (scheme, amoled) in [
+            (ColorScheme::Light, false),
+            (ColorScheme::Dark, false),
+            (ColorScheme::Dark, true),
+        ] {
+            let mut t = ThemeTokens::for_kind(ThemeKind::Celadon, scheme);
+            if amoled {
+                glaze_design::amoled::apply(&mut t);
+            }
+            let p = &t.palette;
+            for bg in [
+                ThemeRole::Canvas,
+                ThemeRole::Panel,
+                ThemeRole::Surface,
+                ThemeRole::SurfaceRaised,
+                ThemeRole::SurfaceSunken,
+                ThemeRole::AccentSoft,
+            ] {
+                for fg in [
+                    ThemeRole::TextPrimary,
+                    ThemeRole::TextSecondary,
+                    ThemeRole::Ink,
+                    ThemeRole::Focus,
+                    ThemeRole::AccentSoftText,
+                    ThemeRole::Danger,
+                    ThemeRole::Success,
+                    ThemeRole::Warning,
+                ] {
+                    let r = p.get(fg).contrast_ratio(p.get(bg));
+                    assert!(
+                        r >= AA_NORMAL_TEXT,
+                        "{} on {} = {r:.2} ({scheme:?}, amoled {amoled})",
+                        fg.key(),
+                        bg.key()
+                    );
+                }
+                // The accent is only drawn as shapes: fills, lines and rings.
+                let r = p.accent.contrast_ratio(p.get(bg));
+                assert!(r >= 3.0, "accent on {} = {r:.2} ({scheme:?})", bg.key());
+            }
+            assert!(p.accent_text.contrast_ratio(p.accent) >= AA_NORMAL_TEXT);
+        }
+    }
+
     #[test]
     fn audit_covers_every_theme_and_required_pair() {
         let report = audit_all_themes();
         let expected = ThemeKind::ALL.len() * ColorScheme::ALL.len() * REQUIRED_PAIRS.len();
-        assert_eq!(expected, 44, "11 pairs x 4 theme/scheme combinations");
+        assert_eq!(expected, 66, "11 pairs x 6 theme/scheme combinations");
         assert_eq!(report.checks.len(), expected);
         assert_eq!(report.passed() + report.failures, report.checks.len());
     }
@@ -297,7 +345,7 @@ mod tests {
         assert_eq!(rows, report.checks.len());
         assert!(text.contains("WCAG 2.2 AA"));
         // Header/summary must not be counted as rows.
-        assert!(text.contains("44 checks"));
+        assert!(text.contains("66 checks"));
     }
 
     #[test]

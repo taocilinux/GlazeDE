@@ -30,6 +30,13 @@ fn set_symbol(pic: &gtk::Picture, dark: bool) {
     }
 }
 
+/// Logo size for an aspect ratio: 104 px high, or 380 px wide for lockups.
+fn logo_size(ratio: f64) -> (i32, i32) {
+    let ratio = if ratio > 0.0 { ratio } else { 1.0 };
+    let height = (380.0 / ratio).min(104.0);
+    ((height * ratio).round() as i32, height.round() as i32)
+}
+
 /// Save a `[branding]` key, then rebuild the page so the hero follows.
 fn set_branding(a: &App, key: &str, value: &str, label: &str) -> Result<(), String> {
     let v = match value.trim() {
@@ -93,14 +100,20 @@ pub fn build(app: &App) -> gtk::Widget {
             None => set_symbol(&pic, dark),
         },
     }
+    // Picture grows with the width it gets, which made square marks fill a
+    // tall window. An overlay takes its size from `slot` alone.
+    let (w, h) = logo_size(pic.paintable().map_or(1.0, |p| p.intrinsic_aspect_ratio()));
+    let slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    slot.set_size_request(w, h);
     pic.set_can_shrink(true);
     pic.set_content_fit(gtk::ContentFit::Contain);
-    pic.set_size_request(-1, 96);
-    pic.set_margin_top(26);
-    pic.set_margin_start(40);
-    pic.set_margin_end(40);
+    let logo = gtk::Overlay::new();
+    logo.set_child(Some(&slot));
+    logo.add_overlay(&pic);
+    logo.set_halign(gtk::Align::Center);
+    logo.set_margin_top(26);
     pic.set_alternative_text(Some(&brand.name));
-    hero.append(&pic);
+    hero.append(&logo);
     if show_name {
         let name = gtk::Label::new(Some(&brand.name));
         name.add_css_class("fs-card-title");
@@ -132,13 +145,13 @@ pub fn build(app: &App) -> gtk::Widget {
     sys.add(&widgets::info_row(
         "Processor",
         &format!(
-            "{} · {} cores",
+            "{} · {} threads",
             if info.cpu.is_empty() {
                 "Unknown"
             } else {
                 &info.cpu
             },
-            info.cores
+            info.threads
         ),
     ));
     sys.add(&widgets::info_row(

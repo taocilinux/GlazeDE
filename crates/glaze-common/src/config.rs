@@ -107,6 +107,39 @@ impl SchemeMode {
     }
 }
 
+/// The look used for everything the user has not chosen: Clay on Taoci,
+/// Celadon on any other distribution or when os-release cannot be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DefaultLook {
+    pub theme: ThemeKind,
+    pub scheme: ColorScheme,
+    pub wallpaper_set: &'static str,
+}
+
+impl DefaultLook {
+    pub fn for_os(os: &crate::brand::OsRelease) -> Self {
+        if os.is_taoci() {
+            DefaultLook {
+                theme: ThemeKind::Clay,
+                scheme: ColorScheme::Light,
+                wallpaper_set: DEFAULT_WALLPAPER_SET,
+            }
+        } else {
+            DefaultLook {
+                theme: ThemeKind::Celadon,
+                scheme: ColorScheme::Dark,
+                wallpaper_set: CELADON_WALLPAPER_SET,
+            }
+        }
+    }
+
+    /// For this machine; os-release is read once.
+    pub fn current() -> &'static Self {
+        static LOOK: std::sync::OnceLock<DefaultLook> = std::sync::OnceLock::new();
+        LOOK.get_or_init(|| Self::for_os(&crate::brand::OsRelease::load()))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearanceConfig {
@@ -149,8 +182,8 @@ pub struct AppearanceConfig {
 impl Default for AppearanceConfig {
     fn default() -> Self {
         AppearanceConfig {
-            theme: ThemeKind::Clay,
-            scheme: ColorScheme::Light,
+            theme: DefaultLook::current().theme,
+            scheme: DefaultLook::current().scheme,
             scheme_mode: SchemeMode::Manual,
             reduced_motion: false,
             scale: 1.0,
@@ -627,8 +660,10 @@ pub struct ShellConfig {
     pub form_factor: FormFactorPref,
 }
 
-/// Id of the wallpaper set bundled with Glaze and selected by default.
+/// Id of the wallpaper set selected by default on Taoci.
 pub const DEFAULT_WALLPAPER_SET: &str = "paper-hills";
+/// Id of the wallpaper set selected by default everywhere else.
+pub const CELADON_WALLPAPER_SET: &str = "celadon";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -649,7 +684,7 @@ impl Default for DesktopConfig {
     fn default() -> Self {
         DesktopConfig {
             wallpaper: None,
-            wallpaper_set: DEFAULT_WALLPAPER_SET.to_string(),
+            wallpaper_set: DefaultLook::current().wallpaper_set.to_string(),
             wallpaper_dim: 0.0,
             show_icons: true,
         }
@@ -833,7 +868,8 @@ pub enum CoreButtons {
 pub struct CoreConfig {
     pub search: CoreSearch,
     pub buttons: CoreButtons,
-    /// Desktop file ids pinned to the Core taskbar. Empty uses the defaults.
+    /// Desktop file ids pinned to the Core taskbar. Empty uses the defaults,
+    /// and a single blank entry means no pins at all.
     pub pinned: Vec<String>,
 }
 
@@ -977,6 +1013,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn default_look_follows_the_distribution() {
+        use crate::brand::OsRelease;
+        let look = |text: &str| DefaultLook::for_os(&OsRelease::parse(text));
+        assert_eq!(look("ID=taoci\n").theme, ThemeKind::Clay);
+        assert_eq!(look("ID=taoci\n").scheme, ColorScheme::Light);
+        for other in ["ID=fedora\n", "ID=kedi\nID_LIKE=debian\n", "junk", ""] {
+            assert_eq!(look(other).theme, ThemeKind::Celadon, "{other:?}");
+            assert_eq!(look(other).scheme, ColorScheme::Dark, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_chosen_theme_beats_the_distribution_default() {
+        for kind in ThemeKind::ALL {
+            let text = format!("[appearance]\ntheme = \"{}\"\n", kind.slug());
+            let c = GlazeConfig::from_toml_str(&text).unwrap();
+            assert_eq!(c.appearance.theme, kind);
+        }
+    }
+
+    #[test]
     fn profile_and_core_options_round_trip() {
         let c: GlazeConfig = toml::from_str(
             "profile = \"core\"\n[core]\nsearch = \"icon\"\nbuttons = \"labels-when-room\"\n",
@@ -1019,7 +1076,7 @@ mod tests {
     fn defaults_are_current_and_consistent() {
         let c = GlazeConfig::default();
         assert_eq!(c.version, CONFIG_VERSION);
-        assert_eq!(c.appearance.theme, ThemeKind::Clay);
+        assert_eq!(c.appearance.theme, DefaultLook::current().theme);
         assert_eq!(c.panel.position, PanelPosition::Bottom);
         assert_eq!(c.session.compositor, CompositorBackend::Auto);
     }
@@ -1045,7 +1102,7 @@ mod tests {
     fn partial_toml_keeps_other_defaults() {
         let c = GlazeConfig::from_toml_str("[appearance]\ntheme = \"classic\"\n").unwrap();
         assert_eq!(c.appearance.theme, ThemeKind::Classic);
-        assert_eq!(c.appearance.scheme, ColorScheme::Light);
+        assert_eq!(c.appearance.scheme, DefaultLook::current().scheme);
         assert_eq!(c.panel.position, PanelPosition::Bottom);
     }
 
@@ -1066,7 +1123,10 @@ mod tests {
     fn shell_and_wallpaper_defaults_and_round_trip() {
         let mut c = GlazeConfig::default();
         assert_eq!(c.shell.form_factor, FormFactorPref::Auto);
-        assert_eq!(c.desktop.wallpaper_set, DEFAULT_WALLPAPER_SET);
+        assert_eq!(
+            c.desktop.wallpaper_set,
+            DefaultLook::current().wallpaper_set
+        );
         c.shell.form_factor = FormFactorPref::Mobile;
         c.desktop.wallpaper_set = String::new();
         let back = GlazeConfig::from_toml_str(&c.to_toml_string().unwrap()).unwrap();
@@ -1074,7 +1134,10 @@ mod tests {
         assert_eq!(back.desktop.wallpaper_set, "");
         // Old configs without the new keys keep the bundled default.
         let old = GlazeConfig::from_toml_str("[desktop]\nshow_icons = true\n").unwrap();
-        assert_eq!(old.desktop.wallpaper_set, DEFAULT_WALLPAPER_SET);
+        assert_eq!(
+            old.desktop.wallpaper_set,
+            DefaultLook::current().wallpaper_set
+        );
         assert_eq!(FormFactorPref::parse("Touch"), Some(FormFactorPref::Mobile));
     }
 

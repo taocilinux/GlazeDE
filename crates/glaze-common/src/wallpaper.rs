@@ -256,6 +256,11 @@ height = 2340
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/wallpapers");
         let m = Manifest::load_from_dir(&dir).expect("assets/wallpapers/manifest.toml");
         assert!(m.set(crate::config::DEFAULT_WALLPAPER_SET).is_some());
+        let celadon = m.set(crate::config::CELADON_WALLPAPER_SET).unwrap();
+        for scheme in ColorScheme::ALL {
+            let v = celadon.pick(scheme, Orientation::Landscape).unwrap();
+            assert!(v.file.contains(scheme.slug()), "{}", v.file);
+        }
         for set in &m.sets {
             for scheme in ColorScheme::ALL {
                 for o in [Orientation::Landscape, Orientation::Portrait] {

@@ -33,7 +33,7 @@ fn demo(app: &App) -> gtk::Box {
                 cr.set_source_rgb(c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0)
             };
             let (w, h) = (w as f64, h as f64);
-            set(p.border);
+            set(p.border.over(p.surface, 1.0));
             cr.rectangle(16.0, h / 2.0, w - 32.0, 1.0);
             let _ = cr.fill();
             let s = 30.0;
@@ -143,6 +143,10 @@ pub fn build(app: &App) -> gtk::Widget {
     s.add_mark(0.0, gtk::PositionType::Bottom, Some("1×"));
     s.add_mark(-1.0, gtk::PositionType::Bottom, Some("½×"));
     s.add_mark(1.0, gtk::PositionType::Bottom, Some("2×"));
+    // Level with the track, not with track and marks together.
+    if let Some(value) = s.next_sibling() {
+        value.set_valign(gtk::Align::Start);
+    }
     motion.add(&r.root);
     let movement = match cfg.motion.intensity.trim().to_ascii_lowercase().as_str() {
         "off" | "none" => 0,

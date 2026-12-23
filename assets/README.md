@@ -40,7 +40,7 @@ current role colour. Glaze's own rule is to pick the colour from a
 
 | File | Purpose | Used by |
 |---|---|---|
-| `glaze-mark.svg` | the Glaze mark: 釉 on a jade tile | about pages, website |
+| `glaze-mark.svg` | the Glaze mark: 釉 on a jade tile | desktop files, packaging, website |
 | `glaze-lockup.svg`, `glaze-lockup-on-dark.svg` | 釉 with the Glaze name | README, website |
 | `icons/glaze-application-symbolic.svg` | generic application / running window | taskbar fallback when a `.desktop` icon cannot be resolved |
 | `icons/glaze-settings-symbolic.svg` | settings (gear) | `glaze-settings` launcher entry, shell settings action |
