@@ -12,6 +12,7 @@ use std::time::Duration;
 use glaze_common::ipc::Request;
 use glaze_common::model::NotificationInfo;
 use glaze_service::tray::TrayStatus;
+#[cfg(unix)]
 use glaze_shell_core::status_feed::poll_status;
 use glaze_shell_core::tray::TrayItem;
 
