@@ -330,7 +330,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
         match &sway_config {
             Some(path) => eprintln!("glaze-session: sway config {}", path.display()),
             None => eprintln!(
-                "glaze-session: no ~/.config/glaze/sway.conf (run scripts/install-session.sh); \
+                "glaze-session: no sway.conf in ~/.config/glaze or /usr/share/glaze; \
                  sway falls back to its distribution config"
             ),
         }
@@ -338,6 +338,10 @@ fn cmd_run(args: &[String]) -> ExitCode {
     let mut components = default_components_with(&backend, sway_config.as_deref());
     if compositor_up {
         components.retain(|c| c.name != "glaze-compositor");
+    }
+    if nested {
+        // The lock signal is for the session around this window.
+        components.retain(|c| c.name != "swayidle");
     }
     if core && backend == "glaze" {
         components.retain(|c| c.name != "glaze-shell");

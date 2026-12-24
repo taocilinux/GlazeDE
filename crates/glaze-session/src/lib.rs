@@ -180,7 +180,17 @@ pub fn default_components_with(
                     .no_respawn()
                     .provides_wayland()
                     .provides_swaysock(),
-            )
+            );
+            // Sway does not listen to logind: without this, Lock does nothing
+            // and the desktop is open after sleep.
+            comps.push(
+                Component::new("swayidle", "swayidle")
+                    .with_args(
+                        ["-w", "lock", "glaze-lock", "before-sleep", "glaze-lock"]
+                            .map(String::from),
+                    )
+                    .respawn_on_failure(),
+            );
         }
         "glaze" => comps.push(
             Component::new("glaze-compositor", "glaze-compositor")
@@ -288,12 +298,40 @@ pub fn mask_portal_wlr() {
         .status();
 }
 
-/// The Glaze-owned sway config, `$XDG_CONFIG_HOME/glaze/sway.conf`, when it
-/// exists (installed by `scripts/install-session.sh`). `None` means sway would
+/// Every sway.conf that was copied into home directories (FNV-1a). Glaze no
+/// longer copies it, so this list does not grow.
+const COPIED_SWAY_CONFIGS: [u64; 3] = [
+    0xcdb3_0234_128e_7f20,
+    0x59cc_a631_3beb_29f7,
+    0xb63d_67e5_d2e5_7b2c,
+];
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The Glaze-owned sway config: the user's `$XDG_CONFIG_HOME/glaze/sway.conf`,
+/// else the packaged `/usr/share/glaze/sway.conf`. `None` means sway would
 /// fall back to the distribution config, which the caller should log.
 pub fn glaze_sway_config() -> Option<std::path::PathBuf> {
-    let path = glaze_common::paths::glaze_config_dir().join("sway.conf");
-    path.is_file().then_some(path)
+    let user = glaze_common::paths::glaze_config_dir().join("sway.conf");
+    pick_sway_config(user, std::path::Path::new("/usr/share/glaze/sway.conf"))
+}
+
+/// Accounts got a copy of sway.conf when they were created. An unedited copy
+/// must not hide the packaged one, or its fixes would never reach them.
+fn pick_sway_config(
+    user: std::path::PathBuf,
+    packaged: &std::path::Path,
+) -> Option<std::path::PathBuf> {
+    let packaged = packaged.is_file().then(|| packaged.to_path_buf());
+    match std::fs::read(&user) {
+        Ok(text) if packaged.is_some() && COPIED_SWAY_CONFIGS.contains(&fnv1a(&text)) => packaged,
+        Ok(_) => Some(user),
+        Err(_) => packaged,
+    }
 }
 
 /// File name sway gives its IPC socket: `sway-ipc.<uid>.<pid>.sock`.
@@ -1030,6 +1068,37 @@ mod tests {
         assert!(default_components("glaze")
             .iter()
             .all(|c| !c.provides_swaysock));
+    }
+
+    #[test]
+    fn unedited_copies_of_sway_conf_give_way_to_the_packaged_one() {
+        let dir = temp_dir("sway-config");
+        let (user, packaged) = (dir.join("user.conf"), dir.join("packaged.conf"));
+        let pick = || pick_sway_config(user.clone(), &packaged);
+        assert_eq!(pick(), None);
+        std::fs::write(&user, "bindsym Mod4+t exec foot").unwrap();
+        assert_eq!(pick(), Some(user.clone()));
+        std::fs::write(&packaged, "packaged").unwrap();
+        assert_eq!(pick(), Some(user.clone()), "an edited copy wins");
+        std::fs::remove_file(&user).unwrap();
+        assert_eq!(pick(), Some(packaged.clone()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        // The published FNV-1a test vector for "foobar".
+        assert_eq!(fnv1a(b"foobar"), 0x8594_4171_f739_67e8);
+    }
+
+    #[test]
+    fn the_sway_session_locks_on_request_and_before_sleep() {
+        let comps = default_components("sway");
+        let idle = comps.iter().find(|c| c.name == "swayidle").unwrap();
+        assert_eq!(
+            idle.args,
+            ["-w", "lock", "glaze-lock", "before-sleep", "glaze-lock"]
+        );
+        // Core and X11 lock by themselves.
+        assert!(!default_components("glaze")
+            .iter()
+            .any(|c| c.name == "swayidle"));
     }
 
     #[test]
