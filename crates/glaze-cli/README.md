@@ -82,7 +82,7 @@ exists.
 
 ```sh
 $ glaze status
-Glaze Desktop 0.1.0
+Glaze Desktop 0.2.0
 protocol      : 1
 apps          : 137
 theme         : clay (light)

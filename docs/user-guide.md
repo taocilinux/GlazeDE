@@ -85,12 +85,13 @@ emulator.
 
 ---
 
-## 4. Themes: Glaze Clay and Glaze Classic
+## 4. Themes: Glaze Celadon, Glaze Clay and Glaze Classic
 
-Glaze ships one shell and two themes, each a full token set, and the dark
-schemes are their own palettes instead of inverted light ones.
+Glaze ships one shell and several themes, each a full token set, and the dark
+schemes are their own palettes instead of inverted light ones. Glaze Celadon is
+the default, and Taoci defaults to Glaze Clay. Clay and Classic differ like this:
 
-| | Glaze Clay (default) | Glaze Classic (heritage) |
+| | Glaze Clay | Glaze Classic (heritage) |
 |---|---|---|
 | Character | Soft, modern, rounded, claymorphic | Tighter, squarer, 2000-era structure |
 | Panel height | ~52 logical px | ~36 logical px |

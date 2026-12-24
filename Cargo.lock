@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-a11y"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-common",
  "glaze-design",
@@ -1034,7 +1034,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-backend"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-common",
  "serde",
@@ -1043,7 +1043,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-cache"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-common",
  "glaze-service",
@@ -1053,7 +1053,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-common",
  "glaze-service",
@@ -1063,7 +1063,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-design",
  "serde",
@@ -1074,7 +1074,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-compositor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "calloop 0.14.5",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-core-shell"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cosmic-text",
  "glaze-common",
@@ -1110,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-design"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "toml",
@@ -1118,7 +1118,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-common",
  "glaze-service",
@@ -1129,7 +1129,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-i18n"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-common",
  "serde",
@@ -1138,7 +1138,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-integration-tests"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-a11y",
  "glaze-backend",
@@ -1156,7 +1156,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-power"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-common",
  "serde",
@@ -1165,7 +1165,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-service"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-backend",
  "glaze-common",
@@ -1176,7 +1176,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-session"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-common",
  "glaze-service",
@@ -1186,7 +1186,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-shell-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-backend",
  "glaze-common",
@@ -1197,7 +1197,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-state"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-common",
  "serde",
@@ -1207,7 +1207,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-wm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "glaze-common",
@@ -1217,7 +1217,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-x11"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "glaze-common",
@@ -2629,7 +2629,7 @@ dependencies = [
 
 [[package]]
 name = "taoci-care"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
 ]

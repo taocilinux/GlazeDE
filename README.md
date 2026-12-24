@@ -9,7 +9,7 @@
 
 Glaze is the desktop environment for Taoci GNU/Linux, a native Wayland desktop laid out like Windows 2000, taskbar and start menu included, drawn in a flat cut-paper style with ink accents.
 
-It's written in Rust with a GTK4 shell (`gtk4-layer-shell`) and its own Smithay compositor, with Sway kept as a fallback. It runs on `x86_64` and `aarch64`, it's the default desktop on Taoci, and it's packaged for KediLinux too. `Glaze Clay` is the default theme, `Glaze Classic` is the older heritage look. No Electron, no HTML, no proprietary assets.
+It's written in Rust with a GTK4 shell (`gtk4-layer-shell`) and its own Smithay compositor, with Sway kept as a fallback. It runs on `x86_64` and `aarch64`, it's the default desktop on Taoci, and it's packaged for KediLinux too. `Glaze Celadon` is the default theme, Taoci defaults to `Glaze Clay`, and `Glaze Classic` is the older heritage look. No Electron, no HTML, no proprietary assets.
 
 ## Layout
 
