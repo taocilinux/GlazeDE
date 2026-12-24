@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glaze-design",
  "serde",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-design"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "toml 0.8.23",
@@ -249,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-radios"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gio",
  "glib",
@@ -272,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "glaze-wm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "glaze-common",

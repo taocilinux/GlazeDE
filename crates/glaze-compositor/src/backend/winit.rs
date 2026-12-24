@@ -83,8 +83,17 @@ pub fn set_output(
 }
 
 fn monitor_refresh(window: &WinitWindow) -> Option<i32> {
-    let refresh = window.current_monitor()?.refresh_rate_millihertz()?;
-    i32::try_from(refresh).ok().filter(|rate| *rate > 0)
+    Some(refresh_or_default(
+        window.current_monitor()?.refresh_rate_millihertz(),
+    ))
+}
+
+/// 60 Hz for a monitor that reports no rate (Xvfb, some remote desktops). GTK
+/// divides by the rate the output announces, so 0 crashes every GTK app.
+fn refresh_or_default(rate: Option<u32>) -> i32 {
+    rate.and_then(|rate| i32::try_from(rate).ok())
+        .filter(|rate| *rate > 0)
+        .unwrap_or(60_000)
 }
 
 fn frame_period(refresh_mhz: i32) -> Duration {
@@ -357,5 +366,18 @@ pub fn render_frame(state: &mut State) {
             );
         }
         state.last_stats_log = Instant::now();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refresh_or_default;
+
+    #[test]
+    fn a_monitor_without_a_rate_is_never_announced_as_zero() {
+        assert_eq!(refresh_or_default(Some(144_000)), 144_000);
+        for unknown in [None, Some(0), Some(u32::MAX)] {
+            assert_eq!(refresh_or_default(unknown), 60_000);
+        }
     }
 }
