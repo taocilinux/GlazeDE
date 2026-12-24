@@ -127,6 +127,15 @@ impl AppRegistry {
     }
 }
 
+/// Entries that belong to another app in the list and only add noise to it.
+const HELPERS: [&str; 5] = [
+    "debian-uxterm",
+    "debian-xterm",
+    "foot-server",
+    "footclient",
+    "thunar-bulk-rename",
+];
+
 /// Convert a parsed desktop entry into an [`AppEntry`], or `None` if it should
 /// not be shown or is invalid.
 fn to_app_entry(
@@ -140,7 +149,7 @@ fn to_app_entry(
     if entry.hidden {
         return None;
     }
-    if entry.no_display && !options.include_no_display {
+    if (entry.no_display || HELPERS.contains(&id)) && !options.include_no_display {
         return None;
     }
     if entry.name.trim().is_empty() {
@@ -340,6 +349,11 @@ mod tests {
             &root,
             "applications/nodisp.desktop",
             "[Desktop Entry]\nType=Application\nName=N\nExec=n\nNoDisplay=true\n",
+        );
+        write(
+            &root,
+            "applications/footclient.desktop",
+            "[Desktop Entry]\nType=Application\nName=Foot Client\nExec=footclient\n",
         );
         write(
             &root,

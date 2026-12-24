@@ -68,6 +68,10 @@ jobs:
       - name: Tests (workspace)
         run: cargo test --workspace
 
+      - name: Tests (glaze-snap)
+        if: runner.os == 'Linux'
+        run: python3 tests/glaze_snap_test.py
+
       - name: Accessibility audit (must report 0 failures)
         run: cargo run -p glaze-a11y --bin glaze-a11y-report
 

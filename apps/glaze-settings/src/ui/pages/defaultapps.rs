@@ -59,7 +59,7 @@ pub fn build(app: &App) -> gtk::Widget {
         for a in &cands {
             let sys = explicit.is_none() && system.as_deref() == Some(a.id.as_str());
             labels.push(if sys {
-                format!("{} (system choice)", a.name)
+                format!("{} (default)", a.name)
             } else {
                 a.name.clone()
             });

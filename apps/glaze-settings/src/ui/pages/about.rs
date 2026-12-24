@@ -130,7 +130,7 @@ pub fn build(app: &App) -> gtk::Widget {
     // System ------------------------------------------------------------------
     let info = sysinfo::probe_about();
     let sys = Card::new("This computer", None);
-    let os = if info.os_version.is_empty() {
+    let os = if info.os_version.is_empty() || info.os_name.contains(&info.os_version) {
         info.os_name.clone()
     } else {
         format!("{} (version {})", info.os_name, info.os_version)

@@ -155,6 +155,12 @@ fn lightdm(root: &Path) -> Option<String> {
         }
     }
     read_seat(&root.join("etc/lightdm/lightdm.conf"), &mut greeter);
+    // Debian configures the name of an alternative: ask what it points to.
+    if greeter.as_deref() == Some("lightdm-greeter") {
+        greeter = fs::read_link(root.join("etc/alternatives/lightdm-greeter"))
+            .ok()
+            .and_then(|path| path.file_stem()?.to_str().map(str::to_owned));
+    }
     greeter
 }
 
@@ -206,6 +212,17 @@ mod tests {
             "etc/lightdm/lightdm.conf",
             "[Seat:*]\ngreeter-session=lightdm-gtk-greeter\n[Seat:seat1]\ngreeter-session=other",
         );
+        assert_eq!(detect(), Manager::Gtk);
+        write(
+            "etc/lightdm/lightdm.conf",
+            "[Seat:*]\ngreeter-session=lightdm-greeter",
+        );
+        fs::create_dir_all(root.join("etc/alternatives")).unwrap();
+        std::os::unix::fs::symlink(
+            "/usr/share/xgreeters/lightdm-gtk-greeter.desktop",
+            root.join("etc/alternatives/lightdm-greeter"),
+        )
+        .unwrap();
         assert_eq!(detect(), Manager::Gtk);
         write("etc/X11/default-display-manager", "/usr/sbin/greetd");
         for (bin, expected) in [
