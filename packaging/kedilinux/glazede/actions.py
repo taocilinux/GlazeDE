@@ -35,7 +35,7 @@ def install():
     for app in APPS:
         pisitools.dobin("apps/%s/target/release/%s" % (app, app))
     # Shell helpers (colour scheme, AMOLED, window snapping); the shell calls them by name.
-    for helper in ("glaze-colour-scheme", "glaze-amoled", "glaze-snap"):
+    for helper in ("glaze-colour-scheme", "glaze-amoled", "glaze-lock", "glaze-snap"):
         pisitools.dobin("packaging/taocilinux/bin/%s" % helper)
     # Session launcher: starts a session D-Bus when the system has none (OpenRC).
     pisitools.dobin("packaging/kedilinux/glazede/files/glaze-start")

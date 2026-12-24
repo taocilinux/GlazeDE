@@ -1,0 +1,12 @@
+#!/bin/sh
+# Lock the screen of this Glaze session. swayidle runs this in the Sway session when logind asks for a lock and before
+# sleep, so it returns only once the screen is locked. GLAZE_LOCKER (a shell command) replaces swaylock.
+if [ -n "${GLAZE_LOCKER:-}" ]; then exec sh -c "$GLAZE_LOCKER"; fi
+# Already locked: a second swaylock would only fail
+pgrep -u "$(id -u)" -x swaylock >/dev/null && exit 0
+case "$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null)" in
+    *dark*) bg=2B2926 text=F3EFE6 ;;
+    *) bg=F5F2EA text=2B2926 ;;
+esac
+exec swaylock -f -c "$bg" --inside-color "$bg" --ring-color D97757 --key-hl-color "$text" --text-color "$text" \
+    --line-color "$bg" --separator-color "$bg" --indicator-radius 72 --indicator-thickness 6
