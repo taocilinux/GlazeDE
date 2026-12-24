@@ -23,17 +23,14 @@ pub fn sound(app: &App) -> gtk::Widget {
                 app,
                 "volume-mute",
                 "No sound server found",
-                "Neither PipeWire (wpctl) nor PulseAudio (pactl) answered. Install pipewire-pulse and wireplumber to control volume here; the taskbar hides its volume icon until then.",
+                "Install pipewire-pulse and wireplumber to change the volume here. The taskbar hides its volume button until then.",
             );
             app.register("sound.volume", &e, &e);
             app.register("sound.mute", &e, &e);
             card.add(&e);
         }
         Some((tool, vol)) => {
-            card.note.set_text(match tool {
-                SoundTool::Wpctl => "Default output through PipeWire (wpctl).",
-                SoundTool::Pactl => "Default output through PulseAudio (pactl).",
-            });
+            card.note.set_text("Volume of the output that is in use.");
             card.note.set_visible(true);
             let (r, _) = widgets::slider(
                 app,

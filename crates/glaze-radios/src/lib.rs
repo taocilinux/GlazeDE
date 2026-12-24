@@ -2,6 +2,7 @@
 mod iwd;
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::time::Duration;
 
 use glib::variant::{FromVariant, ObjectPath, ToVariant};
@@ -118,6 +119,10 @@ impl Device {
             }
         )
     }
+}
+
+fn has_adapter(class: &Path) -> bool {
+    std::fs::read_dir(class).is_ok_and(|mut adapters| adapters.next().is_some())
 }
 
 impl Service {
@@ -506,6 +511,14 @@ impl Service {
     }
 
     async fn bluetooth_state(&self, details: bool) -> Result<State, String> {
+        // systemd does not start BlueZ without an adapter, so asking for it
+        // would only end in a D-Bus timeout.
+        if !has_adapter(Path::new("/sys/class/bluetooth")) {
+            return Ok(State {
+                radio: None,
+                devices: Vec::new(),
+            });
+        }
         let result = self
             .call(
                 "/",

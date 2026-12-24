@@ -114,6 +114,12 @@ if [[ "$RUN_CROSS" -eq 1 ]]; then
     fi
 fi
 
+# --- Scripts ----------------------------------------------------------------
+
+if command -v python3 >/dev/null; then
+    step "glaze-snap tests" python3 "$ROOT/tests/glaze_snap_test.py"
+fi
+
 # --- GTK apps (Linux only) --------------------------------------------------
 
 if [[ "$RUN_APPS" -eq 1 ]]; then

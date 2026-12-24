@@ -4,6 +4,7 @@
 Usage: glaze-snap left|right|top|bottom|topleft|topright|bottomleft|
                  bottomright|maximise|restore|center|toggle-maximise|
                  restore-or-minimise [CON_ID]
+       glaze-snap next|previous
 
 Acts on CON_ID, else the focused window. The work area is the focused
 workspace's rect as Sway reports it, i.e. the output minus layer-shell
@@ -12,6 +13,10 @@ exclusive zones, so it follows the Glaze taskbar's edge, size and auto-hide
 resized so its title bar and border stay inside the work area. The geometry
 before the first snap is remembered per window in
 $XDG_RUNTIME_DIR/glaze-snap/<id>.json; `restore` puts it back.
+
+`next` and `previous` are Alt+Tab: they focus the windows of the workspace in
+the order they were last used. Presses less than a second apart go on through
+the same list, a later press starts again with the last used window.
 
 Drag-to-edge snapping on Sway is done by glaze-shell (it watches a dragged
 window come to rest past a screen edge and calls this helper); the Glaze
@@ -22,6 +27,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 MODES = {
     "left", "right", "top", "bottom", "topleft", "topright", "bottomleft",
@@ -50,7 +56,54 @@ def state_dir():
     return d
 
 
+def recent(node):
+    """The window ids below `node`, last used first (Sway's focus order)."""
+    if node.get("app_id") is not None or node.get("window_properties"):
+        return [node["id"]]
+    focus = node.get("focus", [])
+    children = node.get("nodes", []) + node.get("floating_nodes", [])
+    children.sort(key=lambda c: focus.index(c["id"]) if c["id"] in focus else len(focus))
+    return [i for c in children for i in recent(c)]
+
+
+def cycle_target(windows, focused, saved, now, step):
+    """The id to focus and the state to keep, or (None, None)."""
+    if not windows:
+        return None, None
+    going_on = (saved and now - saved.get("time", 0) < 1.0
+                and sorted(saved.get("order", [])) == sorted(windows))
+    order = saved["order"] if going_on else list(windows)
+    # Nothing focused (the desktop is): the first press takes the last used window.
+    at = order.index(focused) if focused in order else (-1 if step > 0 else 0)
+    target = order[(at + step) % len(order)]
+    return target, {"order": order, "time": now}
+
+
+def cycle(step):
+    ws = focused = None
+    for n, w in walk(sway("-t", "get_tree")):
+        if n.get("focused"):
+            ws, focused = w, n["id"]
+    if ws is None:
+        return 1
+    path = os.path.join(state_dir(), "cycle.json")
+    try:
+        with open(path) as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        saved = None
+    target, state = cycle_target(recent(ws), focused, saved, time.monotonic(), step)
+    if target is None:
+        return 0
+    with open(path, "w") as f:
+        json.dump(state, f)
+    sway(f"[con_id={target}] focus")
+    return 0
+
+
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] in ("next", "previous"):
+        return cycle(1 if sys.argv[1] == "next" else -1)
     if len(sys.argv) < 2 or sys.argv[1] not in MODES:
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
         return 2

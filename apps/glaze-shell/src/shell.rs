@@ -464,6 +464,7 @@ impl Shell {
     ) -> gtk4::Window {
         let window = gtk4::Window::new();
         window.set_title(Some("Glaze Panel"));
+        crate::catcher::watch_panel(&window);
         window.add_css_class("glaze-panel-window");
         window.set_child(Some(content));
         let thickness = panel_ui::panel_thickness(ctx);

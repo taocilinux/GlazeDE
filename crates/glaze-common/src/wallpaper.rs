@@ -105,8 +105,11 @@ pub fn search_dirs() -> Vec<PathBuf> {
         }
     }
     dirs.push(crate::paths::data_home().join("glaze/wallpapers"));
-    dirs.push(PathBuf::from("/usr/local/share/glaze/wallpapers"));
-    dirs.push(PathBuf::from("/usr/share/glaze/wallpapers"));
+    for share in ["/usr/local/share/glaze", "/usr/share/glaze"] {
+        // Packages install either the wallpapers alone or the whole assets folder.
+        dirs.push(Path::new(share).join("wallpapers"));
+        dirs.push(Path::new(share).join("assets/wallpapers"));
+    }
     dirs.push(PathBuf::from("assets/wallpapers"));
     if let Ok(exe) = std::env::current_exe() {
         // target/<profile>/glaze-shell -> repo root
@@ -170,6 +173,18 @@ file = "demo-dark-mobile.svg"
 width = 1080
 height = 2340
 "#;
+
+    #[test]
+    fn looks_in_the_packaged_assets_folder() {
+        let dirs = search_dirs();
+        for dir in [
+            "/usr/local/share/glaze/assets/wallpapers",
+            "/usr/share/glaze/wallpapers",
+            "/usr/share/glaze/assets/wallpapers",
+        ] {
+            assert!(dirs.iter().any(|d| d == Path::new(dir)), "{dir}");
+        }
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("glaze-wp-{name}-{}", std::process::id()));

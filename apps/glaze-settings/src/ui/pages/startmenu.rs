@@ -262,7 +262,8 @@ pub fn build(app: &App) -> gtk::Widget {
     );
     dd.update_property(&[gtk::accessible::Property::Label("Pin an app")]);
     r.root.append(&ol.list);
-    if l.pinned.is_empty() {
+    // With the default pins the note on top says what the taskbar shows.
+    if l.pinned.is_empty() && !cfg.panel.default_pins {
         let e = gtk::Label::new(Some("No pinned apps."));
         e.add_css_class("fs-row-sub");
         e.set_xalign(0.0);

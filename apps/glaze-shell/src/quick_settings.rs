@@ -111,6 +111,8 @@ fn radio(pop: &gtk4::Popover, kind: Kind, title: &'static str) -> gtk4::Box {
         Kind::Wifi => ("network-wireless-signal-excellent-symbolic", "network"),
         Kind::Bluetooth => ("bluetooth-symbolic", "bluetooth"),
     };
+    // Shown once an adapter answers: a PC without one gets no dead switch.
+    row.set_visible(false);
     let label = shortcut(pop, icon, page, &format!("{title} settings"));
     label.set_hexpand(true);
     label.set_halign(gtk4::Align::Start);
@@ -120,20 +122,24 @@ fn radio(pop: &gtk4::Popover, kind: Kind, title: &'static str) -> gtk4::Box {
     switch.set_sensitive(false);
     row.append(&label);
     row.append(&switch);
+    let shown = row.clone();
     glib::spawn_future_local(async move {
         let result = async {
             let service = Service::open(kind).await?;
-            let radio = service.power().await?.ok_or("No adapter found")?;
+            let radio = service.power().await?;
             Ok::<_, String>((service, radio))
         }
         .await;
         let (service, radio) = match result {
-            Ok(pair) => pair,
+            Ok((service, Some(radio))) => (service, radio),
+            Ok((_, None)) => return,
             Err(e) => {
                 switch.set_tooltip_text(Some(&e));
+                shown.set_visible(true);
                 return;
             }
         };
+        shown.set_visible(true);
         switch.set_active(radio.enabled);
         switch.set_sensitive(radio.available);
         switch.set_tooltip_text(Some(&format!("{title} · {}", service.backend_label())));

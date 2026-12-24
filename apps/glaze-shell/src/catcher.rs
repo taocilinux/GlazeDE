@@ -75,6 +75,32 @@ fn window() -> Option<gtk4::Window> {
     })
 }
 
+/// Close the open menu when the taskbar is pressed anywhere but on the button
+/// that opened it, which toggles the menu itself.
+pub fn watch_panel(panel: &gtk4::Window) {
+    let click = gtk4::GestureClick::new();
+    click.set_button(0);
+    click.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let weak = panel.downgrade();
+    click.connect_pressed(move |gesture, _, x, y| {
+        let Some(panel) = weak.upgrade() else { return };
+        // Presses inside a popover pass through here too.
+        let on_panel = gesture.current_event().and_then(|e| e.surface()) == panel.surface();
+        let mut widget = panel.pick(x, y, gtk4::PickFlags::DEFAULT);
+        let mut on_opener = false;
+        while let Some(w) = widget {
+            on_opener |= w.has_css_class("glaze-open");
+            widget = w.parent();
+        }
+        if on_panel && !on_opener {
+            if let Some(close) = ON_CLICK.with(|o| o.borrow().clone()) {
+                close();
+            }
+        }
+    });
+    panel.add_controller(click);
+}
+
 fn set_catching(window: &gtk4::Window, catching: bool) {
     if let Some(surface) = window.surface() {
         if catching {

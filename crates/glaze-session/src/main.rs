@@ -213,6 +213,17 @@ fn start_glaze_compositor(supervisor: &mut Supervisor) -> Result<String, String>
     supervisor.start_compositor(spec, compositor_timeout(), Duration::from_millis(1500))
 }
 
+/// Create Documents, Downloads and the other user folders. GNOME and KDE do it
+/// from their own autostart, which a Glaze session does not run.
+fn create_user_dirs() {
+    if !glaze_service::registry::program_exists("xdg-user-dirs-update") {
+        return;
+    }
+    if let Err(error) = std::process::Command::new("xdg-user-dirs-update").status() {
+        eprintln!("glaze-session: xdg-user-dirs-update not run: {error}");
+    }
+}
+
 fn cmd_run(args: &[String]) -> ExitCode {
     let mut backend = parse_backend(args);
     if has_flag(args, "--x11") {
@@ -229,6 +240,9 @@ fn cmd_run(args: &[String]) -> ExitCode {
         backend = "glaze".to_string();
     }
     eprintln!("glaze-session: profile {}", profile.id());
+    if !nested {
+        create_user_dirs();
+    }
 
     let mut plan = SessionPlan::build(std::env::var("XDG_SESSION_ID").ok(), &backend);
     plan.apply();
@@ -425,6 +439,7 @@ fn run_x11() -> ExitCode {
         eprintln!("glaze-session: glaze-x11 is not installed (not on PATH)");
         return ExitCode::FAILURE;
     }
+    create_user_dirs();
     let plan = SessionPlan::build(std::env::var("XDG_SESSION_ID").ok(), "x11");
     plan.apply();
     let control = glaze_common::paths::runtime_dir()
