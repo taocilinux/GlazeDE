@@ -21,8 +21,10 @@ tone-on-tone offsets, thin strokes, no blur, no gradients, no heavy black shadow
 | `margin` | Margin | light, dark | Minimal: hand-ruled terracotta margin, one paper arch. |
 | `night-paper` | Night Paper | dark only | Charcoal, cream sheets, paper moon, terracotta disc. Light falls back to it (resolver rule). |
 | `classic-teal` | Classic Teal | light, dark | Flat heritage teal, faint arch, terracotta dot, light grain. |
+| `celadon` | Celadon | light, dark | Cream or near-black pooling into green, the default outside Taoci. From `tools/gen-celadon.py`. |
+| `classic-sky` | Classic Sky | light, dark | Clouds on blue, or at night, for the Classic theme. Generated noise in 256 colours, from `tools/gen-classic-sky.py`. |
 
-Every dark variant contains terracotta.
+Every dark variant contains terracotta, except in `celadon` and `classic-sky`.
 
 **Files.** For each v2 set:
 `<set>/src/<set>-<scheme>-<orientation>-<W>x<H>.svg` (source) and
