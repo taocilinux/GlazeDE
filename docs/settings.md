@@ -3,7 +3,7 @@
 The settings application for Glaze on Taoci GNU/Linux. It is native GTK4 with no
 libadwaita. Its structure follows the Windows 2000 Control Panel: categories in a
 sidebar and one page per area. The finish follows macOS System Settings: a
-full-height sidebar with coloured icon tiles, the page title in the title bar,
+full-height sidebar with Material icons in the accent colour, the page title in the title bar,
 flat groups without outlines, and pop-up buttons for three or more choices.
 Classic keeps its bevels. The CSS comes from the same `glaze-design` tokens as the shell,
 so the window is its own live preview.

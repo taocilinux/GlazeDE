@@ -73,6 +73,8 @@ def install():
     pisitools.insinto("/usr/share/glaze/branding/kedi", "../kedi-logo-black.png", "lockup-light.png")
     pisitools.insinto("/usr/share/glaze/branding/kedi", "../kedi-logo-white.png", "lockup-dark.png")
     pisitools.insinto("/usr/share/doc/glazede", "../LICENSE", "Kedi-LICENSE")
+    # Page icons in Settings.
+    pisitools.insinto("/usr/share/doc/glazede", "apps/glaze-settings/resources/icons/material/LICENSE", "Material-Icons-LICENSE")
 
     for page in glob.glob("docs/man/*.1"):
         pisitools.doman(page)

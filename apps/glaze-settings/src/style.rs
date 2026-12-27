@@ -13,7 +13,7 @@
 //! release. Whatever is picked (sidebar row, menu item, search result) is a
 //! solid accent fill, which turns grey while the window is inactive.
 
-use glaze_design::{ColorScheme, CssOptions, ThemeKind, ThemeTokens};
+use glaze_design::{Color, ColorScheme, CssOptions, ThemeKind, ThemeTokens};
 
 /// Inputs that change the CSS besides the tokens.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +54,17 @@ fn lifts(t: &ThemeTokens) -> [f32; 3] {
     let sum = u32::from(c.r) + u32::from(c.g) + u32::from(c.b);
     let base = if (1..60).contains(&sum) { 0.055 } else { 0.0 };
     [base, base + 0.03, base + 0.06]
+}
+
+/// The accent for page icons, moved towards the ink until it is easy to see on
+/// every ground, also in a selected row. A user can pick any accent.
+pub fn icon_accent(t: &ThemeTokens) -> Color {
+    let p = &t.palette;
+    let under = lifts(t).map(|l| p.canvas.mix(p.ink, l).mix(p.ink, 0.13));
+    (0..10)
+        .map(|k| p.accent.mix(p.ink, k as f32 / 10.0))
+        .find(|c| under.iter().all(|u| c.contrast_ratio(*u) >= 3.0))
+        .unwrap_or(p.ink)
 }
 
 /// The window's three surfaces, as CSS colours.
@@ -196,14 +207,6 @@ list.fs-nav > row.fs-dim {{ opacity: 0.45; }}
 }}
 
 /* A page's icon: white glyph on one of Glaze's pigments. */
-.fs-page-tile {{ min-width: 22px; min-height: 22px; border-radius: {tile}px; }}
-.fs-tile-terracotta {{ background-color: rgb(193,90,60); }}
-.fs-tile-cobalt {{ background-color: rgb(62,99,168); }}
-.fs-tile-celadon {{ background-color: rgb(47,133,110); }}
-.fs-tile-ochre {{ background-color: rgb(166,116,30); }}
-.fs-tile-plum {{ background-color: rgb(133,82,132); }}
-.fs-tile-brick {{ background-color: rgb(172,62,62); }}
-.fs-tile-slate {{ background-color: rgb(98,105,112); }}
 
 /* Picked rows. No transition: the highlight moves with the click. */
 list.fs-nav > row:selected, list.fs-results > row:selected {{
@@ -478,7 +481,6 @@ text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-
         pt = ty.clock_size_pt + 9.0,
         ct = ty.clock_size_pt + 2.25,
         tiny = (small - 0.5).max(6.5),
-        tile = if r == 0 { 0 } else { 6 },
         rs = (r - 1).max(0),
         seg = (h - 6).max(18),
         mono = t.typography.mono_stack(),
@@ -487,6 +489,18 @@ text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-
         ring = format!("alpha(@glaze_focus, {})", ring_alpha(t.kind)),
         track = if classic { sunken.as_str() } else { "none" },
     ));
+    if classic {
+        // A selected row is filled with the accent here, so its icon takes the
+        // text colour.
+        let flat = if t.palette.accent_text.contrast_ratio(Color::rgb(0, 0, 0)) > 10.0 {
+            "brightness(0) invert(1)"
+        } else {
+            "brightness(0)"
+        };
+        out.push_str(&format!(
+            "window:not(:backdrop) list.fs-nav > row:selected .fs-page-icon, window:not(:backdrop) list.fs-results > row:selected .fs-page-icon {{ filter: {flat}; }}\n"
+        ));
+    }
     if !classic {
         let g = Grounds::of(t);
         let (radius, inner, pill_r) = if r == 0 { (0, 0, 0) } else { (10, 6, 5) };
@@ -657,6 +671,34 @@ mod tests {
                     let ring = under.mix(p.focus, ring_alpha(k));
                     let r = ring.contrast_ratio(under);
                     assert!(r >= 3.0, "{name} ring: {r:.2}");
+                }
+            }
+        }
+    }
+
+    /// Page icons follow the accent, whichever one is picked.
+    #[test]
+    fn page_icons_stay_visible_with_any_accent() {
+        for k in ThemeKind::ALL {
+            for sc in ColorScheme::ALL {
+                let mut t = ThemeTokens::for_kind(k, sc);
+                let own = t.palette.accent;
+                for a in [
+                    own,
+                    Color::rgb(0, 0, 0),
+                    Color::rgb(255, 255, 255),
+                    Color::rgb(255, 221, 0),
+                    Color::rgb(20, 20, 90),
+                ] {
+                    t.palette.accent = a;
+                    let c = icon_accent(&t);
+                    for lift in lifts(&t) {
+                        let under = t.palette.canvas.mix(t.palette.ink, lift);
+                        for u in [under, under.mix(t.palette.ink, 0.13)] {
+                            let r = c.contrast_ratio(u);
+                            assert!(r >= 3.0, "{k:?} {sc:?} {a:?}: {r:.2}");
+                        }
+                    }
                 }
             }
         }

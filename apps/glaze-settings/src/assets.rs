@@ -1,5 +1,5 @@
 //! Embedded artwork: ink glyphs (Glaze ink set plus settings-only glyphs in
-//! the same 24 px / 1.5 px style), the Taoci logo and paper texture tiles.
+//! the same 24 px / 1.5 px style), Material page icons and the Taoci logo.
 //! Embedding keeps the binary self-contained when it is copied to
 //! `~/.local/bin`.
 //!
@@ -9,26 +9,76 @@
 
 /// (name, svg) for every glyph.
 pub const ICONS: &[(&str, &str)] = &[
+    // Google Material Icons, rounded (Apache 2.0, see material/LICENSE).
     (
-        "appearance",
-        include_str!("../resources/icons/appearance.svg"),
+        "material/palette",
+        include_str!("../resources/icons/material/palette.svg"),
+    ),
+    (
+        "material/wallpaper",
+        include_str!("../resources/icons/material/wallpaper.svg"),
+    ),
+    (
+        "material/lock",
+        include_str!("../resources/icons/material/lock.svg"),
+    ),
+    (
+        "material/login",
+        include_str!("../resources/icons/material/login.svg"),
+    ),
+    (
+        "material/animation",
+        include_str!("../resources/icons/material/animation.svg"),
+    ),
+    (
+        "material/call-to-action",
+        include_str!("../resources/icons/material/call-to-action.svg"),
+    ),
+    (
+        "material/apps",
+        include_str!("../resources/icons/material/apps.svg"),
+    ),
+    (
+        "material/space-dashboard",
+        include_str!("../resources/icons/material/space-dashboard.svg"),
+    ),
+    (
+        "material/monitor",
+        include_str!("../resources/icons/material/monitor.svg"),
+    ),
+    (
+        "material/keyboard",
+        include_str!("../resources/icons/material/keyboard.svg"),
+    ),
+    (
+        "material/volume-up",
+        include_str!("../resources/icons/material/volume-up.svg"),
+    ),
+    (
+        "material/lan",
+        include_str!("../resources/icons/material/lan.svg"),
+    ),
+    (
+        "material/bluetooth",
+        include_str!("../resources/icons/material/bluetooth.svg"),
+    ),
+    (
+        "material/bolt",
+        include_str!("../resources/icons/material/bolt.svg"),
+    ),
+    (
+        "material/widgets",
+        include_str!("../resources/icons/material/widgets.svg"),
+    ),
+    (
+        "material/info",
+        include_str!("../resources/icons/material/info.svg"),
     ),
     (
         "wallpaper",
         include_str!("../resources/icons/wallpaper.svg"),
     ),
-    (
-        "animation",
-        include_str!("../resources/icons/animation.svg"),
-    ),
-    ("taskbar", include_str!("../resources/icons/taskbar.svg")),
     ("display", include_str!("../resources/icons/display.svg")),
-    ("about", include_str!("../resources/icons/about.svg")),
-    ("keyboard", include_str!("../resources/icons/keyboard.svg")),
-    (
-        "bluetooth",
-        include_str!("../resources/icons/bluetooth.svg"),
-    ),
     ("undo", include_str!("../resources/icons/undo.svg")),
     ("import", include_str!("../resources/icons/import.svg")),
     ("export", include_str!("../resources/icons/export.svg")),
@@ -46,28 +96,12 @@ pub const ICONS: &[(&str, &str)] = &[
     ("sun", include_str!("../resources/icons/sun.svg")),
     ("moon", include_str!("../resources/icons/moon.svg")),
     (
-        "start",
-        include_str!("../../../assets/icons/ink/stroke-1.5/start.svg"),
-    ),
-    (
-        "layout-tile",
-        include_str!("../../../assets/icons/ink/stroke-1.5/layout-tile.svg"),
-    ),
-    (
         "layout-float",
         include_str!("../../../assets/icons/ink/stroke-1.5/layout-float.svg"),
     ),
     (
-        "volume-high",
-        include_str!("../../../assets/icons/ink/stroke-1.5/volume-high.svg"),
-    ),
-    (
         "volume-mute",
         include_str!("../../../assets/icons/ink/stroke-1.5/volume-mute.svg"),
-    ),
-    (
-        "network-wired",
-        include_str!("../../../assets/icons/ink/stroke-1.5/network-wired.svg"),
     ),
     (
         "network-wifi",
@@ -80,10 +114,6 @@ pub const ICONS: &[(&str, &str)] = &[
     (
         "power",
         include_str!("../../../assets/icons/ink/stroke-1.5/power.svg"),
-    ),
-    (
-        "apps",
-        include_str!("../../../assets/icons/ink/stroke-1.5/apps.svg"),
     ),
     (
         "search",
@@ -132,14 +162,6 @@ pub const ICONS: &[(&str, &str)] = &[
     (
         "bell",
         include_str!("../../../assets/icons/ink/stroke-1.5/bell.svg"),
-    ),
-    (
-        "lock",
-        include_str!("../../../assets/icons/ink/stroke-1.5/lock.svg"),
-    ),
-    (
-        "login",
-        include_str!("../../../assets/icons/ink/stroke-1.5/login.svg"),
     ),
 ];
 

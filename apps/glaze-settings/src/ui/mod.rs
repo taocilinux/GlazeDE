@@ -103,8 +103,8 @@ pub struct AppInner {
 pub enum IconTone {
     Ink,
     Secondary,
-    /// White, on a coloured page tile.
-    Tile,
+    /// The accent, kept readable (see `style::icon_accent`).
+    Accent,
 }
 
 pub fn run(opts: Options) -> ExitCode {
@@ -449,7 +449,7 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
         for p in Page::ALL.into_iter().filter(|p| p.category() == cat) {
             let row = gtk::ListBoxRow::new();
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-            b.append(&app.page_tile(p));
+            b.append(&app.page_icon(p));
             let l = gtk::Label::new(Some(p.title()));
             l.set_hexpand(true);
             l.set_xalign(0.0);
@@ -817,6 +817,7 @@ impl AppInner {
         self.toast_revealer.set_transition_duration(ms);
         let old = self.tokens.borrow();
         let recolor = old.palette.ink != tokens.palette.ink
+            || style::icon_accent(&old) != style::icon_accent(&tokens)
             || old.palette.text_secondary != tokens.palette.text_secondary;
         drop(old);
         *self.tokens.borrow_mut() = tokens;
@@ -838,7 +839,7 @@ impl AppInner {
         match tone {
             IconTone::Ink => t.palette.ink,
             IconTone::Secondary => t.palette.text_secondary,
-            IconTone::Tile => return "#ffffff".into(),
+            IconTone::Accent => style::icon_accent(&t),
         }
         .to_rgb()
         .to_hex()
@@ -860,18 +861,12 @@ impl AppInner {
         Some(image)
     }
 
-    /// A page's glyph on its coloured tile.
-    pub fn page_tile(&self, page: Page) -> gtk::Box {
-        let tile = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        tile.add_css_class("fs-page-tile");
-        tile.add_css_class(page.tile());
-        tile.set_valign(gtk::Align::Center);
-        let glyph = self.icon(page.icon(), 16, IconTone::Tile);
-        glyph.set_hexpand(true);
-        tile.append(&glyph);
-        // Or the glyph's own expand makes the tile as wide as its row allows.
-        tile.set_hexpand(false);
-        tile
+    /// A page's icon in the theme's accent.
+    pub fn page_icon(&self, page: Page) -> gtk::Image {
+        let img = self.icon(page.icon(), 20, IconTone::Accent);
+        img.add_css_class("fs-page-icon");
+        img.set_valign(gtk::Align::Center);
+        img
     }
 
     /// An ink glyph that follows the theme (recoloured on every style change).
@@ -1176,7 +1171,7 @@ impl AppInner {
             per_page.push(e.page);
             let row = gtk::ListBoxRow::new();
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-            b.append(&self.page_tile(e.page));
+            b.append(&self.page_icon(e.page));
             let v = gtk::Box::new(gtk::Orientation::Vertical, 1);
             let t = gtk::Label::new(Some(e.title));
             t.set_xalign(0.0);

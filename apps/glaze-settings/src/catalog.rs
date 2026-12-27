@@ -142,35 +142,22 @@ impl Page {
     /// Ink glyph name (see `assets.rs`).
     pub const fn icon(self) -> &'static str {
         match self {
-            Page::Appearance => "appearance",
-            Page::Wallpaper => "wallpaper",
-            Page::LockScreen => "lock",
-            Page::LoginScreen => "login",
-            Page::Animation => "animation",
-            Page::Taskbar => "taskbar",
-            Page::StartMenu => "start",
-            Page::Windows => "layout-tile",
-            Page::Displays => "display",
-            Page::Keyboard => "keyboard",
-            Page::Sound => "volume-high",
-            Page::Network => "network-wired",
-            Page::Bluetooth => "bluetooth",
-            Page::Power => "power",
-            Page::DefaultApps => "apps",
-            Page::About => "about",
-        }
-    }
-
-    /// CSS class for the colour of the page's sidebar tile (see `style.rs`).
-    pub const fn tile(self) -> &'static str {
-        match self {
-            Page::Appearance | Page::StartMenu => "fs-tile-terracotta",
-            Page::Wallpaper | Page::Taskbar | Page::Displays | Page::Bluetooth => "fs-tile-cobalt",
-            Page::LockScreen | Page::Keyboard | Page::About => "fs-tile-slate",
-            Page::LoginScreen | Page::DefaultApps => "fs-tile-plum",
-            Page::Animation | Page::Power => "fs-tile-ochre",
-            Page::Windows | Page::Network => "fs-tile-celadon",
-            Page::Sound => "fs-tile-brick",
+            Page::Appearance => "material/palette",
+            Page::Wallpaper => "material/wallpaper",
+            Page::LockScreen => "material/lock",
+            Page::LoginScreen => "material/login",
+            Page::Animation => "material/animation",
+            Page::Taskbar => "material/call-to-action",
+            Page::StartMenu => "material/apps",
+            Page::Windows => "material/space-dashboard",
+            Page::Displays => "material/monitor",
+            Page::Keyboard => "material/keyboard",
+            Page::Sound => "material/volume-up",
+            Page::Network => "material/lan",
+            Page::Bluetooth => "material/bluetooth",
+            Page::Power => "material/bolt",
+            Page::DefaultApps => "material/widgets",
+            Page::About => "material/info",
         }
     }
 

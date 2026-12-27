@@ -46,4 +46,4 @@ There's also an Xorg session, "Glaze (X11)", run by `glaze-x11`. It's tested und
 
 [`GLAZE.md`](GLAZE.md) (spec) · [`ROADMAP.md`](ROADMAP.md) · [`docs/user-guide.md`](docs/user-guide.md) · [`docs/decisions.md`](docs/decisions.md) · [`docs/visual-spec.md`](docs/visual-spec.md) · [`docs/testing.md`](docs/testing.md) · [`docs/x11.md`](docs/x11.md) · [`docs/adr/`](docs/adr/)
 
-MIT licensed, see [`LICENSE-MIT`](LICENSE-MIT).
+MIT licensed, see [`LICENSE-MIT`](LICENSE-MIT). The page icons in Settings are Google's Material Icons, under [Apache 2.0](apps/glaze-settings/resources/icons/material/LICENSE).

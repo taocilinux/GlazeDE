@@ -9,6 +9,7 @@
             <Email>143601569+Mandrusian@users.noreply.github.com</Email>
         </Packager>
         <License>MIT</License>
+        <License>Apache-2.0</License>
         <IsA>app:gui</IsA>
         <PartOf>desktop.glaze</PartOf>
         <Summary>Glaze, a native Wayland desktop environment</Summary>
