@@ -10,6 +10,7 @@ This directory holds the roff (`.1`) manual pages that ship with Glaze:
 | `glaze-shell.1` | `glaze-shell` — GTK4 panel, launcher, clock and taskbar |
 | `glaze-settings.1` | `glaze-settings` — GTK4 settings application |
 | `glaze-compositor.1` | `glaze-compositor` — native Wayland compositor |
+| `glaze-lock-ui.1` | `glaze-lock-ui` — lock screen |
 
 Each page describes the command **as it actually is**: where a binary is not
 built yet, or the native compositor returns an `unsupported` error, the page
@@ -62,7 +63,7 @@ groff -Tutf8 -man docs/man/glaze-session.1 | less -R
 ## Uninstalling
 
 ```sh
-sudo rm /usr/share/man/man1/{glaze,glaze-session,glaze-service,glaze-shell,glaze-settings,glaze-compositor}.1
+sudo rm /usr/share/man/man1/{glaze,glaze-session,glaze-service,glaze-shell,glaze-settings,glaze-compositor,glaze-lock-ui}.1
 # per-user:
-rm "$HOME/.local/share/man/man1"/{glaze,glaze-session,glaze-service,glaze-shell,glaze-settings,glaze-compositor}.1
+rm "$HOME/.local/share/man/man1"/{glaze,glaze-session,glaze-service,glaze-shell,glaze-settings,glaze-compositor,glaze-lock-ui}.1
 ```

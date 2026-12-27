@@ -20,7 +20,7 @@ rsync -a --exclude 'bin/fede-*' --exclude 'include' --exclude '*.la' --exclude '
 
 echo "== Glaze session: binaries from $GLAZE_SRC/bin, data from the repo checkout $GLAZE_REPO"
 mkdir -p "$INC/usr/local/bin" "$INC/usr/local/share/wayland-sessions" "$INC/usr/local/share/xsessions" "$INC/usr/local/share/applications" "$INC/usr/local/share/glaze"
-for b in glaze glaze-service glaze-session glaze-compositor glaze-x11 glaze-shell glaze-settings glaze-files taoci-care; do
+for b in glaze glaze-service glaze-session glaze-compositor glaze-lock-ui glaze-x11 glaze-shell glaze-settings glaze-files taoci-care; do
   found=""
   for d in "$GLAZE_SRC/bin" "$GLAZE_REPO/target/release" "$GLAZE_REPO/apps/$b/target/release"; do
     [ -x "$d/$b" ] && { found="$d/$b"; break; }
@@ -31,6 +31,8 @@ done
 [ -x "$GLAZE_REPO/target/release/glaze-toplevel-ctl" ] && install -m 0755 "$GLAZE_REPO/target/release/glaze-toplevel-ctl" "$INC/usr/local/bin/" || true
 cp -a "$GLAZE_REPO/themes" "$INC/usr/local/share/glaze/themes"
 cp -a "$GLAZE_REPO/assets" "$INC/usr/local/share/glaze/assets"
+# The lock screen's picture and avatar.
+install -Dm 0644 -t "$INC/usr/local/share/glaze/login" "$GLAZE_REPO/data/login/background.png" "$GLAZE_REPO/data/login/avatar.svg"
 cat > "$INC/usr/local/share/wayland-sessions/glaze.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application

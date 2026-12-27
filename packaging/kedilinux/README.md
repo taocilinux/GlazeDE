@@ -59,8 +59,9 @@ Cargo downloads crates during the build, so the build host needs network.
 - **Seat access** goes through libseat (`libseatd`), which talks to elogind.
 - **No Sway.** Kedi doesn't package it, so there is no fallback compositor. If the
   Glaze compositor fails, the session ends and you are back at the login screen.
-- **Screen lock.** Lock and sleep use Kedi's `swaylock`, started by the Glaze
-  compositor. The menu asks for it through `python3`.
+- **Screen lock.** Lock and sleep start Glaze's own lock screen, `glaze-lock-ui`,
+  which checks the password through PAM (`/etc/pam.d/glaze-lock`). Kedi's
+  `swaylock` is only the fallback. The menu asks for the lock through `python3`.
 - **Keyboard and X11 apps.** The package uses Kedi's `xkeyboard-config`
   layouts and `xorg-xwayland` for X11 applications.
 

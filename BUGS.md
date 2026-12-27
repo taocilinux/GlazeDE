@@ -24,6 +24,8 @@ Last reviewed 27 December 2026. Done means verified locally. Release status is t
 
 | Issue | Fix and checks |
 | --- | --- |
+| Any app could unlock the screen | The Glaze compositor accepted a second lock client while locked, and that client could unlock without a password. It refuses a second one now, and Smithay no longer unlocks on an invalid request. Reproduced with a raw Wayland client, then checked that it is refused. |
+| The lock screen was a blank colour | `swaylock` shows nothing until you type. Glaze has its own lock screen now, `glaze-lock-ui`, with the clock, the user and a password field in the login theme's look. It works in both profiles, and `swaylock` stays as the fallback. Tested in nested Glaze Core on Kedi with a wrong and a right password. |
 | Lock did nothing on KediLinux | The package didn't depend on `swaylock`. Added it, with `xdg-user-dirs` for the user folders and `python3` for the menu's Lock and Log out. |
 | Blank session without Sway | When the compositor failed, the session went on without a display. It ends now, and a crash in the last 10 minutes no longer stops the next login. Tested with stand-in components. |
 | `loginctl lock-session` did nothing in the Glaze compositor | It listens to the `Lock` signal of its logind session now. Tested on a private D-Bus, not yet on a real login. |

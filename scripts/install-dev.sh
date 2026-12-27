@@ -54,7 +54,7 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
-BINARIES=(glaze-shell glaze-settings glaze-files glaze-session glaze-service glaze-compositor glaze)
+BINARIES=(glaze-shell glaze-settings glaze-files glaze-session glaze-service glaze-compositor glaze-lock-ui glaze)
 
 owned_link() {
     [[ -L "$BINDIR/$1" ]] || return 1

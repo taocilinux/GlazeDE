@@ -1,0 +1,45 @@
+.TH GLAZE-LOCK-UI 1 "2026-12-27" "Glaze 0.2.1" "Glaze User Commands"
+.SH NAME
+glaze-lock-ui \- the Glaze lock screen
+.SH SYNOPSIS
+.B glaze-lock-ui
+.RB [ \-f ]
+.SH DESCRIPTION
+Locks the Wayland session it runs in and shows the clock, the user and a
+password field. The session unlocks once PAM accepts the password. The Glaze
+compositor starts it for Super+L, the Lock menu entry, sleep and
+.BR "loginctl lock-session" .
+.PP
+Return unlocks. Escape or Ctrl+U clears the field.
+.SH OPTIONS
+.TP
+.BR \-f ", " \-\-daemonize
+Return once the screen is locked.
+.TP
+.BR \-h ", " \-\-help
+Show a short help.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.SH EXIT STATUS
+0 once unlocked, or with
+.B \-f
+once locked. 1 when the screen could not be locked.
+.SH FILES
+.TP
+.I /etc/pam.d/glaze-lock
+The PAM service. Without it the lock screen uses
+.BR swaylock 's
+service, then
+.BR login 's.
+.TP
+.I ~/.config/glaze/config.toml
+A wallpaper set in
+.B desktop.wallpaper
+(JPEG or PNG) replaces the picture.
+.SH ENVIRONMENT
+.TP
+.B GLAZE_LOCKER
+A shell command the compositor runs instead of this program.
+.SH SEE ALSO
+.BR glaze-compositor (1)

@@ -58,6 +58,7 @@
             <Dependency>xorg-xwayland</Dependency>
             <Dependency>xdg-desktop-portal-gtk</Dependency>
             <Dependency>xdg-user-dirs</Dependency>
+            <Dependency>pam</Dependency>
             <Dependency>swaylock</Dependency>
             <Dependency>python3</Dependency>
             <Dependency>elogind-openrc</Dependency>
@@ -68,6 +69,7 @@
         </RuntimeDependencies>
         <Files>
             <Path fileType="executable">/usr/bin</Path>
+            <Path fileType="config">/etc/pam.d/glaze-lock</Path>
             <Path fileType="data">/usr/share/wayland-sessions</Path>
             <Path fileType="data">/usr/share/applications</Path>
             <Path fileType="data">/usr/share/glaze</Path>
@@ -86,7 +88,7 @@
         <Update release="5">
             <Date>2026-12-27</Date>
             <Version>0.2.1</Version>
-            <Comment>Update GlazeDE to 0.2.1: working screen lock, lock before sleep, user folders, no blank session after a compositor crash</Comment>
+            <Comment>Update GlazeDE to 0.2.1: Glaze lock screen, lock before sleep, user folders, no blank session after a compositor crash</Comment>
             <Name>Mandrusia</Name>
             <Email>143601569+Mandrusian@users.noreply.github.com</Email>
         </Update>

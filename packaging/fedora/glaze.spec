@@ -36,6 +36,7 @@ Requires:       gtk4
 Requires:       gtk4-layer-shell
 Requires:       paper-icon-theme
 Requires:       polkit
+Requires:       pam
 # The X11 session locks with xsecurelock, and with xss-lock before suspend.
 Recommends:     xsecurelock
 Recommends:     xss-lock
@@ -65,7 +66,11 @@ Requires(postun): desktop-file-utils
 install -Dpm0755 target/release/glaze-session     %{buildroot}%{_bindir}/glaze-session
 install -Dpm0755 target/release/glaze-service     %{buildroot}%{_bindir}/glaze-service
 install -Dpm0755 target/release/glaze-compositor  %{buildroot}%{_bindir}/glaze-compositor
-install -Dpm0755 target/release/glaze-x11         %{buildroot}%{_bindir}/glaze-x11
+install -Dpm0755 target/release/glaze-lock-ui     %{buildroot}%{_bindir}/glaze-lock-ui
+install -Dpm0644 packaging/pam/glaze-lock         %{buildroot}%{_sysconfdir}/pam.d/glaze-lock
+install -Dpm0755 target/release/glaze-x11         %{buildroot}%{_bindir}/glaze-lock-ui
+%config(noreplace) %{_sysconfdir}/pam.d/glaze-lock
+%{_bindir}/glaze-x11
 install -Dpm0755 target/release/glaze             %{buildroot}%{_bindir}/glaze
 install -Dpm0755 apps/glaze-files/target/release/glaze-files %{buildroot}%{_bindir}/glaze-files
 install -Dpm0644 apps/glaze-files/org.glaze.Files.desktop %{buildroot}%{_datadir}/applications/org.glaze.Files.desktop

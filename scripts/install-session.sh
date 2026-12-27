@@ -90,7 +90,7 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
     done <<EOF
 ${DATADIR}/wayland-sessions
 ${DATADIR}/glaze/themes
-${DATADIR}/glaze/assets
+${DATADIR}/glaze/assets ${DATADIR}/glaze/login
 ${DATADIR}/glaze
 ${DATADIR}/applications
 ${DATADIR}/man/man1
@@ -105,7 +105,7 @@ fi
 
 command -v install >/dev/null 2>&1 || die "'install' not found (coreutils)"
 
-BINARIES=(glaze-session glaze-service glaze-compositor glaze glaze-shell glaze-settings glaze-files)
+BINARIES=(glaze-session glaze-service glaze-compositor glaze-lock-ui glaze glaze-shell glaze-settings glaze-files)
 missing=()
 for name in "${BINARIES[@]}"; do
     case "$name" in
@@ -175,6 +175,11 @@ done
 # Helpers the shell, Sway and swayidle call by name.
 for helper in glaze-colour-scheme glaze-amoled glaze-lock glaze-snap; do
     install_file "$ROOT/packaging/taocilinux/bin/$helper" "$BINDIR/$helper" 0755
+done
+
+# The lock screen's picture and avatar, shared with the login theme.
+for art in background.png avatar.svg; do
+    install_file "$ROOT/data/login/$art" "$DATADIR/glaze/login/$art" 0644
 done
 
 # The Xorg session, when glaze-x11 was built (optional like the compositor).
