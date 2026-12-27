@@ -93,7 +93,6 @@ impl ThemeTokens {
         } else {
             "light"
         };
-        let flat = self.kind.is_flat();
         let effects = !opts.reduced_effects;
 
         let shadow_color = if effects {
@@ -111,26 +110,14 @@ impl ThemeTokens {
         let popover_sh = sh(&self.shadows.popover);
         let window_sh = sh(&self.shadows.window);
         let button_sh = sh(&self.shadows.button);
-        // Classic keeps a bevel (inset highlight) on raised controls.
-        let bevel = if flat {
-            String::new()
-        } else {
-            "inset 1px 1px 0 @glaze_highlight, inset -1px -1px 0 @glaze_border".into()
-        };
         // Clay "raised" is a hard 1 px paper edge under the button (Windows
         // 2000 structure, flat paper execution); "sunken" a faint inner top
         // edge. No blur anywhere.
-        let raised_sh = match (bevel.is_empty(), button_sh.as_str()) {
-            (true, "none") if effects => "0 1px 0 0 @glaze_border".to_string(),
-            (true, s) => s.to_string(),
-            (false, "none") => bevel.clone(),
-            (false, s) => format!("{bevel}, {s}"),
+        let raised_sh = match button_sh.as_str() {
+            "none" if effects => "0 1px 0 0 @glaze_border".to_string(),
+            s => s.to_string(),
         };
-        let sunken_sh = if flat {
-            "inset 0 1px 0 0 alpha(@glaze_ink, 0.10)".to_string()
-        } else {
-            "inset 1px 1px 0 @glaze_border, inset -1px -1px 0 @glaze_highlight".into()
-        };
+        let sunken_sh = "inset 0 1px 0 0 alpha(@glaze_ink, 0.10)";
         let panel_texture = match (&panel_texture, &opts.texture_url, effects) {
             (Some((url, tile)), _, true) => format!(
                 "url(\"{url}\");\n  background-size: {}px {}px",
@@ -226,7 +213,7 @@ impl ThemeTokens {
              .glaze-panel button.glaze-start-button.glaze-open {{ background-color: shade(@glaze_accent, 0.92); box-shadow: {sunken_sh}; }}\n\
              .glaze-start-label {{ font-family: {sf}; font-weight: {sw8}; font-size: {spx}; letter-spacing: -0.01em; \
              color: alpha(@glaze_accent_text, 0.92); }}\n{start_dark}",
-            start_dark = if self.scheme == ColorScheme::Dark && flat {
+            start_dark = if self.scheme == ColorScheme::Dark {
                 ".glaze-panel button.glaze-start-button { background-color: @glaze_accent_soft; \
                  box-shadow: inset 0 0 0 1px alpha(@glaze_accent, 0.55); }\n\
                  .glaze-panel button.glaze-start-button:hover { background-color: mix(@glaze_accent_soft, @glaze_accent, 0.25); }\n\
@@ -429,7 +416,7 @@ impl ThemeTokens {
              .glaze-popover checkbutton check:checked, .glaze-popover checkbutton radio:checked {{ background: @glaze_accent; border-color: @glaze_accent; }}\n",
             rl = mr,
             rs = (r - 1).max(0),
-            strip_dark = if self.scheme == ColorScheme::Dark && flat {
+            strip_dark = if self.scheme == ColorScheme::Dark {
                 ".glaze-menu-strip { background-color: @glaze_accent_soft; box-shadow: inset -1px 0 0 0 alpha(@glaze_accent, 0.45); }\n"
             } else {
                 ""
@@ -813,10 +800,6 @@ mod tests {
                 assert!(!css.contains("inset 1px 1px 0"), "Clay must not bevel");
             }
         }
-        // Classic is allowed (and expected) to blur and bevel.
-        let classic = ThemeTokens::for_kind(ThemeKind::Classic, ColorScheme::Light).to_gtk_css();
-        assert!(blur_radii(&classic).iter().any(|b| *b > 0.0));
-        assert!(classic.contains("inset 1px 1px 0"));
     }
 
     #[test]

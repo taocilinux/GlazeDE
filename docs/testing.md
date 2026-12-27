@@ -73,7 +73,7 @@ Host: Windows 11, `x86_64-pc-windows-msvc`, `rustc 1.99.0` / `cargo 1.99.0`.
 | Shell — start/stop, no orphan processes | Fedora x86_64 + Wayland | `scripts/run-nested.sh` then observe the nested Sway window | **NOT RUN HERE** | — |
 | Taskbar — real window state | Fedora x86_64 + Sway | `scripts/run-nested.sh` and open/close apps | **NOT RUN HERE** | — |
 | Input — mouse / keyboard / Escape | Fedora x86_64 + Wayland | manual, inside `scripts/run-nested.sh` | **NOT RUN HERE** | — |
-| Appearance — clay/classic, light/dark | Fedora x86_64 + GTK4 | token tests pass here; visual run needs GTK4 | **TOKENS PASS** here; visual **NOT RUN HERE** | 2026-11-11 |
+| Appearance — clay/celadon, light/dark | Fedora x86_64 + GTK4 | token tests pass here; visual run needs GTK4 | **TOKENS PASS** here; visual **NOT RUN HERE** | 2026-11-11 |
 | Fedora x86_64 — real run | Fedora x86_64 | see §3 | **NOT RUN HERE** | — |
 | Fedora aarch64 — real run | Fedora aarch64 (e.g. Asahi) | see §3 | **NOT RUN HERE** | — |
 

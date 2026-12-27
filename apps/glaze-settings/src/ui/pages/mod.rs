@@ -14,6 +14,7 @@ mod radios;
 pub mod startmenu;
 pub mod system;
 pub mod taskbar;
+pub mod themes;
 pub mod wallpaper;
 pub mod windows;
 
@@ -25,6 +26,7 @@ use crate::ui::App;
 pub fn build(app: &App, p: Page) -> gtk::Widget {
     match p {
         Page::Appearance => appearance::build(app),
+        Page::Themes => themes::build(app),
         Page::Wallpaper => wallpaper::build(app),
         Page::LockScreen => lock::build(app),
         Page::LoginScreen => login::build(app),

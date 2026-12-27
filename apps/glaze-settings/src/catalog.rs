@@ -34,6 +34,7 @@ impl Category {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
     Appearance,
+    Themes,
     Wallpaper,
     LockScreen,
     LoginScreen,
@@ -52,8 +53,9 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 16] = [
+    pub const ALL: [Page; 17] = [
         Page::Appearance,
+        Page::Themes,
         Page::Wallpaper,
         Page::LockScreen,
         Page::LoginScreen,
@@ -74,6 +76,7 @@ impl Page {
     pub const fn slug(self) -> &'static str {
         match self {
             Page::Appearance => "appearance",
+            Page::Themes => "themes",
             Page::Wallpaper => "wallpaper",
             Page::LockScreen => "lock-screen",
             Page::LoginScreen => "login-screen",
@@ -100,6 +103,7 @@ impl Page {
     pub const fn title(self) -> &'static str {
         match self {
             Page::Appearance => "Appearance",
+            Page::Themes => "Themes",
             Page::Wallpaper => "Wallpaper",
             Page::LockScreen => "Lock screen",
             Page::LoginScreen => "Login screen",
@@ -120,7 +124,8 @@ impl Page {
 
     pub const fn blurb(self) -> &'static str {
         match self {
-            Page::Appearance => "Theme, colour, shape, paper and type for every Glaze surface.",
+            Page::Appearance => "Light or dark, accent colour and a few basics.",
+            Page::Themes => "Add, remove and find themes.",
             Page::Wallpaper => "The picture on the desktop, per scheme and per monitor.",
             Page::LockScreen => "The picture, clock and colours you see while locked.",
             Page::LoginScreen => "Display manager and sign-in appearance.",
@@ -143,6 +148,7 @@ impl Page {
     pub const fn icon(self) -> &'static str {
         match self {
             Page::Appearance => "material/palette",
+            Page::Themes => "material/format-paint",
             Page::Wallpaper => "material/wallpaper",
             Page::LockScreen => "material/lock",
             Page::LoginScreen => "material/login",
@@ -164,6 +170,7 @@ impl Page {
     pub const fn category(self) -> Category {
         match self {
             Page::Appearance
+            | Page::Themes
             | Page::Wallpaper
             | Page::LockScreen
             | Page::LoginScreen
@@ -286,8 +293,8 @@ pub const STATIC: &[Entry] = &[
         "appearance.theme",
         Appearance,
         "Theme",
-        "Preset",
-        "terracotta grey gray orange green blue clay classic palette",
+        "Theme",
+        "preset terracotta orange green blue clay celadon palette",
         Shell,
     ),
     e(
@@ -300,17 +307,25 @@ pub const STATIC: &[Entry] = &[
     ),
     e(
         "appearance.theme_file",
-        Appearance,
-        "Theme",
+        Themes,
+        "Installed",
         "Save or import themes",
-        "export share custom theme file toml",
+        "export share custom theme file toml remove delete",
         Shell,
+    ),
+    e(
+        "themes.store",
+        Themes,
+        "Theme store",
+        "Get more themes",
+        "download install add browse online update",
+        Imm,
     ),
     e(
         "appearance.amoled",
         Appearance,
         "Theme",
-        "AMOLED black",
+        "OLED black",
         "amoled oled true black pure dark battery contrast night",
         Shell,
     ),
@@ -320,62 +335,6 @@ pub const STATIC: &[Entry] = &[
         "Colour",
         "Accent colour",
         "color terracotta highlight contrast picker",
-        Shell,
-    ),
-    e(
-        "theme.background",
-        Appearance,
-        "Customize theme",
-        "Background colour",
-        "color theme canvas",
-        Shell,
-    ),
-    e(
-        "theme.taskbar",
-        Appearance,
-        "Customize theme",
-        "Taskbar colour",
-        "color theme panel",
-        Shell,
-    ),
-    e(
-        "appearance.radius",
-        Appearance,
-        "Shape",
-        "Corner radius",
-        "rounded corners square roundness",
-        Shell,
-    ),
-    e(
-        "appearance.stroke_weight",
-        Appearance,
-        "Shape",
-        "Stroke weight",
-        "border line hairline outline thickness",
-        Shell,
-    ),
-    e(
-        "appearance.shadow_strength",
-        Appearance,
-        "Shape",
-        "Shadow strength",
-        "shadows elevation depth offset",
-        Shell,
-    ),
-    e(
-        "appearance.texture",
-        Appearance,
-        "Paper",
-        "Paper texture",
-        "grain fibre fiber laid none surface",
-        Shell,
-    ),
-    e(
-        "appearance.texture_intensity",
-        Appearance,
-        "Paper",
-        "Texture intensity",
-        "strength amount grain",
         Shell,
     ),
     e(
@@ -395,35 +354,11 @@ pub const STATIC: &[Entry] = &[
         Shell,
     ),
     e(
-        "fonts.ui",
-        Appearance,
-        "Fonts",
-        "Interface font",
-        "typeface family sans text font",
-        Shell,
-    ),
-    e(
-        "fonts.display",
-        Appearance,
-        "Fonts",
-        "Heading font",
-        "serif display clock title typeface",
-        Shell,
-    ),
-    e(
         "fonts.size",
         Appearance,
         "Fonts",
         "Text size",
         "font size points bigger smaller",
-        Shell,
-    ),
-    e(
-        "appearance.scale",
-        Appearance,
-        "Fonts",
-        "Interface scale",
-        "hidpi zoom size scaling",
         Shell,
     ),
     // Wallpaper

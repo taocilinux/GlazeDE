@@ -197,7 +197,7 @@ mod tests {
         let mut a = GlazeConfig::default();
         let mut b = GlazeConfig::default();
         b.panel.position = PanelPosition::Left;
-        b.appearance.theme = glaze_common::config::ThemeKind::Classic;
+        b.appearance.theme = glaze_common::config::ThemeKind::Celadon;
         a.panel.position = PanelPosition::Top;
         assert_eq!(layout(&a), layout(&b));
     }

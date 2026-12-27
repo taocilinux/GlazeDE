@@ -6,14 +6,14 @@
 //! flat cut-paper language: hairline warm strokes, small radii, no blur, no
 //! gradients, terracotta accent fills. Every colour is a `@glaze_*` role and
 //! every size, radius, stroke, font and duration comes from the tokens, so
-//! Clay/Classic, light/dark and user overrides all reach this window.
+//! Clay/Celadon, light/dark and user overrides all reach this window.
 //!
 //! Pointer states follow macOS: controls with an edge do not react to hover,
 //! only borderless toolbar buttons do. A press shows at once and fades out on
 //! release. Whatever is picked (sidebar row, menu item, search result) is a
 //! solid accent fill, which turns grey while the window is inactive.
 
-use glaze_design::{Color, ColorScheme, CssOptions, ThemeKind, ThemeTokens};
+use glaze_design::{Color, ColorScheme, CssOptions, ThemeTokens};
 
 /// Inputs that change the CSS besides the tokens.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,15 +24,8 @@ pub struct StyleInputs {
     pub reduced_effects: bool,
 }
 
-/// Opacity of the keyboard focus ring over the surface below it. Classic's
-/// blue on grey only just has the contrast at full strength.
-fn ring_alpha(kind: ThemeKind) -> f32 {
-    if kind == ThemeKind::Classic {
-        1.0
-    } else {
-        0.85
-    }
-}
+/// Opacity of the keyboard focus ring over the surface below it.
+const RING_ALPHA: f32 = 0.85;
 
 fn px(v: f64) -> String {
     let r = (v * 100.0).round() / 100.0;
@@ -106,7 +99,6 @@ pub fn css(t: &ThemeTokens, s: &StyleInputs) -> String {
     });
     let m = &t.metrics;
     let ty = &t.typography;
-    let classic = t.kind == ThemeKind::Classic;
     let scale = if s.reduced_motion {
         0.0
     } else {
@@ -137,18 +129,12 @@ pub fn css(t: &ThemeTokens, s: &StyleInputs) -> String {
     } else {
         "none".into()
     };
-    let raised = if classic {
-        "inset 1px 1px 0 @glaze_highlight, inset -1px -1px 0 @glaze_border".to_string()
-    } else if effects {
+    let raised = if effects {
         "0 1px 0 0 alpha(@glaze_border, 0.9)".to_string()
     } else {
         "none".to_string()
     };
-    let sunken = if classic {
-        "inset 1px 1px 0 @glaze_border, inset -1px -1px 0 @glaze_highlight".to_string()
-    } else {
-        "inset 0 1px 0 0 alpha(@glaze_ink, 0.10)".to_string()
-    };
+    let sunken = "inset 0 1px 0 0 alpha(@glaze_ink, 0.10)";
 
     // The picked segment has to lift off its track in both schemes.
     let pill = if t.scheme == ColorScheme::Dark {
@@ -486,22 +472,10 @@ text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-
         mono = t.typography.mono_stack(),
         // Wide and translucent like the macOS ring, and still 3:1 or more
         // on every surface (see the tests).
-        ring = format!("alpha(@glaze_focus, {})", ring_alpha(t.kind)),
-        track = if classic { sunken.as_str() } else { "none" },
+        ring = format!("alpha(@glaze_focus, {})", RING_ALPHA),
+        track = "none",
     ));
-    if classic {
-        // A selected row is filled with the accent here, so its icon takes the
-        // text colour.
-        let flat = if t.palette.accent_text.contrast_ratio(Color::rgb(0, 0, 0)) > 10.0 {
-            "brightness(0) invert(1)"
-        } else {
-            "brightness(0)"
-        };
-        out.push_str(&format!(
-            "window:not(:backdrop) list.fs-nav > row:selected .fs-page-icon, window:not(:backdrop) list.fs-results > row:selected .fs-page-icon {{ filter: {flat}; }}\n"
-        ));
-    }
-    if !classic {
+    {
         let g = Grounds::of(t);
         let (radius, inner, pill_r) = if r == 0 { (0, 0, 0) } else { (10, 6, 5) };
         // A pop-up button's two small arrows. GTK has no such icon of its own.
@@ -600,6 +574,13 @@ window.fs-dialog button:active {{ background-color: alpha(@glaze_ink, 0.20); box
     out.push_str(r#"
 .fs-window .fs-page .fs-card .fs-row .fs-schemes > button { padding: 4px; border: 0; background:none; box-shadow:none; color:@glaze_text_secondary; }
 .fs-schemes .fs-scheme-preview { border-radius: 7px; }
+.fs-window .fs-page flowbox.fs-themes { padding: 12px 10px 14px; }
+.fs-themes > flowboxchild { padding: 0; }
+.fs-window .fs-page button.fs-theme-pick, .fs-window .fs-page button.fs-theme-pick:hover, .fs-window .fs-page button.fs-theme-pick:active { padding: 0; border: 0; background: none; box-shadow: none; border-radius: 10px; }
+.fs-window .fs-page button.fs-swatch { background-origin: border-box; }
+.fs-theme-picture { border-radius: 10px; outline: 1px solid alpha(@glaze_ink, 0.14); outline-offset: -1px; }
+.fs-theme-pick:active .fs-theme-picture { opacity: 0.75; }
+.fs-theme-pick.fs-selected .fs-theme-picture { box-shadow: 0 0 0 2px @glaze_surface_raised, 0 0 0 4px @glaze_accent; }
 .fs-schemes button:active .fs-scheme-preview { opacity: 0.75; }
 .fs-schemes button:checked .fs-scheme-preview { box-shadow: 0 0 0 2px @glaze_surface_raised, 0 0 0 4px @glaze_accent; }
 .fs-schemes button:checked label { color:@glaze_text_primary; font-weight:600; }
@@ -610,6 +591,7 @@ window.fs-dialog button:active {{ background-color: alpha(@glaze_ink, 0.20); box
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glaze_design::ThemeKind;
 
     fn inputs() -> StyleInputs {
         StyleInputs {
@@ -668,7 +650,7 @@ mod tests {
                     assert!(r >= 4.5, "{name} text on {t}: {r:.2}");
                 }
                 for under in [p.canvas, p.panel, p.surface] {
-                    let ring = under.mix(p.focus, ring_alpha(k));
+                    let ring = under.mix(p.focus, RING_ALPHA);
                     let r = ring.contrast_ratio(under);
                     assert!(r >= 3.0, "{name} ring: {r:.2}");
                 }

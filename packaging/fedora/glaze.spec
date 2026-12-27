@@ -13,7 +13,7 @@
 Glaze (FedoraDE) is a native Fedora Wayland desktop environment: a Rust core and
 services, a GTK4 shell and settings app, and an optional managed-compositor
 session. This package installs the Glaze binaries, the application registry
-service, the opt-in `glaze-session` Wayland session entry, the Glaze Clay/Classic
+service, the opt-in `glaze-session` Wayland session entry, the Glaze Clay/Celadon
 themes and original assets. Installing it does not change your current desktop
 session; see `%{_docdir}/%{name}/README.fedora`.}
 
@@ -37,6 +37,7 @@ Requires:       gtk4-layer-shell
 Requires:       paper-icon-theme
 Requires:       polkit
 Requires:       pam
+Requires:       curl
 # The X11 session locks with xsecurelock, and with xss-lock before suspend.
 Recommends:     xsecurelock
 Recommends:     xss-lock

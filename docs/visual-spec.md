@@ -27,6 +27,9 @@ into a modern, restrained, claymorphic surface. Windows 2000 is a *structural
 reference*, never an asset source: no Microsoft artwork, icons, fonts or
 trademarks appear anywhere in Glaze.
 
+Glaze Classic has since moved to the theme store (`theme-store/`), its values
+below are kept as a record.
+
 One shell, two deliberate themes (`GLAZE.md` §3.2):
 
 | Theme | Role | Character |

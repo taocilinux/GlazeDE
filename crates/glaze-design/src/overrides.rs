@@ -12,7 +12,7 @@
 //! [meta]
 //! name = "Warm Clay"
 //! schema = 1
-//! base = "clay"            # clay | classic | celadon (optional)
+//! base = "clay"            # clay | celadon (optional)
 //!
 //! [palette.light]          # any ThemeRole key, "#rrggbb" or "#rrggbbaa"
 //! accent = "#c8643f"
@@ -178,7 +178,7 @@ impl ThemeOverrides {
                 },
                 "base" => match v.as_str().and_then(ThemeKind::parse) {
                     Some(kind) => self.base = Some(kind),
-                    None => issues.push(Issue::error(path, "must be \"clay\", \"classic\" or \"celadon\"")),
+                    None => issues.push(Issue::error(path, "must be \"clay\" or \"celadon\"")),
                 },
                 "schema" => match v.as_integer() {
                     Some(n) if n <= THEME_SCHEMA => {}
@@ -665,8 +665,8 @@ popover = { x = 2, y = 2, blur = 4 }
         assert!(applied.iter().any(|i| i.path == "shadow.popover.blur"));
         assert_eq!(t.shadows.popover.blur, 0);
         assert_eq!(t.metrics.panel_height, 40, "invalid value left default");
-        // Classic keeps the blur.
-        let mut c = ThemeTokens::for_kind(ThemeKind::Classic, ColorScheme::Light);
+        // Celadon keeps the blur.
+        let mut c = ThemeTokens::for_kind(ThemeKind::Celadon, ColorScheme::Light);
         o.apply(&mut c);
         assert_eq!(c.shadows.popover.blur, 4);
     }

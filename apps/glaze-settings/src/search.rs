@@ -110,7 +110,6 @@ mod tests {
         assert!(ids("color").contains(&"appearance.accent"));
         assert!(ids("dark").contains(&"appearance.scheme"));
         assert!(ids("hidpi").contains(&"displays.scale"));
-        assert!(ids("hidpi").contains(&"appearance.scale"));
         assert!(ids("alt tab").contains(&"keys.cycle-windows"));
         let tiling = ids("tiling");
         assert!(tiling.contains(&"windows.default_layout"));

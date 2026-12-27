@@ -13,10 +13,10 @@ pub enum ThemeKind {
     /// Flat cut paper with hairline ink strokes. The default.
     #[default]
     Clay,
-    /// Heritage Windows-2000-inspired token set on the same layout.
-    Classic,
     /// Celadon glaze on near-black: Glaze's own look, the default on every
-    /// distribution except Taoci. Dark only for now.
+    /// distribution except Taoci. Configs that still name the removed Classic
+    /// theme load this one.
+    #[serde(alias = "classic")]
     Celadon,
 }
 
@@ -25,7 +25,6 @@ impl ThemeKind {
     pub const fn slug(self) -> &'static str {
         match self {
             ThemeKind::Clay => "clay",
-            ThemeKind::Classic => "classic",
             ThemeKind::Celadon => "celadon",
         }
     }
@@ -34,28 +33,21 @@ impl ThemeKind {
     pub const fn label(self) -> &'static str {
         match self {
             ThemeKind::Clay => "Glaze Clay",
-            ThemeKind::Classic => "Glaze Classic",
             ThemeKind::Celadon => "Glaze Celadon",
         }
     }
 
-    /// Parse from a slug (`clay` / `classic` / `celadon`), case-insensitively.
+    /// Parse from a slug (`clay` / `celadon`), case-insensitively.
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "clay" | "glaze-clay" | "glaze_clay" => Some(ThemeKind::Clay),
-            "classic" | "glaze-classic" | "glaze_classic" => Some(ThemeKind::Classic),
-            "celadon" | "glaze-celadon" | "glaze_celadon" => Some(ThemeKind::Celadon),
+            "celadon" | "glaze-celadon" | "glaze_celadon" | "classic" => Some(ThemeKind::Celadon),
             _ => None,
         }
     }
 
-    /// Flat surfaces with hairline edges (everything but the bevelled Classic).
-    pub const fn is_flat(self) -> bool {
-        !matches!(self, ThemeKind::Classic)
-    }
-
     /// Every theme, in preference order.
-    pub const ALL: [ThemeKind; 3] = [ThemeKind::Clay, ThemeKind::Classic, ThemeKind::Celadon];
+    pub const ALL: [ThemeKind; 2] = [ThemeKind::Clay, ThemeKind::Celadon];
 }
 
 /// Light/dark colour scheme. Dark is a deliberate palette, not an inversion.

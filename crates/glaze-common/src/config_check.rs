@@ -702,7 +702,7 @@ x = 1
     fn load_order_defaults_then_theme_file_then_user() {
         let theme = r##"
 [meta]
-base = "classic"
+base = "celadon"
 [palette]
 accent = "#225588"
 [metrics]
@@ -712,7 +712,7 @@ panel_height = 38
         let mut c = GlazeConfig::default();
         let (t, i) = resolve_tokens(&c, Some(theme));
         assert!(i.is_empty(), "{i:?}");
-        assert_eq!(t.kind, ThemeKind::Classic, "theme file base wins");
+        assert_eq!(t.kind, ThemeKind::Celadon, "theme file base wins");
         assert_eq!(t.metrics.control_radius, 3);
         assert_eq!(t.metrics.panel_height, 38);
         let mut user = toml::Table::new();

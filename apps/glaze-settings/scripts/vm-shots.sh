@@ -5,7 +5,7 @@
 # the user's settings are not read or written.
 #
 # Usage: apps/glaze-settings/scripts/vm-shots.sh OUTDIR [VARIANT...]
-#   VARIANT: light (default) | dark | classic | classic-dark
+#   VARIANT: light (default) | dark
 # Env: BIN (default: the release build), PAGES (space-separated slugs),
 #      EXTRA_ARGS (passed to every launch, e.g. "--search clock").
 set -uo pipefail
@@ -41,8 +41,6 @@ for v in "${VARIANTS[@]}"; do
     case "$v" in
         light) theme=clay scheme=light ;;
         dark) theme=clay scheme=dark ;;
-        classic) theme=classic scheme=light ;;
-        classic-dark) theme=classic scheme=dark ;;
         *) echo "unknown variant $v" >&2; exit 2 ;;
     esac
     printf '[appearance]\ntheme = "%s"\nscheme = "%s"\n' "$theme" "$scheme" >"$CFG/glaze/config.toml"

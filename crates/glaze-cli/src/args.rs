@@ -303,7 +303,7 @@ pub fn parse_config_set(key: &str, value: &str) -> Result<(ConfigKey, ConfigValu
     let v = match k {
         ConfigKey::Theme => ConfigValue::Theme(
             ThemeKind::parse(value)
-                .ok_or_else(|| invalid(key, value, "expected 'clay' or 'classic'"))?,
+                .ok_or_else(|| invalid(key, value, "expected 'clay' or 'celadon'"))?,
         ),
         ConfigKey::Scheme => ConfigValue::Scheme(
             ColorScheme::parse(value)
@@ -553,10 +553,10 @@ mod tests {
     #[test]
     fn config_set_all_keys() {
         assert_eq!(
-            p(&["config", "set", "appearance.theme", "classic"]).unwrap(),
+            p(&["config", "set", "appearance.theme", "celadon"]).unwrap(),
             Command::ConfigSet {
                 key: ConfigKey::Theme,
-                value: ConfigValue::Theme(ThemeKind::Classic)
+                value: ConfigValue::Theme(ThemeKind::Celadon)
             }
         );
         assert_eq!(

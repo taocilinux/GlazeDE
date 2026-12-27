@@ -1,6 +1,6 @@
 # Glaze theme files (`themes/`)
 
-The tokens live in `crates/glaze-design` (`theme.rs` = built-in Clay/Classic
+The tokens live in `crates/glaze-design` (`theme.rs` = built-in Clay/Celadon
 light/dark values, `css.rs` = GTK CSS, `overrides.rs` = this file format).
 The files here are **real, runtime-read theme files** (design system v2):
 `scripts/install-session.sh` installs them to `~/.local/share/glaze/themes/`
@@ -9,12 +9,12 @@ and the shell loads the one named by `appearance.theme_file`.
 | File | What it is |
 |---|---|
 | `clay.toml` | Glaze Clay written out as a theme (the default values). |
-| `classic.toml` | Glaze Classic (base = classic). |
 | `ember.toml` | Orange, with a burnt-orange accent and thicker borders. |
 | `fern.toml` | Green, with sage surfaces and a green accent in both colour schemes. |
 | `tide.toml` | Blue, with cool blue surfaces and a blue accent in both colour schemes. |
 
-Shipped and imported themes appear together in Settings → Appearance.
+Shipped and added themes appear together in Settings → Themes. Classic is in the
+theme store, see `theme-store/`.
 
 ## Load order
 

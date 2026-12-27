@@ -5,7 +5,7 @@ libadwaita. Its structure follows the Windows 2000 Control Panel: categories in 
 sidebar and one page per area. The finish follows macOS System Settings: a
 full-height sidebar with Material icons in the accent colour, the page title in the title bar,
 flat groups without outlines, and pop-up buttons for three or more choices.
-Classic keeps its bevels. The CSS comes from the same `glaze-design` tokens as the shell,
+The CSS comes from the same `glaze-design` tokens as the shell,
 so the window is its own live preview.
 
 Owner: agent D. Schema requests for the shell and compositor:
@@ -61,21 +61,24 @@ To check the backend without changing the machine's Wi-Fi, run the integration t
 cargo test --locked --manifest-path crates/glaze-radios/Cargo.toml standalone_iwd_round_trip -- --ignored
 ```
 
-## Edit a theme
+## Appearance and themes
 
-In **Appearance → Preset**, choose Glaze Clay, Classic, Fern, Tide or Ember.
-Switching presets clears custom colours and keeps your colour scheme.
-You can then choose an accent swatch. Open **Advanced** for the
-theme library, custom accent, background and taskbar colours. The window
-control position selector moves the buttons in Glaze Settings only.
-Use **Advanced → Shape** to set the exact corner radius. Changes apply as you make them. Background and taskbar
-colours are saved for the current light or dark scheme. The desktop preview transitions as colours change and respects reduced motion. A reset button restores
-the selected theme’s colour for that control. The pickers keep the current
-colour when a new background or taskbar colour would make text hard to read.
-OLED black takes priority over a theme’s dark background and taskbar colours.
+**Appearance** has the basics: light, dark or automatic, the accent colour, icon
+style, text size, rounded corners, OLED black and reduced effects. The first
+accent dot is the theme's own colour, the last one opens the colour picker.
+Fonts, paper texture and the colour of each part come from the theme, and can
+still be set in `config.toml`.
 
-**Save as theme…** adds the current look to the gallery under a name you choose.
-Use **Export file…** in the same dialog to share it as a TOML file. Choosing a different theme restores that theme’s colours. Undo brings your edits back.
+**Themes** shows the installed themes and the theme store. Click a picture to use
+that theme, which also clears an accent or corner radius set on top of the old
+one, and Undo brings them back. **Add from file…** imports a TOML theme, **Save
+current look…** keeps or exports what you have now, and **Remove** deletes a
+theme you added.
+
+The store is one JSON file on `themes.glaze.mandrusia.com`, fetched with `curl`
+when the page opens and kept in `~/.cache/glaze/theme-store.json` for offline
+use. A theme with an error in it is not shown. The file is not signed yet, HTTPS
+and the theme checks are the only protection.
 
 ## Window controls (Sway)
 

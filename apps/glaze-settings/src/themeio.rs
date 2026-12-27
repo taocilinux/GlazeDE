@@ -43,16 +43,16 @@ fn table_at<'a>(t: &'a mut toml::Table, key: &str) -> &'a mut toml::Table {
     }
 }
 
-/// Replace colour edits when the user selects a different theme.
-pub fn clear_colour_overrides(changes: &mut Vec<Change>) {
-    changes.push(Change::Remove(Doc::Main, "appearance.accent".into()));
-    for suffix in ["", ".light", ".dark"] {
-        for role in ["canvas", "panel", "accent", "accent_text"] {
-            changes.push(Change::Remove(
-                Doc::Main,
-                format!("appearance.overrides.palette{suffix}.{role}"),
-            ));
-        }
+/// Drop look settings made on top of the old theme when a new one is picked.
+pub fn clear_look(changes: &mut Vec<Change>) {
+    for key in [
+        "accent",
+        "radius",
+        "stroke_weight",
+        "shadow_strength",
+        "overrides",
+    ] {
+        changes.push(Change::Remove(Doc::Main, format!("appearance.{key}")));
     }
 }
 
@@ -102,7 +102,7 @@ pub fn export(cfg: &GlazeConfig, name: &str, theme_file_src: Option<&str>) -> St
     meta.insert("base".into(), Value::String(base.slug().to_string()));
 
     // Stable, readable section order: meta first.
-    let mut out = String::from("# Glaze theme file, exported by glaze-settings.\n# Import it in Settings > Appearance, or copy it to ~/.config/glaze/themes/.\n\n");
+    let mut out = String::from("# Glaze theme file, exported by glaze-settings.\n# Add it in Settings > Themes, or copy it to ~/.config/glaze/themes/.\n\n");
     let mut ordered = toml::Table::new();
     for key in ["meta", "palette", "metrics", "typography", "shadow"] {
         if let Some(v) = doc.remove(key) {
@@ -262,12 +262,12 @@ mod tests {
     fn export_keeps_the_active_theme_file() {
         let cfg = GlazeConfig::default();
         let src =
-            "[meta]\nname = \"Old\"\nbase = \"classic\"\n[palette.dark]\nborder = \"#444444\"\n";
+            "[meta]\nname = \"Old\"\nbase = \"celadon\"\n[palette.dark]\nborder = \"#444444\"\n";
         let text = export(&cfg, "New", Some(src));
         let (o, issues) = ThemeOverrides::from_toml_str(&text);
         assert!(issues.is_empty(), "{issues:?}");
         assert_eq!(o.name.as_deref(), Some("New"));
-        assert_eq!(o.base, Some(glaze_design::ThemeKind::Classic));
+        assert_eq!(o.base, Some(glaze_design::ThemeKind::Celadon));
         assert!(o.palette_dark.contains_key("border"));
     }
 

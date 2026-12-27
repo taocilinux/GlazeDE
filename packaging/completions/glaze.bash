@@ -21,7 +21,7 @@ panel.show_seconds launcher.pinned" -- "${COMP_WORDS[COMP_CWORD]}"))
 _glaze_config_values() {
     local key="${COMP_WORDS[COMP_CWORD-1]}"
     case "$key" in
-        appearance.theme)   COMPREPLY=($(compgen -W "clay classic" -- "${COMP_WORDS[COMP_CWORD]}")) ;;
+        appearance.theme)   COMPREPLY=($(compgen -W "clay celadon" -- "${COMP_WORDS[COMP_CWORD]}")) ;;
         appearance.scheme)  COMPREPLY=($(compgen -W "light dark" -- "${COMP_WORDS[COMP_CWORD]}")) ;;
         panel.position)     COMPREPLY=($(compgen -W "top bottom left right" -- "${COMP_WORDS[COMP_CWORD]}")) ;;
         appearance.reduced_motion|panel.clock_24h|panel.show_seconds)

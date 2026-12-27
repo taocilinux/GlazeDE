@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn build_status_maps_config_and_summary_faithfully() {
         let mut cfg = GlazeConfig::default();
-        cfg.appearance.theme = ThemeKind::Classic;
+        cfg.appearance.theme = ThemeKind::Celadon;
         cfg.appearance.scheme = ColorScheme::Dark;
         let summary = BackendSummary {
             name: "sway".into(),
@@ -206,7 +206,7 @@ mod tests {
         };
         let status = build_status(&cfg, 42, &summary);
         assert_eq!(status.version, crate::VERSION);
-        assert_eq!(status.theme, "classic");
+        assert_eq!(status.theme, "celadon");
         assert_eq!(status.scheme, "dark");
         assert_eq!(status.compositor_backend, "sway");
         assert_eq!(status.app_count, 42);

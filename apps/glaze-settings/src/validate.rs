@@ -4,32 +4,7 @@
 use glaze_common::config::GlazeConfig;
 use glaze_common::config_check;
 use glaze_design::overrides::contrast_issues;
-use glaze_design::{Color, ColorScheme, Palette, ThemeKind};
-
-pub fn readable_background(palette: &Palette, background: Color) -> bool {
-    palette.text_primary.contrast_ratio(background) >= 4.5
-        && palette.text_secondary.contrast_ratio(background) >= 4.5
-        && palette.ink.contrast_ratio(background) >= 3.0
-}
-
-/// Normalise a user-typed colour to `#rrggbb` (alpha is not allowed for an
-/// accent).
-pub fn accent_hex(input: &str) -> Result<String, String> {
-    let s = input.trim();
-    if s.is_empty() {
-        return Err("type a colour such as #d97757".into());
-    }
-    let with_hash = if s.starts_with('#') {
-        s.to_string()
-    } else {
-        format!("#{s}")
-    };
-    let c = Color::from_hex(&with_hash).map_err(|e| format!("not a colour: {e}"))?;
-    if c.a != 255 {
-        return Err("the accent must be opaque (no alpha)".into());
-    }
-    Ok(c.to_rgb().to_hex())
-}
+use glaze_design::ColorScheme;
 
 /// Contrast warnings for an accent in the user's current theme and in the
 /// other scheme (an accent is shared by light and dark).
@@ -207,65 +182,10 @@ pub fn int_in(s: &str, lo: i64, hi: i64) -> Result<i64, String> {
     Ok(v)
 }
 
-/// Font family entered by the user (must not break the CSS it lands in).
-pub fn font_family(s: &str) -> Result<String, String> {
-    let t = s.trim();
-    if t.is_empty() {
-        return Err("choose a font".into());
-    }
-    if !glaze_design::overrides::font_family_is_safe(t) {
-        return Err("font names cannot contain ; { } \\ or line breaks".into());
-    }
-    Ok(t.to_string())
-}
-
-/// Quote a single family name for a CSS family list, keeping the theme's
-/// fallbacks behind it.
-pub fn family_list(primary: &str, kind: ThemeKind, display: bool) -> String {
-    let fallback = match (kind, display) {
-        (ThemeKind::Clay, true) => "\"Noto Serif\", \"DejaVu Serif\"",
-        (ThemeKind::Clay, false) | (ThemeKind::Celadon, _) => "\"Noto Sans\", \"Cantarell\"",
-        (ThemeKind::Classic, _) => "\"DejaVu Sans\", \"Noto Sans\"",
-    };
-    format!("\"{}\", {fallback}", primary.replace('"', ""))
-}
-
-/// The first family of a CSS family list, unquoted.
-pub fn first_family(list: &str) -> String {
-    list.split(',')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .trim_matches('"')
-        .trim_matches('\'')
-        .to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn editable_backgrounds_keep_text_and_icons_readable() {
-        use glaze_design::ThemeTokens;
-
-        for scheme in [ColorScheme::Light, ColorScheme::Dark] {
-            let palette = ThemeTokens::for_kind(ThemeKind::Clay, scheme).palette;
-            assert!(readable_background(&palette, palette.canvas));
-            assert!(readable_background(&palette, palette.panel));
-            assert!(!readable_background(&palette, palette.text_primary));
-        }
-    }
-
-    #[test]
-    fn accent_hex_normalises_and_rejects() {
-        assert_eq!(accent_hex("D97757").unwrap(), "#d97757");
-        assert_eq!(accent_hex(" #abc ").unwrap(), "#aabbcc");
-        assert!(accent_hex("").is_err());
-        assert!(accent_hex("#12").is_err());
-        assert!(accent_hex("#d9775780").unwrap_err().contains("opaque"));
-        assert!(accent_hex("tomato").is_err());
-    }
+    use glaze_design::ThemeKind;
 
     #[test]
     fn brand_accent_has_no_warnings_but_pale_accent_does() {
@@ -307,16 +227,9 @@ mod tests {
     }
 
     #[test]
-    fn numbers_and_fonts() {
+    fn numbers() {
         assert_eq!(int_in("40", 24, 96).unwrap(), 40);
         assert!(int_in("200", 24, 96).unwrap_err().contains("outside"));
         assert!(int_in("x", 24, 96).is_err());
-        assert!(font_family("Noto Serif").is_ok());
-        assert!(font_family("a; color: red").is_err());
-        assert_eq!(first_family("\"Inter\", \"Noto Sans\""), "Inter");
-        assert_eq!(
-            family_list("Noto Serif", ThemeKind::Clay, true),
-            "\"Noto Serif\", \"Noto Serif\", \"DejaVu Serif\""
-        );
     }
 }

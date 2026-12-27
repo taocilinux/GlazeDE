@@ -29,6 +29,7 @@ mod store;
 mod style;
 mod swaywin;
 mod sysinfo;
+mod theme_store;
 mod themeio;
 mod validate;
 

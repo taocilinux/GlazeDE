@@ -274,7 +274,7 @@ mod tests {
     fn audit_covers_every_theme_and_required_pair() {
         let report = audit_all_themes();
         let expected = ThemeKind::ALL.len() * ColorScheme::ALL.len() * REQUIRED_PAIRS.len();
-        assert_eq!(expected, 66, "11 pairs x 6 theme/scheme combinations");
+        assert_eq!(expected, 44, "11 pairs x 4 theme/scheme combinations");
         assert_eq!(report.checks.len(), expected);
         assert_eq!(report.passed() + report.failures, report.checks.len());
     }
@@ -345,7 +345,7 @@ mod tests {
         assert_eq!(rows, report.checks.len());
         assert!(text.contains("WCAG 2.2 AA"));
         // Header/summary must not be counted as rows.
-        assert!(text.contains("66 checks"));
+        assert!(text.contains("44 checks"));
     }
 
     #[test]

@@ -1173,8 +1173,9 @@ mod tests {
 
     #[test]
     fn partial_toml_keeps_other_defaults() {
+        // The removed Classic theme still loads, as Celadon.
         let c = GlazeConfig::from_toml_str("[appearance]\ntheme = \"classic\"\n").unwrap();
-        assert_eq!(c.appearance.theme, ThemeKind::Classic);
+        assert_eq!(c.appearance.theme, ThemeKind::Celadon);
         assert_eq!(c.appearance.scheme, DefaultLook::current().scheme);
         assert_eq!(c.panel.position, PanelPosition::Bottom);
     }
@@ -1182,7 +1183,7 @@ mod tests {
     #[test]
     fn round_trips_through_toml() {
         let mut c = GlazeConfig::default();
-        c.appearance.theme = ThemeKind::Classic;
+        c.appearance.theme = ThemeKind::Celadon;
         c.appearance.scheme = ColorScheme::Dark;
         c.panel.clock_24h = false;
         c.launcher.pinned = vec!["org.mozilla.firefox".into(), "glaze-settings".into()];

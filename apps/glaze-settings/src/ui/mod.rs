@@ -17,7 +17,7 @@ use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 
 use glaze_common::config::{GlazeConfig, MotionStyle};
-use glaze_design::{ColorScheme, Palette, ThemeTokens};
+use glaze_design::{ColorScheme, ThemeTokens};
 
 use crate::catalog::{self, Category, Page};
 use crate::cli::Options;
@@ -79,7 +79,6 @@ pub struct AppInner {
     icons: RefCell<Vec<ThemedIcon>>,
     /// Redraw hooks for previews that paint with the tokens.
     pub previews: RefCell<Vec<glib::WeakRef<gtk::DrawingArea>>>,
-    pub preview_from: Cell<Option<Palette>>,
     /// Callbacks run after any successful change (keep previews in sync).
     pub on_change: RefCell<Vec<ChangeHook>>,
     pub thumbs: RefCell<HashMap<String, gdk::Texture>>,
@@ -372,7 +371,6 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
         icons: RefCell::new(Vec::new()),
         icon_cache: RefCell::new(HashMap::new()),
         previews: RefCell::new(Vec::new()),
-        preview_from: Cell::new(None),
         on_change: RefCell::new(Vec::new()),
         thumbs: RefCell::new(HashMap::new()),
         thumb_queue: RefCell::default(),
@@ -774,10 +772,6 @@ impl AppInner {
 
     pub fn extra(&self, path: &str) -> Option<toml::Value> {
         self.store.borrow().get(Doc::Extra, path)
-    }
-
-    pub fn main_value(&self, path: &str) -> Option<toml::Value> {
-        self.store.borrow().get(Doc::Main, path)
     }
 
     pub fn tokens(&self) -> ThemeTokens {

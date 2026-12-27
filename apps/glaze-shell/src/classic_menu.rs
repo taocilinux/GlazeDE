@@ -280,9 +280,7 @@ fn brand_strip(ctx: &Ctx) -> gtk4::Widget {
     strip.add_css_class("glaze-menu-strip");
     strip.set_size_request(30, -1);
     strip.set_vexpand(true);
-    let dark_clay =
-        ctx.tokens.scheme == glaze_design::kinds::ColorScheme::Dark && ctx.tokens.kind.is_flat();
-    let fg = if dark_clay {
+    let fg = if ctx.tokens.scheme == glaze_design::kinds::ColorScheme::Dark {
         ctx.tokens.palette.accent_soft_text
     } else {
         ctx.tokens.palette.accent_text

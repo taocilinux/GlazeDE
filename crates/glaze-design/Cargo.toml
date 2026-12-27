@@ -1,6 +1,6 @@
 [package]
 name = "glaze-design"
-description = "Glaze design system v2: tokens (Clay/Classic), theme files, GTK CSS, paper textures, motion maths."
+description = "Glaze design system v2: tokens (Clay/Celadon), theme files, GTK CSS, paper textures, motion maths."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

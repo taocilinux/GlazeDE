@@ -45,7 +45,7 @@ OPTIONS:
     -V, --version    Show the version
 
 CONFIG KEYS:
-    appearance.theme           clay | classic
+    appearance.theme           clay | celadon
     appearance.scheme          light | dark
     appearance.reduced_motion  true | false
     panel.position             top | bottom | left | right

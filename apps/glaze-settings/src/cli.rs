@@ -404,7 +404,7 @@ pub(crate) fn install_theme(
         "appearance.theme_file".into(),
         spec.into(),
     )];
-    themeio::clear_colour_overrides(&mut changes);
+    themeio::clear_look(&mut changes);
     s.apply(changes, &format!("Import theme \"{}\"", checked.name), true)?;
     Ok(dest)
 }

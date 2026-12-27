@@ -1,9 +1,8 @@
 //! Design tokens: the single source of truth for Glaze's visual language.
 //!
-//! Three token families (`docs/decisions.md` Q7): **Glaze Clay** (default, flat
-//! cut paper, hairline warm strokes, terracotta accent) and **Glaze Classic**
-//! (Windows 2000 heritage, square, bevelled), and **Glaze Celadon** (green
-//! glaze on near-black, the default off Taoci). All share one [`ThemeTokens`]
+//! Two token families: **Glaze Clay** (flat cut paper, hairline warm strokes,
+//! terracotta accent, the default on Taoci) and **Glaze Celadon** (green glaze
+//! on near-black, the default everywhere else). All share one [`ThemeTokens`]
 //! structure so every Glaze surface renders from the same values. Every token
 //! can be overridden from a theme file or the user config
 //! ([`crate::overrides`]); the GTK CSS emitter lives in [`crate::css`].
@@ -384,56 +383,6 @@ fn clay_dark() -> Palette {
     }
 }
 
-fn classic_light() -> Palette {
-    Palette {
-        canvas: Color::rgb(0xD4, 0xD0, 0xC8),
-        surface: Color::rgb(0xD4, 0xD0, 0xC8),
-        surface_raised: Color::rgb(0xEF, 0xED, 0xE8),
-        surface_sunken: Color::rgb(0xBF, 0xBB, 0xB2),
-        border: Color::rgb(0x80, 0x80, 0x80),
-        control_border: Color::rgb(0x80, 0x80, 0x80),
-        text_primary: Color::rgb(0x00, 0x00, 0x00),
-        text_secondary: Color::rgb(0x40, 0x40, 0x40),
-        accent: Color::rgb(0x0A, 0x24, 0x6A),
-        accent_text: Color::rgb(0xFF, 0xFF, 0xFF),
-        focus: Color::rgb(0x31, 0x6A, 0xC5),
-        danger: Color::rgb(0xA8, 0x00, 0x00),
-        success: Color::rgb(0x00, 0x64, 0x00),
-        warning: Color::rgb(0x80, 0x60, 0x00),
-        shadow: Color::rgba(0x00, 0x00, 0x00, 0x3C),
-        highlight: Color::rgba(0xFF, 0xFF, 0xFF, 0xE6),
-        panel: Color::rgb(0xD4, 0xD0, 0xC8),
-        ink: Color::rgb(0x00, 0x00, 0x00),
-        accent_soft: Color::rgb(0xC6, 0xCF, 0xE4),
-        accent_soft_text: Color::rgb(0x0A, 0x24, 0x6A),
-    }
-}
-
-fn classic_dark() -> Palette {
-    Palette {
-        canvas: Color::rgb(0x2B, 0x2B, 0x2B),
-        surface: Color::rgb(0x33, 0x33, 0x33),
-        surface_raised: Color::rgb(0x3D, 0x3D, 0x3D),
-        surface_sunken: Color::rgb(0x20, 0x20, 0x20),
-        border: Color::rgb(0x6E, 0x6E, 0x6E),
-        control_border: Color::rgb(0x6E, 0x6E, 0x6E),
-        text_primary: Color::rgb(0xE6, 0xE6, 0xE6),
-        text_secondary: Color::rgb(0xA8, 0xA8, 0xA8),
-        accent: Color::rgb(0x3B, 0x5B, 0xA5),
-        accent_text: Color::rgb(0xFF, 0xFF, 0xFF),
-        focus: Color::rgb(0x6C, 0x8F, 0xD6),
-        danger: Color::rgb(0xF0, 0x9A, 0x9A),
-        success: Color::rgb(0x6F, 0xCF, 0x6F),
-        warning: Color::rgb(0xE0, 0xC0, 0x70),
-        shadow: Color::rgba(0x00, 0x00, 0x00, 0x60),
-        highlight: Color::rgba(0xFF, 0xFF, 0xFF, 0x28),
-        panel: Color::rgb(0x33, 0x33, 0x33),
-        ink: Color::rgb(0xE6, 0xE6, 0xE6),
-        accent_soft: Color::rgb(0x2A, 0x38, 0x5C),
-        accent_soft_text: Color::rgb(0xDC, 0xE4, 0xF8),
-    }
-}
-
 fn celadon_light() -> Palette {
     // The logo turned around: cream clay sheets with the tile's deeper green
     // as the glaze. The accent is for fills, links use the darker `focus`.
@@ -523,31 +472,6 @@ impl ThemeMetrics {
         }
     }
 
-    /// Classic metrics: square, bevelled, a touch tighter.
-    pub fn classic() -> Self {
-        ThemeMetrics {
-            panel_height: 36,
-            control_radius: 2,
-            menu_radius: 2,
-            window_radius: 2,
-            overlay_radius: 2,
-            control_height: 28,
-            touch_target: 48,
-            panel_padding: 4,
-            spacing: 4,
-            font_size_pt: 9.0,
-            motion_micro_ms: 90,
-            motion_menu_ms: 120,
-            motion_workspace_ms: 180,
-            stroke_width: 1.0,
-            icon_stroke: 1.25,
-            icon_size: 18,
-            task_button_width: 150,
-            task_icon_width: 36,
-            underline_height: 0,
-        }
-    }
-
     /// Scale all absolute pixel metrics (for HiDPI when toolkit scaling is off).
     pub fn scaled(&self, factor: f64) -> Self {
         let f = factor.max(0.5);
@@ -589,20 +513,6 @@ impl Typography {
         }
     }
 
-    pub fn classic() -> Self {
-        Typography {
-            ui_family: "\"DejaVu Sans\", \"Noto Sans\"".into(),
-            display_family: "\"DejaVu Sans\", \"Noto Sans\"".into(),
-            mono_family: "\"DejaVu Sans Mono\", \"Noto Sans Mono\"".into(),
-            clock_size_pt: 9.0,
-            small_size_pt: 7.0,
-            emphasis_weight: 700,
-            start_label_serif: false,
-            start_label_weight: 700,
-            start_label_px: 12.0,
-        }
-    }
-
     /// Clay's faces without the serif: Celadon is sans throughout.
     pub fn celadon() -> Self {
         let clay = Typography::clay();
@@ -621,9 +531,7 @@ impl Typography {
     pub fn display_stack(&self, kind: ThemeKind) -> String {
         match kind {
             ThemeKind::Clay => format!("{}, serif", self.display_family),
-            ThemeKind::Classic | ThemeKind::Celadon => {
-                format!("{}, sans-serif", self.display_family)
-            }
+            ThemeKind::Celadon => format!("{}, sans-serif", self.display_family),
         }
     }
 
@@ -651,25 +559,6 @@ impl Shadows {
             },
         }
     }
-
-    pub fn classic() -> Self {
-        Shadows {
-            strength: 1.0,
-            button: Shadow::NONE,
-            popover: Shadow {
-                x: 1,
-                y: 2,
-                blur: 3,
-                spread: 0,
-            },
-            window: Shadow {
-                x: 2,
-                y: 3,
-                blur: 6,
-                spread: 0,
-            },
-        }
-    }
 }
 
 impl ThemeTokens {
@@ -678,18 +567,11 @@ impl ThemeTokens {
         let palette = match (kind, scheme) {
             (ThemeKind::Clay, ColorScheme::Light) => clay_light(),
             (ThemeKind::Clay, ColorScheme::Dark) => clay_dark(),
-            (ThemeKind::Classic, ColorScheme::Light) => classic_light(),
-            (ThemeKind::Classic, ColorScheme::Dark) => classic_dark(),
             (ThemeKind::Celadon, ColorScheme::Light) => celadon_light(),
             (ThemeKind::Celadon, ColorScheme::Dark) => celadon_dark(),
         };
         let (metrics, typography, shadows) = match kind {
             ThemeKind::Clay => (ThemeMetrics::clay(), Typography::clay(), Shadows::clay()),
-            ThemeKind::Classic => (
-                ThemeMetrics::classic(),
-                Typography::classic(),
-                Shadows::classic(),
-            ),
             ThemeKind::Celadon => (ThemeMetrics::clay(), Typography::celadon(), Shadows::clay()),
         };
         ThemeTokens {
@@ -712,7 +594,7 @@ impl ThemeTokens {
         self.typography.ui_stack()
     }
 
-    /// Serif stack for display type (Clay); Classic stays sans.
+    /// Serif stack for display type (Clay); Celadon stays sans.
     pub fn display_font_stack(&self) -> String {
         self.typography.display_stack(self.kind)
     }
@@ -809,14 +691,6 @@ mod tests {
         assert!(border.relative_luminance() > 0.4, "hairline, not black ink");
     }
 
-    #[test]
-    fn clay_is_rounder_than_classic_and_taller() {
-        let clay = ThemeTokens::for_kind(ThemeKind::Clay, ColorScheme::Light);
-        let classic = ThemeTokens::for_kind(ThemeKind::Classic, ColorScheme::Light);
-        assert!(clay.metrics.control_radius > classic.metrics.control_radius);
-        assert!(clay.metrics.panel_height > classic.metrics.panel_height);
-    }
-
     /// WCAG 2.2 AA gate for shell text on its own surfaces (`GLAZE.md` §6.5).
     #[test]
     fn shell_text_meets_wcag_aa() {
@@ -891,14 +765,12 @@ mod tests {
         }
     }
 
-    /// Buttons in Clay and Classic keep the edge they always had.
+    /// Buttons in Clay keep the edge they always had.
     #[test]
-    fn older_themes_have_one_border_colour() {
-        for kind in [ThemeKind::Clay, ThemeKind::Classic] {
-            for scheme in ColorScheme::ALL {
-                let p = ThemeTokens::for_kind(kind, scheme).palette;
-                assert_eq!(p.control_border, p.border);
-            }
+    fn clay_has_one_border_colour() {
+        for scheme in ColorScheme::ALL {
+            let p = ThemeTokens::for_kind(ThemeKind::Clay, scheme).palette;
+            assert_eq!(p.control_border, p.border);
         }
     }
 

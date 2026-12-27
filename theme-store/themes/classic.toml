@@ -1,0 +1,77 @@
+[meta]
+name = "Classic"
+schema = 1
+base = "celadon"
+author = "Glaze"
+license = "MIT"
+description = "Warm grey and navy, after Windows 2000."
+
+[palette.light]
+canvas = "#d4d0c8"
+surface = "#d4d0c8"
+surface_raised = "#efede8"
+surface_sunken = "#bfbbb2"
+border = "#808080"
+control_border = "#808080"
+text_primary = "#000000"
+text_secondary = "#404040"
+accent = "#0a246a"
+accent_text = "#ffffff"
+focus = "#316ac5"
+danger = "#a80000"
+success = "#006400"
+warning = "#806000"
+shadow = "#0000003c"
+highlight = "#ffffffe6"
+panel = "#d4d0c8"
+ink = "#000000"
+accent_soft = "#c6cfe4"
+accent_soft_text = "#0a246a"
+
+[palette.dark]
+canvas = "#2b2b2b"
+surface = "#333333"
+surface_raised = "#3d3d3d"
+surface_sunken = "#202020"
+border = "#6e6e6e"
+control_border = "#6e6e6e"
+text_primary = "#e6e6e6"
+text_secondary = "#a8a8a8"
+accent = "#3b5ba5"
+accent_text = "#ffffff"
+focus = "#6c8fd6"
+danger = "#f09a9a"
+success = "#6fcf6f"
+warning = "#e0c070"
+shadow = "#00000060"
+highlight = "#ffffff28"
+panel = "#333333"
+ink = "#e6e6e6"
+accent_soft = "#2a385c"
+accent_soft_text = "#dce4f8"
+
+[metrics]
+panel_height = 36
+control_radius = 2
+menu_radius = 2
+window_radius = 2
+overlay_radius = 2
+panel_padding = 4
+spacing = 4
+icon_stroke = 1.25
+task_button_width = 150
+underline_height = 0
+motion_micro_ms = 90
+motion_menu_ms = 120
+motion_workspace_ms = 180
+
+[typography]
+ui_family = "\"DejaVu Sans\", \"Noto Sans\""
+display_family = "\"DejaVu Sans\", \"Noto Sans\""
+mono_family = "\"DejaVu Sans Mono\", \"Noto Sans Mono\""
+clock_size_pt = 9.0
+emphasis_weight = 700
+
+[shadow]
+popover = { x = 1, y = 2, blur = 3 }
+window = { x = 2, y = 3, blur = 6 }

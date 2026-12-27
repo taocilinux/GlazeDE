@@ -678,20 +678,6 @@ where
     (r, e)
 }
 
-/// Small flat "reset to default" button for a row.
-pub fn reset_button(app: &App, visible: bool, on: impl Fn(&App) + 'static) -> gtk::Button {
-    let b = gtk::Button::new();
-    b.set_child(Some(&app.icon("reset", 14, IconTone::Secondary)));
-    b.add_css_class("fs-ghost");
-    b.add_css_class("fs-icon-btn");
-    b.set_tooltip_text(Some("Back to the default"));
-    b.update_property(&[gtk::accessible::Property::Label("Reset to default")]);
-    b.set_visible(visible);
-    let a = app.clone();
-    b.connect_clicked(move |_| on(&a));
-    b
-}
-
 // ---- dialogs ---------------------------------------------------------------
 
 /// A paper modal dialog with a body widget and buttons. Returns the window.

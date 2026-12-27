@@ -85,26 +85,16 @@ emulator.
 
 ---
 
-## 4. Themes: Glaze Celadon, Glaze Clay and Glaze Classic
+## 4. Themes
 
-Glaze ships one shell and several themes, each a full token set, and the dark
-schemes are their own palettes instead of inverted light ones. Glaze Celadon is
-the default, and Taoci defaults to Glaze Clay. Clay and Classic differ like this:
+Glaze Celadon is the default, and Taoci defaults to Glaze Clay. Fern, Tide and
+Ember are Clay in other colours. More themes are in the theme store, under
+Settings > Themes, including Classic, the grey and navy look that used to be
+built in.
 
-| | Glaze Clay | Glaze Classic (heritage) |
-|---|---|---|
-| Character | Soft, modern, rounded, claymorphic | Tighter, squarer, 2000-era structure |
-| Panel height | ~52 logical px | ~36 logical px |
-| Control corner radius | ~10 px | ~3 px |
-| Menu / overlay radius | ~16 / ~20 px | ~4 / ~5 px |
-| Motion (micro / menu) | 130 ms / 190 ms | 60 ms / 90 ms |
-| Shadow | Soft and diffused | Minimal and crisp |
-
-Both themes provide the same named colour roles (canvas, surface, raised and
-sunken surfaces, border, primary/secondary text, accent and accent text, focus,
-danger, success, warning, shadow, highlight) plus success and warning colours.
-The colour system is checked so that shell text and accent text meet WCAG 2.2
-AA contrast in all four theme/scheme combinations.
+A theme is a TOML file with colours, sizes, fonts and shadows, so it can never
+run code. Themes you add go to `~/.config/glaze/themes/`, and only those can be
+removed. The format is in `themes/README.md`.
 
 ### Light and dark
 
@@ -112,7 +102,7 @@ Each theme has a light and a dark scheme, picked separately from the theme.
 Glaze also honours a reduced-motion setting: when enabled, UI
 transitions are emitted with `0ms` durations.
 
-Pick the theme in Settings > Appearance or in the config file (§6).
+Pick the theme in Settings > Themes or in the config file (§6).
 
 ---
 
@@ -153,7 +143,7 @@ the file, and `glaze config get` prints the effective configuration.
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `theme` | `clay`, `classic` | `clay` | Glaze Clay or Glaze Classic. |
+| `theme` | `clay`, `celadon` | `celadon` | Built-in look. An old `classic` value loads Celadon. |
 | `scheme` | `light`, `dark` | `light` | Colour scheme. |
 | `reduced_motion` | `true`, `false` | `false` | Emit zero-duration transitions. |
 | `scale` | number | `1.0` | UI scale multiplier; `1.0` follows the system. |
