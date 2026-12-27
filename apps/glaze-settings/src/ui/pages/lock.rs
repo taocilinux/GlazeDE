@@ -81,7 +81,8 @@ pub fn build(app: &App) -> gtk::Widget {
     picture.set_can_shrink(true);
     picture.set_content_fit(gtk::ContentFit::Contain);
     picture.set_halign(gtk::Align::Center);
-    picture.set_margin_bottom(12);
+    picture.set_overflow(gtk::Overflow::Hidden);
+    picture.add_css_class("fs-lock-preview");
     picture.set_alternative_text(Some("Preview of the lock screen"));
     let latest = Rc::new(Cell::new(0));
     refresh(&picture, &latest);

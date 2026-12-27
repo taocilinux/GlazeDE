@@ -115,9 +115,7 @@ pub fn build(app: &App) -> gtk::Widget {
         if scheme == ColorScheme::Dark { 1 } else { 0 },
     );
     seg.set_halign(gtk::Align::End);
-    seg.set_margin_end(16);
-    seg.set_margin_bottom(4);
-    card.add(&seg);
+    card.heading.append(&seg);
 
     let flow = gtk::FlowBox::new();
     flow.add_css_class("fs-tiles");
@@ -291,6 +289,8 @@ pub fn build(app: &App) -> gtk::Widget {
         None,
         &gtk::Box::new(gtk::Orientation::Horizontal, 0),
     );
+    // The group's title says it already.
+    r.line.set_visible(false);
     r.root.append(&flow);
     let focus = buttons
         .iter()

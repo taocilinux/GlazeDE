@@ -161,6 +161,19 @@ impl Page {
         }
     }
 
+    /// CSS class for the colour of the page's sidebar tile (see `style.rs`).
+    pub const fn tile(self) -> &'static str {
+        match self {
+            Page::Appearance | Page::StartMenu => "fs-tile-terracotta",
+            Page::Wallpaper | Page::Taskbar | Page::Displays | Page::Bluetooth => "fs-tile-cobalt",
+            Page::LockScreen | Page::Keyboard | Page::About => "fs-tile-slate",
+            Page::LoginScreen | Page::DefaultApps => "fs-tile-plum",
+            Page::Animation | Page::Power => "fs-tile-ochre",
+            Page::Windows | Page::Network => "fs-tile-celadon",
+            Page::Sound => "fs-tile-brick",
+        }
+    }
+
     pub const fn category(self) -> Category {
         match self {
             Page::Appearance

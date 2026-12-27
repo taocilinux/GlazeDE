@@ -22,8 +22,6 @@ pub struct StyleInputs {
     /// Multiplier on durations (1 / motion.speed, x0.65 for snappy).
     pub duration_scale: f64,
     pub reduced_effects: bool,
-    /// `file://` URL of the opaque sidebar tile, if any.
-    pub texture_url: Option<String>,
 }
 
 /// Opacity of the keyboard focus ring over the surface below it. Classic's
@@ -42,6 +40,48 @@ fn px(v: f64) -> String {
         format!("{}px", r.round() as i64)
     } else {
         format!("{r}px")
+    }
+}
+
+/// How far each surface is mixed from the canvas towards the ink.
+fn lifts(t: &ThemeTokens) -> [f32; 3] {
+    if t.scheme == ColorScheme::Light {
+        return [0.0, 0.035, 0.0];
+    }
+    // A near-black canvas swallows the edges between groups, so lift it a
+    // little. Pure black is the OLED setting and stays black.
+    let c = t.palette.canvas.to_rgb();
+    let sum = u32::from(c.r) + u32::from(c.g) + u32::from(c.b);
+    let base = if (1..60).contains(&sum) { 0.055 } else { 0.0 };
+    [base, base + 0.03, base + 0.06]
+}
+
+/// The window's three surfaces, as CSS colours.
+struct Grounds {
+    ground: String,
+    sidebar: String,
+    sheet: String,
+    float: String,
+}
+
+impl Grounds {
+    fn of(t: &ThemeTokens) -> Grounds {
+        let mix = |k: f32| format!("mix(@glaze_canvas, @glaze_ink, {k})");
+        let [ground, sidebar, sheet] = lifts(t);
+        Grounds {
+            ground: mix(ground),
+            sidebar: mix(sidebar),
+            sheet: if t.scheme == ColorScheme::Light {
+                "@glaze_surface_raised".into()
+            } else {
+                mix(sheet)
+            },
+            float: if t.scheme == ColorScheme::Light {
+                "@glaze_surface_raised".into()
+            } else {
+                mix(sheet + 0.035)
+            },
+        }
     }
 }
 
@@ -86,14 +126,6 @@ pub fn css(t: &ThemeTokens, s: &StyleInputs) -> String {
     } else {
         "none".into()
     };
-    // Paper grain, already mixed into the panel colour (see `texture_url` in
-    // ui/mod.rs).
-    let paper = match &s.texture_url {
-        Some(url) if effects => {
-            format!("background-image: url(\"{url}\"); background-repeat: repeat;")
-        }
-        _ => "background-image: none;".into(),
-    };
     let raised = if classic {
         "inset 1px 1px 0 @glaze_highlight, inset -1px -1px 0 @glaze_border".to_string()
     } else if effects {
@@ -127,41 +159,31 @@ window.fs-window, window.fs-dialog {{
   font-family: {ui};
   font-size: {fs:.2}pt;
 }}
-window.fs-window > .fs-body {{ background-color: @glaze_canvas; }}
-headerbar.fs-headerbar {{
-  background-color: @glaze_panel;
-  background-image: none;
-  color: @glaze_text_primary;
-  border-bottom: {sw} solid @glaze_border;
-  box-shadow: none;
-  min-height: 42px;
-  padding: 0 6px;
+window.fs-window > .fs-body {{ background-color: @glaze_canvas; border-radius: inherit; }}
+headerbar.fs-headerbar, headerbar.fs-headerbar:backdrop {{
+  background: none; color: @glaze_text_primary; border: none; box-shadow: none;
+  min-height: 48px; padding: 0 10px 0 0;
 }}
-headerbar.fs-headerbar:backdrop {{ background-color: @glaze_panel; }}
-.fs-app-title {{ font-family: {ui}; font-weight: 500; font-size: {fs:.2}pt; }}
+headerbar.fs-headerbar .fs-page-title {{ margin-left: 24px; }}
 headerbar.fs-headerbar .fs-wincontrols {{ margin-left: 8px; }}
-headerbar.fs-headerbar windowcontrols button, headerbar.fs-headerbar button.fs-wincontrol {{
+.fs-sidebar .fs-wincontrols {{ margin: 11px 12px 0; }}
+headerbar.fs-headerbar windowcontrols button, .fs-window .fs-wincontrols button.fs-wincontrol {{
   min-width: 26px; min-height: 26px; padding: 0; margin: 0 1px;
   border: none; background: none; box-shadow: none; border-radius: {r}px; color: @glaze_ink;
 }}
-headerbar.fs-headerbar windowcontrols button:hover, headerbar.fs-headerbar button.fs-wincontrol:hover {{ background-color: alpha(@glaze_ink, 0.08); }}
-headerbar.fs-headerbar windowcontrols button:active, headerbar.fs-headerbar button.fs-wincontrol:active {{ background-color: alpha(@glaze_ink, 0.18); }}
-headerbar.fs-headerbar windowcontrols button.close:hover, headerbar.fs-headerbar button.fs-wincontrol.close:hover {{ background-color: @glaze_accent; color: @glaze_accent_text; }}
-headerbar.fs-headerbar windowcontrols button.close:active, headerbar.fs-headerbar button.fs-wincontrol.close:active {{ background-color: shade(@glaze_accent, 0.86); }}
-.fs-window:backdrop headerbar.fs-headerbar .fs-app-title, .fs-window:backdrop headerbar.fs-headerbar image {{ opacity: 0.6; }}
+headerbar.fs-headerbar windowcontrols button:hover, .fs-window .fs-wincontrols button.fs-wincontrol:hover {{ background-color: alpha(@glaze_ink, 0.08); }}
+headerbar.fs-headerbar windowcontrols button:active, .fs-window .fs-wincontrols button.fs-wincontrol:active {{ background-color: alpha(@glaze_ink, 0.18); }}
+headerbar.fs-headerbar windowcontrols button.close:hover, .fs-window .fs-wincontrols button.fs-wincontrol.close:hover {{ background-color: @glaze_accent; color: @glaze_accent_text; }}
+headerbar.fs-headerbar windowcontrols button.close:active, .fs-window .fs-wincontrols button.fs-wincontrol.close:active {{ background-color: shade(@glaze_accent, 0.86); }}
+.fs-window:backdrop headerbar.fs-headerbar .fs-page-title, .fs-window:backdrop headerbar.fs-headerbar image {{ opacity: 0.6; }}
 
 /* Sidebar */
 .fs-sidebar {{
   background-color: @glaze_panel;
-  {paper_panel}
   border-right: {sw} solid @glaze_border;
 }}
-.fs-sidebar-heading {{
-  color: @glaze_text_secondary; font-size: {small:.2}pt; font-weight: 500;
-  margin: 14px 14px 4px 16px;
-}}
 list.fs-nav {{ background: none; }}
-list.fs-nav > row.fs-nav-heading {{ min-height: 0; background: none; box-shadow: none; }}
+list.fs-nav > row.fs-nav-heading {{ min-height: 10px; background: none; box-shadow: none; }}
 list.fs-nav > row {{
   background: none; margin: 1px 8px; padding: 0; border-radius: {r}px; min-height: 30px;
 }}
@@ -172,6 +194,16 @@ list.fs-nav > row.fs-dim {{ opacity: 0.45; }}
   background-color: @glaze_accent_soft; color: @glaze_accent_soft_text; border-radius: 8px;
   padding: 0 6px; font-size: {small:.2}pt; font-weight: 600;
 }}
+
+/* A page's icon: white glyph on one of Glaze's pigments. */
+.fs-page-tile {{ min-width: 22px; min-height: 22px; border-radius: {tile}px; }}
+.fs-tile-terracotta {{ background-color: rgb(193,90,60); }}
+.fs-tile-cobalt {{ background-color: rgb(62,99,168); }}
+.fs-tile-celadon {{ background-color: rgb(47,133,110); }}
+.fs-tile-ochre {{ background-color: rgb(166,116,30); }}
+.fs-tile-plum {{ background-color: rgb(133,82,132); }}
+.fs-tile-brick {{ background-color: rgb(172,62,62); }}
+.fs-tile-slate {{ background-color: rgb(98,105,112); }}
 
 /* Picked rows. No transition: the highlight moves with the click. */
 list.fs-nav > row:selected, list.fs-results > row:selected {{
@@ -443,10 +475,10 @@ list.fs-nav > row:selected:focus:focus-visible, list.fs-results > row:selected:f
 .fs-advanced:focus:focus-visible > box > title {{ outline: 3px solid {ring}; outline-offset: -2px; border-radius: {r}px; }}
 text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-visible {{ outline: none; }}
 "#,
-        paper_panel = paper,
         pt = ty.clock_size_pt + 9.0,
         ct = ty.clock_size_pt + 2.25,
         tiny = (small - 0.5).max(6.5),
+        tile = if r == 0 { 0 } else { 6 },
         rs = (r - 1).max(0),
         seg = (h - 6).max(18),
         mono = t.typography.mono_stack(),
@@ -456,27 +488,100 @@ text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-
         track = if classic { sunken.as_str() } else { "none" },
     ));
     if !classic {
-        let card_radius = if r == 0 { 0 } else { 11 };
-        out.push_str(&format!(r#"
-.fs-window .fs-nav-heading {{ margin: 8px 20px; }}
-.fs-nav-heading separator {{ min-height: 1px; background: alpha(@glaze_ink, 0.14); }}
-.fs-window .fs-search {{ margin: 10px 12px; border: none; background: alpha(@glaze_ink,0.06); border-radius: 7px; min-height: 34px; }}
-.fs-window list.fs-nav > row:not(.fs-nav-heading) {{ margin: 0 12px; border-radius: 6px; min-height: 33px; }}
-.fs-window .fs-page {{ margin: 15px 28px 24px; }}
-.fs-window .fs-page-title {{ font-family: {ui}; font-size: {title:.2}pt; font-weight: 600; margin-bottom: 6px; }}
-.fs-window .fs-card {{ background: mix(@glaze_canvas,@glaze_ink,0.055); border: none; border-radius: {card_radius}px; }}
-.fs-window .fs-section {{ margin: 10px 2px 0; font-weight: 600; font-size: {fs:.2}pt; }}
-.fs-window .fs-sep {{ background: alpha(@glaze_ink,0.12); min-height: 1px; }}
-.fs-window .fs-row {{ min-height: 35px; }}
-.fs-window .fs-advanced > box > title {{ font-family: {ui}; font-size: {fs:.2}pt; }}
-.fs-window .fs-page dropdown > button {{ border-color: transparent; background: alpha(@glaze_ink,0.085); box-shadow: none; }}
-.fs-window .fs-page dropdown > button:active, .fs-window .fs-page dropdown > button:checked {{ background: alpha(@glaze_ink,0.18); }}
-.fs-window .fs-page switch {{ min-width: 34px; min-height: 18px; border: none; box-shadow:none; background: alpha(@glaze_ink,0.23); }}
+        let g = Grounds::of(t);
+        let (radius, inner, pill_r) = if r == 0 { (0, 0, 0) } else { (10, 6, 5) };
+        // A pop-up button's two small arrows. GTK has no such icon of its own.
+        let arrows = format!(
+            "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3' fill='none' stroke='{}' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")",
+            t.palette.ink.to_rgb().to_hex().replace('#', "%23")
+        );
+        out.push_str(&format!(
+            r#"
+/* Flat sheets on a calm ground: no outlines around groups or controls. */
+window.fs-window > .fs-body {{ background-color: {ground}; }}
+.fs-window .fs-sidebar {{ background-color: {sidebar}; border-right: 1px solid alpha(@glaze_ink, 0.09); }}
+.fs-window .fs-search {{ margin: 10px 10px 8px; min-height: 28px; border: none; border-radius: {inner}px; background: alpha(@glaze_ink, 0.08); }}
+.fs-window headerbar .fs-search {{ margin: 0 0 0 12px; }}
+.fs-window list.fs-nav > row:not(.fs-nav-heading) {{ margin: 0 10px; border-radius: {inner}px; min-height: 32px; }}
+.fs-window .fs-narrow list.fs-nav {{ margin-top: 12px; }}
+.fs-window .fs-narrow list.fs-nav > row > box {{ padding: 0 9px; }}
+.fs-window .fs-lock-preview {{ border-radius: {radius}px; }}
+.fs-window .fs-desktop-preview {{ margin: 6px 0; }}
+.fs-window list.fs-nav > row > box {{ padding: 0 8px; }}
+.fs-window list.fs-nav > row:selected {{ background: alpha(@glaze_ink, 0.13); }}
+.fs-window list.fs-nav > row:selected label {{ color: @glaze_text_primary; font-weight: 600; }}
+.fs-window list.fs-nav > row:selected .fs-nav-count {{ background-color: @glaze_accent_soft; color: @glaze_accent_soft_text; }}
+.fs-window:backdrop list.fs-nav > row:selected {{ background: alpha(@glaze_ink, 0.08); }}
+
+.fs-window .fs-page {{ margin: 6px 24px 28px; }}
+.fs-window .fs-page-title {{ font-family: {ui}; font-size: {title:.2}pt; font-weight: 700; }}
+.fs-window .fs-card, .fs-window list.fs-results {{ background: {sheet}; border: none; border-radius: {radius}px; box-shadow: 0 0 0 1px alpha(@glaze_ink, 0.05); }}
+.fs-window .fs-card-head {{ padding: 0 12px 7px; }}
+.fs-window .fs-card-title {{ font-weight: 700; }}
+.fs-window .fs-section {{ margin: 0 12px -13px; font-weight: 700; font-size: {fs:.2}pt; }}
+.fs-window .fs-sep {{ background: alpha(@glaze_ink, 0.10); min-height: 1px; margin: 0 12px; }}
+.fs-window .fs-row {{ min-height: 32px; padding: 5px 12px; border-radius: {radius}px; }}
+.fs-window .fs-advanced > box > title {{ font-family: {ui}; font-size: {fs:.2}pt; padding: 4px 12px; }}
+.fs-window list.fs-results {{ padding: 4px; }}
+
+/* Buttons are fills, not outlines. */
+.fs-window button.fs-btn, .fs-window .fs-page button {{ min-height: 26px; padding: 0 12px; border-color: transparent; border-radius: {inner}px; background-color: alpha(@glaze_ink, 0.10); box-shadow: none; }}
+.fs-window button.fs-btn:hover, .fs-window .fs-page button:hover {{ background-color: alpha(@glaze_ink, 0.10); }}
+.fs-window button.fs-btn:active, .fs-window .fs-page button:active {{ background-color: alpha(@glaze_ink, 0.20); box-shadow: none; }}
+.fs-window headerbar.fs-headerbar button.fs-btn, .fs-window .fs-page button.fs-ghost {{ background-color: transparent; }}
+.fs-window headerbar.fs-headerbar button.fs-btn:hover, .fs-window .fs-page button.fs-ghost:hover {{ background-color: alpha(@glaze_ink, 0.08); }}
+.fs-window headerbar.fs-headerbar button.fs-btn:active, .fs-window .fs-page button.fs-ghost:active {{ background-color: alpha(@glaze_ink, 0.18); }}
+.fs-window .fs-page button.fs-primary {{ background-color: @glaze_accent; }}
+.fs-window .fs-page button.fs-primary:active {{ background-color: shade(@glaze_accent, 0.86); }}
+.fs-window .fs-page button.fs-link, .fs-window .fs-page button.fs-tile, .fs-window .fs-page button.fs-tile:hover, .fs-window .fs-page button.fs-tile:active {{ background-color: transparent; }}
+.fs-window .fs-page spinbutton > button, .fs-window .fs-page spinbutton > button:hover {{ background-color: transparent; border-radius: 0; padding: 0; }}
+.fs-window .fs-page button.fs-swatch {{ min-height: 18px; min-width: 18px; padding: 0; border-radius: 12px; border-color: alpha(@glaze_ink, 0.22); }}
+.fs-window .fs-page button.fs-icon-btn {{ min-width: 26px; padding: 0; }}
+.fs-window .fs-keycap {{ background: alpha(@glaze_ink, 0.09); border: none; box-shadow: none; border-radius: {pill_r}px; padding: 2px 7px; }}
+.fs-window .fs-badge {{ background: alpha(@glaze_ink, 0.09); border: none; }}
+
+/* Pop-up buttons: the value, then a small arrow tile. The fill comes on hover. */
+.fs-window .fs-page dropdown > button {{ min-width: 0; min-height: 26px; padding: 0 4px 0 8px; margin-right: -4px; border-color: transparent; border-radius: {inner}px; background: none; box-shadow: none; }}
+.fs-window .fs-page dropdown > button:hover {{ background: alpha(@glaze_ink, 0.07); }}
+.fs-window .fs-page dropdown > button:active, .fs-window .fs-page dropdown > button:checked {{ background: alpha(@glaze_ink, 0.14); }}
+.fs-window .fs-page dropdown > button > box {{ border-spacing: 8px; }}
+.fs-window .fs-page dropdown > button > box > arrow {{
+  -gtk-icon-source: {arrows}; -gtk-icon-size: 14px; color: @glaze_text_primary;
+  min-width: 18px; min-height: 18px; margin: 4px 0; border-radius: {pill_r}px; background-color: alpha(@glaze_ink, 0.12);
+}}
+
+/* Segments: the picked one is a raised pill on a quiet track. */
+.fs-window .fs-segmented {{ background-color: alpha(@glaze_ink, 0.09); border-radius: {inner}px; padding: 2px; }}
+.fs-window .fs-page .fs-segmented > button {{ min-height: 22px; border: none; border-radius: {pill_r}px; background-color: transparent; }}
+.fs-window .fs-page .fs-segmented > button:active {{ background-color: alpha(@glaze_ink, 0.08); }}
+.fs-window .fs-page .fs-segmented > button:checked {{ background-color: {pill}; box-shadow: 0 0 0 1px alpha(@glaze_ink, 0.06); }}
+
+.fs-window .fs-page switch {{ min-width: 36px; min-height: 20px; border: none; border-radius: 10px; box-shadow: none; background: alpha(@glaze_ink, 0.22); }}
 .fs-window .fs-page switch:checked {{ background: @glaze_accent; }}
-.fs-window .fs-page switch:active {{ background: alpha(@glaze_ink,0.32); }}
+.fs-window .fs-page switch:active {{ background: alpha(@glaze_ink, 0.32); }}
 .fs-window .fs-page switch:checked:active {{ background: shade(@glaze_accent, 0.88); }}
-.fs-window .fs-page switch slider {{ min-width: 13px; min-height: 13px; margin: 2px; }}
-"#,title=fs+3.0));
+.fs-window .fs-page switch slider {{ min-width: 16px; min-height: 16px; margin: 2px; border: none; box-shadow: 0 0 0 1px alpha(black, 0.10); }}
+.fs-window .fs-page scale > trough {{ border: none; background-color: alpha(@glaze_ink, 0.16); }}
+.fs-window .fs-page entry, .fs-window .fs-page spinbutton {{ min-height: 26px; border-radius: {inner}px; }}
+
+/* Menus and dialogs float above the sheets. */
+.fs-window popover > contents {{ background-color: {float}; border: none; border-radius: {menu_r}px; box-shadow: 0 0 0 1px alpha(@glaze_ink, 0.16); font-family: {ui}; font-size: {fs:.2}pt; }}
+.fs-window popover listview > row {{ border-radius: {pill_r}px; }}
+window.fs-dialog {{ background-color: {sheet}; }}
+window.fs-dialog button {{ min-height: 26px; border-color: transparent; border-radius: {inner}px; background-color: alpha(@glaze_ink, 0.10); box-shadow: none; }}
+window.fs-dialog button:hover {{ background-color: alpha(@glaze_ink, 0.10); }}
+window.fs-dialog button:active {{ background-color: alpha(@glaze_ink, 0.20); box-shadow: none; }}
+
+.fs-window .fs-toast {{ background-color: {sheet}; border: none; border-radius: {radius}px; box-shadow: 0 0 0 1px alpha(@glaze_ink, 0.16), 0 2px 0 0 alpha(black, 0.12); }}
+.fs-window .fs-toast.fs-toast-error {{ box-shadow: 0 0 0 1px @glaze_danger; }}
+"#,
+            ground = g.ground,
+            sidebar = g.sidebar,
+            sheet = g.sheet,
+            float = g.float,
+            menu_r = if r == 0 { 0 } else { 9 },
+            title = fs + 2.5,
+        ));
     }
     out.push_str(r#"
 .fs-window .fs-page .fs-card .fs-row .fs-schemes > button { padding: 4px; border: 0; background:none; box-shadow:none; color:@glaze_text_secondary; }
@@ -485,17 +590,6 @@ text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-
 .fs-schemes button:checked .fs-scheme-preview { box-shadow: 0 0 0 2px @glaze_surface_raised, 0 0 0 4px @glaze_accent; }
 .fs-schemes button:checked label { color:@glaze_text_primary; font-weight:600; }
 "#);
-    if t.kind == ThemeKind::Celadon {
-        // Real surfaces and hairlines instead of tints of the ink.
-        out.push_str(
-            r#"
-.fs-window .fs-card { background: @glaze_surface; border: 1px solid @glaze_border; }
-.fs-window .fs-search { background: @glaze_surface_sunken; border: 1px solid @glaze_control_border; }
-.fs-window .fs-page dropdown > button { background: @glaze_surface; border-color: @glaze_control_border; }
-.fs-window .fs-page dropdown > button:active, .fs-window .fs-page dropdown > button:checked { background: mix(@glaze_surface, @glaze_ink, 0.16); }
-"#,
-        );
-    }
     out
 }
 
@@ -508,7 +602,6 @@ mod tests {
             reduced_motion: false,
             duration_scale: 1.0,
             reduced_effects: false,
-            texture_url: Some("file:///tmp/grain-light.png".into()),
         }
     }
 
@@ -543,6 +636,18 @@ mod tests {
                 let p = ThemeTokens::for_kind(k, sc).palette;
                 let name = format!("{k:?} {sc:?}");
                 assert!(p.accent_text.contrast_ratio(p.accent) >= 4.5, "{name}");
+                let tokens = ThemeTokens::for_kind(k, sc);
+                for lift in lifts(&tokens) {
+                    // Also under a hovered or resting control's own fill.
+                    for fill in [0.0, 0.035, 0.10] {
+                        let under = p.canvas.mix(p.ink, lift).mix(p.ink, fill);
+                        let r = p.text_primary.contrast_ratio(under);
+                        assert!(r >= 4.5, "{name} text on {lift}+{fill}: {r:.2}");
+                    }
+                    let under = p.canvas.mix(p.ink, lift);
+                    let r = p.text_secondary.contrast_ratio(under);
+                    assert!(r >= 4.5, "{name} small text on {lift}: {r:.2}");
+                }
                 for t in [0.16, 0.24] {
                     let fill = p.surface.mix(p.ink, t);
                     let r = p.text_primary.contrast_ratio(fill);
@@ -567,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn reduced_motion_zeroes_settings_transitions_and_effects_drop_texture() {
+    fn reduced_motion_zeroes_settings_transitions() {
         let t = ThemeTokens::for_kind(ThemeKind::Clay, ColorScheme::Light);
         let mut i = inputs();
         i.reduced_motion = true;
@@ -575,13 +680,5 @@ mod tests {
         let ours = c.split("/* ---- glaze-settings").nth(1).unwrap();
         assert!(ours.contains("transition: background-color 0ms"));
         assert!(!ours.contains("140ms"));
-        let mut i = inputs();
-        assert!(css(&t, &i).contains("url(\"file:///tmp/grain-light.png\")"));
-        i.reduced_effects = true;
-        assert!(!css(&t, &i)
-            .split("/* ---- glaze-settings")
-            .nth(1)
-            .unwrap()
-            .contains("url("));
     }
 }

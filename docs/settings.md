@@ -2,9 +2,10 @@
 
 The settings application for Glaze on Taoci GNU/Linux. It is native GTK4 with no
 libadwaita. Its structure follows the Windows 2000 Control Panel: categories in a
-sidebar and one page per area. It uses the flat cut-paper look: paper cards,
-1 px warm hairlines, small radii, terracotta accent, serif headings and Inter
-for the interface. The CSS comes from the same `glaze-design` tokens as the shell,
+sidebar and one page per area. The finish follows macOS System Settings: a
+full-height sidebar with coloured icon tiles, the page title in the title bar,
+flat groups without outlines, and pop-up buttons for three or more choices.
+Classic keeps its bevels. The CSS comes from the same `glaze-design` tokens as the shell,
 so the window is its own live preview.
 
 Owner: agent D. Schema requests for the shell and compositor:
@@ -44,7 +45,7 @@ Wayland display), the app prints
 | | Default apps | Browser, file manager, text editor, image viewer, document viewer and mail, written to `~/.config/mimeapps.list` (XDG). Without an explicit default, the app GIO would pick is shown as "(system choice)" |
 | | About | Distribution logo and computer details. Advanced holds version information, licences, diagnostics, configuration files, reset and branding. |
 
-Use **Undo** (Ctrl+Z) or **Reset section…** in the header. Search (Ctrl+F) matches titles, groups and keywords. Enter opens the first result and expands its Advanced section when needed.
+Use **Undo** (Ctrl+Z) or **Reset…** in the header. Each shows up when it has something to do. A saved change shows no message, only errors and resets do. Search (Ctrl+F) matches titles, groups and keywords. Enter opens the first result and expands its Advanced section when needed.
 
 Rows marked **saved only** store a value for future use. See [Settings gaps](settings-needs.md).
 

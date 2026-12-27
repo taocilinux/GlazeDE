@@ -55,6 +55,9 @@ pub struct AppInner {
     search: gtk::SearchEntry,
     results: gtk::ListBox,
     results_title: gtk::Label,
+    /// Name of the shown page, in the title bar.
+    pub title: gtk::Label,
+    sidebar_top: gtk::WindowHandle,
     results_ids: RefCell<Vec<&'static str>>,
     banner: gtk::Box,
     banner_label: gtk::Label,
@@ -100,8 +103,8 @@ pub struct AppInner {
 pub enum IconTone {
     Ink,
     Secondary,
-    /// On an accent fill (the picked row).
-    OnAccent,
+    /// White, on a coloured page tile.
+    Tile,
 }
 
 pub fn run(opts: Options) -> ExitCode {
@@ -174,61 +177,6 @@ pub fn run(opts: Options) -> ExitCode {
     }
 }
 
-fn texture_dir() -> std::path::PathBuf {
-    glaze_common::paths::cache_home().join("glaze/settings/textures")
-}
-
-/// The sidebar's paper tile as a URL, written to the cache once. The grain is
-/// mixed into the panel colour here: GTK's cairo renderer blends a see-through
-/// tile differently when it repaints only part of one, which left darker
-/// patches behind rows.
-fn texture_url(set: &str, intensity: f64, tokens: &ThemeTokens) -> Option<String> {
-    let intensity = intensity.clamp(0.0, 1.0);
-    let baked = glaze_design::texture::baked_file(set, tokens.scheme, intensity)?;
-    let panel = tokens.palette.panel.to_rgb();
-    let hex = panel.to_hex();
-    let dir = texture_dir();
-    let path = dir.join(format!("{}-{baked}", hex.trim_start_matches('#')));
-    if !path.is_file() {
-        let file = glaze_design::texture::tile_file(set, tokens.scheme)?;
-        let grain =
-            gdk::Texture::from_bytes(&glib::Bytes::from_static(crate::assets::texture(&file)?))
-                .ok()?;
-        let (w, h) = (grain.width(), grain.height());
-        let stride = w as usize * 4;
-        let mut px = vec![0u8; stride * h as usize];
-        // Premultiplied, blue first on little endian.
-        grain.download(&mut px, stride);
-        mix_grain(&mut px, [panel.b, panel.g, panel.r], intensity);
-        // One tile is enough: drop those of earlier colours.
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).ok()?;
-        gdk::MemoryTexture::new(
-            w,
-            h,
-            gdk::MemoryFormat::B8g8r8a8Premultiplied,
-            &glib::Bytes::from_owned(px),
-            stride,
-        )
-        .save_to_png(&path)
-        .ok()?;
-    }
-    Some(format!("file://{}", path.display()))
-}
-
-/// Lay premultiplied BGRA grain over an opaque colour, at half strength for
-/// full intensity.
-fn mix_grain(px: &mut [u8], under: [u8; 3], intensity: f64) {
-    let k = 0.5 * intensity;
-    for p in px.chunks_exact_mut(4) {
-        let left = 1.0 - k * f64::from(p[3]) / 255.0;
-        for (c, u) in p.iter_mut().zip(under) {
-            *c = (k * f64::from(*c) + left * f64::from(u)).round() as u8;
-        }
-        p[3] = 255;
-    }
-}
-
 /// Durations: 1/speed, snappy shortens, off/reduced zero.
 pub fn duration_scale(cfg: &GlazeConfig) -> f64 {
     let base = 1.0 / cfg.motion.speed.clamp(0.25, 4.0);
@@ -245,6 +193,8 @@ pub fn reduced_motion(cfg: &GlazeConfig) -> bool {
         .unwrap_or(false);
     cfg.appearance.reduced_motion || system || cfg.motion.style == MotionStyle::Off
 }
+
+const SIDEBAR_WIDTH: i32 = 216;
 
 fn build(gapp: &gtk::Application, opts: &Options) -> App {
     let t_start = std::time::Instant::now();
@@ -268,40 +218,45 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     // ---- header bar ------------------------------------------------------
     let header = gtk::HeaderBar::new();
     header.add_css_class("fs-headerbar");
-    let title = gtk::Label::new(Some("Settings"));
-    title.add_css_class("fs-app-title");
+    let title = gtk::Label::new(None);
+    title.add_css_class("fs-page-title");
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.set_accessible_role(gtk::AccessibleRole::Heading);
     let control_slots = [
         gtk::Box::new(gtk::Orientation::Horizontal, 0),
         gtk::Box::new(gtk::Orientation::Horizontal, 0),
     ];
-    header.pack_start(&control_slots[1]);
-    let gear = gtk::Image::from_icon_name("preferences-system-symbolic");
-    gear.set_margin_start(9);
-    gear.set_margin_end(8);
-    header.pack_start(&gear);
     header.pack_start(&title);
     header.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
     let undo_btn = widgets::action_button("Undo");
     undo_btn.set_sensitive(false);
     undo_btn.set_icon_name("edit-undo-symbolic");
-    let reset_btn = widgets::action_button("Reset section…");
+    let reset_btn = widgets::action_button("Reset…");
     let controls = wincontrols::build(&window, &header);
     control_slots[0].append(&controls);
     header.pack_end(&control_slots[0]);
-    reset_btn.set_icon_name("view-refresh-symbolic");
     header.pack_end(&reset_btn);
     header.pack_end(&undo_btn);
-    window.set_titlebar(Some(&header));
+    // The sidebar runs the full height of the window, so the title bar is part
+    // of the content. A hidden one keeps GTK drawing the window's own frame.
+    let no_titlebar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    no_titlebar.set_visible(false);
+    window.set_titlebar(Some(&no_titlebar));
 
     // ---- sidebar -----------------------------------------------------------
     let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
     sidebar.add_css_class("fs-sidebar");
-    sidebar.set_size_request(224, -1);
+    sidebar.set_size_request(SIDEBAR_WIDTH, -1);
     let search = gtk::SearchEntry::new();
     search.add_css_class("fs-search");
     search.set_max_width_chars(16);
+    search.set_valign(gtk::Align::Center);
     search.set_placeholder_text(Some("Search settings"));
     search.update_property(&[gtk::accessible::Property::Label("Search settings")]);
+    // Window buttons on the left get a strip of their own above the search box.
+    let sidebar_top = gtk::WindowHandle::new();
+    sidebar_top.set_child(Some(&control_slots[1]));
+    sidebar.append(&sidebar_top);
     sidebar.append(&search);
     let nav_scroll = gtk::ScrolledWindow::new();
     nav_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
@@ -326,10 +281,10 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     results.set_selection_mode(gtk::SelectionMode::Single);
     results.update_property(&[gtk::accessible::Property::Label("Search results")]);
     let results_title = gtk::Label::new(None);
-    results_title.add_css_class("fs-page-title");
+    results_title.add_css_class("fs-section");
     results_title.set_halign(gtk::Align::Start);
     results_title.set_wrap(true);
-    let results_page = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    let results_page = gtk::Box::new(gtk::Orientation::Vertical, 20);
     results_page.add_css_class("fs-page");
     results_page.append(&results_title);
     results_page.append(&results);
@@ -368,6 +323,7 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     toast_revealer.set_child(Some(&toast));
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.append(&header);
     content.append(&banner);
     content.append(&stack);
     let overlay = gtk::Overlay::new();
@@ -376,6 +332,8 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
 
     let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     body.add_css_class("fs-body");
+    // The sidebar has to follow the window's rounded corners.
+    body.set_overflow(gtk::Overflow::Hidden);
     body.append(&sidebar);
     body.append(&overlay);
     window.set_child(Some(&body));
@@ -392,6 +350,8 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
         search: search.clone(),
         results: results.clone(),
         results_title,
+        title,
+        sidebar_top,
         results_ids: RefCell::new(Vec::new()),
         banner: banner.clone(),
         banner_label,
@@ -484,13 +444,12 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
             divider.set_activatable(false);
             divider.set_focusable(false);
             divider.add_css_class("fs-nav-heading");
-            divider.set_child(Some(&gtk::Separator::new(gtk::Orientation::Horizontal)));
             nav.append(&divider);
         }
         for p in Page::ALL.into_iter().filter(|p| p.category() == cat) {
             let row = gtk::ListBoxRow::new();
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-            b.append(&app.icon(p.icon(), 18, IconTone::Ink));
+            b.append(&app.page_tile(p));
             let l = gtk::Label::new(Some(p.title()));
             l.set_hexpand(true);
             l.set_xalign(0.0);
@@ -498,6 +457,7 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
             category_labels.push((l, row.clone(), p.title()));
             let count = gtk::Label::new(None);
             count.add_css_class("fs-nav-count");
+            count.set_valign(gtk::Align::Center);
             count.set_visible(false);
             b.append(&count);
             row.set_child(Some(&b));
@@ -526,17 +486,19 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
                 return;
             }
             let focused = search.has_focus() || search.focus_child().is_some();
-            sidebar.set_width_request(if narrow { 68 } else { 224 });
+            sidebar.set_width_request(if narrow { 60 } else { SIDEBAR_WIDTH });
             for (label, row, name) in &labels {
                 label.set_visible(!narrow);
                 row.set_tooltip_text(narrow.then_some(*name));
             }
             if narrow {
+                sidebar.add_css_class("fs-narrow");
                 sidebar.remove(&search);
                 header.pack_start(&search);
             } else {
+                sidebar.remove_css_class("fs-narrow");
                 header.remove(&search);
-                sidebar.prepend(&search);
+                sidebar.insert_child_after(&search, sidebar.first_child().as_ref());
             }
             if focused {
                 search.grab_focus();
@@ -548,7 +510,6 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     {
         let a = app.clone();
         nav.connect_row_selected(move |_, row| {
-            a.sync_row_icons();
             if a.building.get() {
                 return;
             }
@@ -590,18 +551,6 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
             }
         });
         nav.add_controller(press);
-    }
-    {
-        let a = app.clone();
-        results.connect_row_selected(move |_, _| a.sync_row_icons());
-    }
-    {
-        let weak = Rc::downgrade(&app);
-        window.connect_is_active_notify(move |_| {
-            if let Some(a) = weak.upgrade() {
-                a.sync_row_icons();
-            }
-        });
     }
     {
         let a = app.clone();
@@ -682,8 +631,9 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
                     match r {
                         Ok(b) => {
                             let where_ = b.map(|p| p.display().to_string()).unwrap_or_default();
-                            a2.after_change(&format!("Reset config.toml (backup: {where_})"));
+                            a2.after_change();
                             a2.rebuild(None);
+                            a2.toast(&format!("config.toml reset. Backup: {where_}"), false);
                         }
                         Err(e) => a2.toast_error(&e),
                     }
@@ -846,17 +796,13 @@ impl AppInner {
             self.control_slots[usize::from(!left)].remove(&self.controls);
             slot.append(&self.controls);
         }
+        self.sidebar_top.set_visible(left);
         let cfg = self.cfg();
         let (tokens, _, _) = glaze_common::config_check::load_tokens(&effective_for_window(&cfg));
         let inputs = StyleInputs {
             reduced_motion: reduced_motion(&cfg),
             duration_scale: duration_scale(&cfg),
             reduced_effects: cfg.appearance.reduced_effects,
-            texture_url: texture_url(
-                &cfg.appearance.texture,
-                cfg.appearance.texture_intensity,
-                &tokens,
-            ),
         };
         self.provider
             .load_from_string(&style::css(&tokens, &inputs));
@@ -871,8 +817,7 @@ impl AppInner {
         self.toast_revealer.set_transition_duration(ms);
         let old = self.tokens.borrow();
         let recolor = old.palette.ink != tokens.palette.ink
-            || old.palette.text_secondary != tokens.palette.text_secondary
-            || old.palette.accent_text != tokens.palette.accent_text;
+            || old.palette.text_secondary != tokens.palette.text_secondary;
         drop(old);
         *self.tokens.borrow_mut() = tokens;
         if recolor {
@@ -893,7 +838,7 @@ impl AppInner {
         match tone {
             IconTone::Ink => t.palette.ink,
             IconTone::Secondary => t.palette.text_secondary,
-            IconTone::OnAccent => t.palette.accent_text,
+            IconTone::Tile => return "#ffffff".into(),
         }
         .to_rgb()
         .to_hex()
@@ -915,6 +860,20 @@ impl AppInner {
         Some(image)
     }
 
+    /// A page's glyph on its coloured tile.
+    pub fn page_tile(&self, page: Page) -> gtk::Box {
+        let tile = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        tile.add_css_class("fs-page-tile");
+        tile.add_css_class(page.tile());
+        tile.set_valign(gtk::Align::Center);
+        let glyph = self.icon(page.icon(), 16, IconTone::Tile);
+        glyph.set_hexpand(true);
+        tile.append(&glyph);
+        // Or the glyph's own expand makes the tile as wide as its row allows.
+        tile.set_hexpand(false);
+        tile
+    }
+
     /// An ink glyph that follows the theme (recoloured on every style change).
     pub fn icon(&self, name: &'static str, size: i32, tone: IconTone) -> gtk::Image {
         let img = gtk::Image::new();
@@ -927,55 +886,6 @@ impl AppInner {
             .borrow_mut()
             .push((img.downgrade(), name, size, tone));
         img
-    }
-
-    fn set_icon_tone(&self, img: &gtk::Image, tone: IconTone) {
-        let mut icons = self.icons.borrow_mut();
-        let Some(entry) = icons
-            .iter_mut()
-            .find(|(w, ..)| w.upgrade().as_ref() == Some(img))
-        else {
-            return;
-        };
-        if entry.3 == tone {
-            return;
-        }
-        entry.3 = tone;
-        let (_, name, size, _) = *entry;
-        drop(icons);
-        if let Some(t) = self.render_icon(name, size, tone) {
-            img.set_paintable(Some(&t));
-        }
-    }
-
-    /// Icons are textures, so CSS cannot recolour them: match each row's icon
-    /// to its fill (accent while picked in the active window).
-    fn sync_row_icons(&self) {
-        let active = self.window.is_active();
-        for (list, idle) in [
-            (&self.nav, IconTone::Ink),
-            (&self.results, IconTone::Secondary),
-        ] {
-            let mut next = list.first_child();
-            while let Some(child) = next {
-                next = child.next_sibling();
-                let Some(row) = child.downcast_ref::<gtk::ListBoxRow>() else {
-                    continue;
-                };
-                let icon = row
-                    .child()
-                    .and_then(|b| b.first_child())
-                    .and_downcast::<gtk::Image>();
-                if let Some(icon) = icon {
-                    let tone = if active && row.is_selected() {
-                        IconTone::OnAccent
-                    } else {
-                        idle
-                    };
-                    self.set_icon_tone(&icon, tone);
-                }
-            }
-        }
     }
 
     fn recolor_icons(&self) {
@@ -1210,6 +1120,7 @@ impl AppInner {
         self.ensure_page(p);
         self.current.set(p);
         self.stack.set_visible_child_name(p.slug());
+        self.title.set_text(p.title());
         self.prune_pages();
         self.building.set(true);
         if let Some((_, row, _)) = self.nav_rows.borrow().iter().find(|(q, _, _)| *q == p) {
@@ -1265,7 +1176,7 @@ impl AppInner {
             per_page.push(e.page);
             let row = gtk::ListBoxRow::new();
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-            b.append(&self.icon(e.page.icon(), 18, IconTone::Secondary));
+            b.append(&self.page_tile(e.page));
             let v = gtk::Box::new(gtk::Orientation::Vertical, 1);
             let t = gtk::Label::new(Some(e.title));
             t.set_xalign(0.0);
@@ -1307,6 +1218,10 @@ impl AppInner {
         }
         *self.results_ids.borrow_mut() = ids;
         self.update_nav_counts(&per_page);
+        self.title.set_text("Search");
+        self.title.set_margin_start(0);
+        // It would reset the page behind the results.
+        self.reset_btn.set_visible(false);
         self.stack.set_visible_child_name("search");
     }
 
@@ -1377,7 +1292,7 @@ impl AppInner {
     ) -> Result<(), String> {
         let r = self.store.borrow_mut().set(doc, path, value, label);
         match &r {
-            Ok(()) => self.after_change(label),
+            Ok(()) => self.after_change(),
             Err(e) => self.toast_error(e),
         }
         r
@@ -1386,7 +1301,7 @@ impl AppInner {
     pub fn remove(self: &Rc<Self>, doc: Doc, path: &str, label: &str) -> Result<(), String> {
         let r = self.store.borrow_mut().remove(doc, path, label);
         match &r {
-            Ok(()) => self.after_change(label),
+            Ok(()) => self.after_change(),
             Err(e) => self.toast_error(e),
         }
         r
@@ -1400,7 +1315,7 @@ impl AppInner {
     ) -> Result<(), String> {
         let r = self.store.borrow_mut().apply(changes, label, destructive);
         match &r {
-            Ok(()) => self.after_change(label),
+            Ok(()) => self.after_change(),
             Err(e) => self.toast_error(e),
         }
         r
@@ -1436,7 +1351,7 @@ impl AppInner {
         });
     }
 
-    pub fn after_change(self: &Rc<Self>, label: &str) {
+    pub fn after_change(self: &Rc<Self>) {
         self.apply_style();
         self.sync_system_scheme();
         self.refresh_header();
@@ -1451,7 +1366,7 @@ impl AppInner {
         cur.extend(added);
         drop(cur);
         notify_service();
-        self.toast(&format!("Saved: {label}"), true);
+        self.toast_revealer.set_reveal_child(false);
     }
 
     pub fn undo(self: &Rc<Self>) {
@@ -1504,6 +1419,7 @@ impl AppInner {
             move || {
                 if a.apply(changes.clone(), &format!("Reset {}", page.title()), true).is_ok() {
                     a.rebuild(None);
+                    a.toast(&format!("{} is back to its defaults", page.title()), true);
                 }
             },
         );
@@ -1512,14 +1428,14 @@ impl AppInner {
     pub fn refresh_header(&self) {
         let s = self.store.borrow();
         self.undo_btn.set_sensitive(s.can_undo());
+        self.undo_btn.set_visible(s.can_undo());
         let tip = s
             .undo_label()
             .map(|l| format!("Undo “{l}” (Ctrl+Z)"))
             .unwrap_or_else(|| "Nothing to undo".into());
         self.undo_btn.set_tooltip_text(Some(&tip));
         let page = self.current.get();
-        self.reset_btn
-            .set_sensitive(!page.reset_changes().is_empty());
+        self.reset_btn.set_visible(!page.reset_changes().is_empty());
         self.reset_btn.set_tooltip_text(Some(&format!(
             "Reset every {} setting to its default",
             page.title().to_lowercase()
@@ -1604,16 +1520,3 @@ fn notify_service() {
 
 #[allow(dead_code)]
 fn _assert_gio(_: &gio::Cancellable) {}
-
-#[cfg(test)]
-mod tests {
-    use super::mix_grain;
-
-    #[test]
-    fn grain_is_mixed_into_an_opaque_tile() {
-        // Clear, and black at full alpha.
-        let mut px = [0, 0, 0, 0, 0, 0, 0, 255];
-        mix_grain(&mut px, [10, 20, 200], 1.0);
-        assert_eq!(px, [10, 20, 200, 255, 5, 10, 100, 255]);
-    }
-}

@@ -40,6 +40,7 @@
             <Dependency>polkit</Dependency>
             <Dependency>lxqt-policykit</Dependency>
             <Dependency>dejavu-fonts</Dependency>
+            <Dependency>cantarell-fonts</Dependency>
             <Dependency>dconf</Dependency>
             <Dependency>gsettings-desktop-schemas</Dependency>
             <Dependency>gtk4-layer-shell</Dependency>

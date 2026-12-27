@@ -1400,7 +1400,8 @@ pub fn import_path(app: &App, path: &std::path::Path) {
             let r = crate::cli::install_theme(&mut a.store.borrow_mut(), &src, &checked);
             match r {
                 Ok(_) => {
-                    a.after_change(&format!("Imported theme \"{}\"", checked.name));
+                    a.after_change();
+                    a.toast(&format!("Imported theme “{}”", checked.name), true);
                     a.rebuild(None);
                 }
                 Err(e) => a.toast_error(&e),

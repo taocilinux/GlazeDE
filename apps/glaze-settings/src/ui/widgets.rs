@@ -23,7 +23,7 @@ pub fn action_button(label: &str) -> gtk::Button {
     b
 }
 
-/// Page scaffold with a title and scrolled content.
+/// Page scaffold with scrolled content. The title is in the title bar.
 pub struct PageBuilder {
     pub content: gtk::Box,
     pub scroller: gtk::ScrolledWindow,
@@ -31,13 +31,8 @@ pub struct PageBuilder {
 
 impl PageBuilder {
     pub fn new(app: &App, page: Page) -> PageBuilder {
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 20);
         content.add_css_class("fs-page");
-        let t = gtk::Label::new(Some(page.title()));
-        t.add_css_class("fs-page-title");
-        t.set_xalign(0.0);
-        t.set_accessible_role(gtk::AccessibleRole::Heading);
-        content.append(&t);
         let clamp = gtk::Box::new(gtk::Orientation::Vertical, 0);
         clamp.set_halign(gtk::Align::Fill);
         clamp.set_hexpand(true);
@@ -50,15 +45,19 @@ impl PageBuilder {
         viewport.set_scroll_to_focus(true);
         viewport.set_child(Some(&clamp));
         scroller.set_child(Some(&viewport));
-        // Centre a column of at most 880 px: the horizontal adjustment's
+        // Centre a column of at most 700 px, with the title above its edge: the horizontal adjustment's
         // page size is the scroller's width.
         {
             let c = clamp.clone();
+            let title = app.title.clone();
             scroller.hadjustment().connect_page_size_notify(move |adj| {
-                let m = ((adj.page_size() as i32 - 880) / 2).max(0);
+                let m = ((adj.page_size() as i32 - 748) / 2).max(0);
                 if c.margin_start() != m {
                     c.set_margin_start(m);
                     c.set_margin_end(m);
+                }
+                if c.is_mapped() && title.margin_start() != m {
+                    title.set_margin_start(m);
                 }
             });
         }
@@ -75,7 +74,7 @@ impl PageBuilder {
     }
 }
 
-/// A paper card with a title and optional note.
+/// A group of rows on one sheet, with its title and note above it.
 pub struct Card {
     pub frame: gtk::Box,
     pub heading: gtk::Box,
@@ -87,7 +86,7 @@ pub struct Card {
 impl Card {
     pub fn new(title: &str, note: Option<&str>) -> Card {
         let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        frame.add_css_class("fs-card");
+        frame.add_css_class("fs-group");
         let head = gtk::Box::new(gtk::Orientation::Vertical, 2);
         head.add_css_class("fs-card-head");
         head.set_visible(!title.is_empty() || note.is_some());
@@ -107,7 +106,9 @@ impl Card {
         head.append(&n);
         frame.append(&head);
         let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        body.set_margin_bottom(6);
+        body.add_css_class("fs-card");
+        // A title without rows (yet) shows no empty sheet.
+        body.set_visible(false);
         frame.append(&body);
         Card {
             frame,
@@ -119,6 +120,7 @@ impl Card {
     }
 
     pub fn add(&self, w: &impl IsA<gtk::Widget>) {
+        self.body.set_visible(true);
         if self.count.get() > 0 {
             let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
             sep.add_css_class("fs-sep");
@@ -352,6 +354,12 @@ pub fn choice<F>(
 where
     F: Fn(&App, usize) -> Result<(), String> + 'static,
 {
+    // Two answers fit side by side. More go in a pop-up button, which keeps
+    // the right edge of the rows quiet.
+    if labels.len() > 2 {
+        let labels: Vec<String> = labels.iter().map(|l| l.to_string()).collect();
+        return dropdown(app, id, &labels, selected, sub, false, on).0;
+    }
     styled_choice(app, id, labels, selected, sub, on, |_, _| {})
 }
 
