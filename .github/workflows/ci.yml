@@ -91,10 +91,10 @@ jobs:
       - name: Cross-target compile + lint (Windows -> portable Linux targets)
         if: runner.os == 'Windows'
         run: |
-          cargo check --workspace --exclude glaze-compositor --all-targets --target x86_64-unknown-linux-gnu
-          cargo clippy --workspace --exclude glaze-compositor --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
-          cargo check --workspace --exclude glaze-compositor --all-targets --target aarch64-unknown-linux-gnu
-          cargo clippy --workspace --exclude glaze-compositor --all-targets --target aarch64-unknown-linux-gnu -- -D warnings
+          cargo check --workspace --exclude glaze-compositor --exclude glaze-lock-ui --all-targets --target x86_64-unknown-linux-gnu
+          cargo clippy --workspace --exclude glaze-compositor --exclude glaze-lock-ui --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
+          cargo check --workspace --exclude glaze-compositor --exclude glaze-lock-ui --all-targets --target aarch64-unknown-linux-gnu
+          cargo clippy --workspace --exclude glaze-compositor --exclude glaze-lock-ui --all-targets --target aarch64-unknown-linux-gnu -- -D warnings
 
   fedora:
     name: fedora (x86_64, GTK4)
