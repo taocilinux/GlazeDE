@@ -11,9 +11,9 @@ use gtk4::{gio, glib};
 use glaze_common::config::AppearanceConfig;
 use glaze_common::config_check::{theme_dirs, theme_source, BUNDLED_THEMES};
 use glaze_design::overrides::ThemeOverrides;
-use glaze_design::{ColorScheme, Palette, ThemeKind, ThemeTokens};
+use glaze_design::{Color, ColorScheme, ThemeKind, ThemeTokens};
 
-use super::appearance::draw_scene;
+use super::appearance::{hills, rounded};
 use crate::catalog::Page;
 use crate::store::{value_of, Change, Doc};
 use crate::theme_store::{self, State, StoreTheme};
@@ -114,27 +114,217 @@ fn pick(app: &App, kind: ThemeKind, spec: Option<&str>, name: &str) -> Result<()
     app.apply(changes, &format!("Theme: {name}"), false)
 }
 
-/// The theme's own colours, light and dark, and whether its corners are round.
-fn colours(kind: ThemeKind, overrides: &ThemeOverrides) -> ([Palette; 2], f64) {
-    let mut round = 1.0;
-    let palettes = ColorScheme::ALL.map(|scheme| {
+/// The theme in light and dark, without the user's own changes.
+fn both_schemes(kind: ThemeKind, overrides: &ThemeOverrides) -> [ThemeTokens; 2] {
+    ColorScheme::ALL.map(|scheme| {
         let mut t = ThemeTokens::for_kind(kind, scheme);
         overrides.apply(&mut t);
-        round = f64::from(t.metrics.window_radius.min(5)) / 5.0;
-        t.palette
-    });
-    (palettes, round)
+        t
+    })
 }
 
 fn picture(kind: ThemeKind, overrides: &ThemeOverrides) -> gtk::DrawingArea {
-    let (palettes, round) = colours(kind, overrides);
+    let tokens = both_schemes(kind, overrides);
     let clay = kind == ThemeKind::Clay && overrides.palette_light.is_empty();
     let area = gtk::DrawingArea::new();
     area.add_css_class("fs-theme-picture");
-    area.set_content_width(195);
-    area.set_content_height(120);
-    area.set_draw_func(move |_, cr, w, h| draw_scene(cr, w, h, palettes, 2, clay, round));
+    area.set_content_width(PICTURE.0 as i32);
+    area.set_content_height(PICTURE.1 as i32);
+    area.set_draw_func(move |area, cr, w, h| {
+        cr.scale(f64::from(w) / PICTURE.0, f64::from(h) / PICTURE.1);
+        rounded(cr, 0.0, 0.0, PICTURE.0, PICTURE.1, 10.0);
+        cr.clip();
+        for (i, t) in tokens.iter().enumerate() {
+            let _ = cr.save();
+            cr.rectangle(i as f64 * HALF, 0.0, HALF, PICTURE.1);
+            cr.clip();
+            let _ = cr.save();
+            cr.scale(PICTURE.0 / 104.0, PICTURE.1 / 64.0);
+            paint(cr, t.palette.canvas);
+            let _ = cr.paint();
+            hills(cr, &t.palette, i == 1, clay);
+            let _ = cr.restore();
+            cr.translate(i as f64 * HALF, 0.0);
+            draw_desktop(cr, t, &area.pango_context());
+            let _ = cr.restore();
+        }
+    });
     area
+}
+
+const PICTURE: (f64, f64) = (195.0, 120.0);
+const HALF: f64 = PICTURE.0 / 2.0;
+
+fn paint(cr: &gtk::cairo::Context, c: Color) {
+    let [r, g, b, a] = [c.r, c.g, c.b, c.a].map(|v| f64::from(v) / 255.0);
+    cr.set_source_rgba(r, g, b, a);
+}
+
+/// One half of a theme picture: a window over the taskbar, with the theme's
+/// borders, corners, shadow, fonts, icon weight and taskbar height.
+fn draw_desktop(cr: &gtk::cairo::Context, t: &ThemeTokens, pango: &gtk::pango::Context) {
+    let (p, m) = (&t.palette, &t.metrics);
+    let stroke = m.stroke_width;
+    let (wr, br) = (f64::from(m.window_radius), f64::from(m.control_radius));
+    // A filled shape with the theme's border just inside its edge.
+    let sheet = |x: f64, y: f64, w: f64, h: f64, r: f64, fill: Color, edge: Color| {
+        rounded(cr, x, y, w, h, r);
+        paint(cr, fill);
+        let _ = cr.fill();
+        if stroke > 0.0 {
+            let i = stroke / 2.0;
+            rounded(cr, x + i, y + i, w - stroke, h - stroke, (r - i).max(0.0));
+            paint(cr, edge);
+            cr.set_line_width(stroke);
+            let _ = cr.stroke();
+        }
+    };
+
+    let (x, y, w, h) = (10.0, 12.0, HALF - 20.0, 76.0);
+    let s = t.shadows.window;
+    if !s.is_none() {
+        // Stacked sheets, each a little larger, stand in for the blur.
+        let steps = s.blur.max(1);
+        let mut c = p.shadow;
+        c.a = (f64::from(c.a) * t.shadows.strength / f64::from(steps)).clamp(0.0, 255.0) as u8;
+        for k in 0..steps {
+            let g = f64::from(s.spread) + f64::from(k) - f64::from(steps - 1) / 2.0;
+            let (sx, sy) = (x + f64::from(s.x) - g, y + f64::from(s.y) - g);
+            rounded(cr, sx, sy, w + 2.0 * g, h + 2.0 * g, (wr + g).max(0.0));
+            paint(cr, c);
+            let _ = cr.fill();
+        }
+    }
+    sheet(x, y, w, h, wr, p.surface_raised, p.border);
+
+    let text = |s: &str, family: &str, size: f64, bold: bool, x: f64, base: f64, right: bool| {
+        let mut want = gtk::pango::FontDescription::new();
+        want.set_family(family);
+        // The first font of the list this computer has.
+        let family = pango
+            .load_font(&want)
+            .and_then(|f| f.describe().family().map(|f| f.to_string()))
+            .unwrap_or_default();
+        let weight = if bold {
+            gtk::cairo::FontWeight::Bold
+        } else {
+            gtk::cairo::FontWeight::Normal
+        };
+        cr.select_font_face(&family, gtk::cairo::FontSlant::Normal, weight);
+        cr.set_font_size(size);
+        let width = cr.text_extents(s).map_or(0.0, |e| e.x_advance());
+        cr.move_to(if right { x - width } else { x }, base);
+        let _ = cr.show_text(s);
+    };
+    let ty = &t.typography;
+    paint(cr, p.text_primary);
+    text(
+        "Aa",
+        &ty.display_stack(t.kind),
+        21.0,
+        false,
+        x + 9.0,
+        y + 25.0,
+        false,
+    );
+
+    // Line icons, as heavy as the theme draws them.
+    cr.set_line_width(m.icon_stroke);
+    cr.set_line_cap(gtk::cairo::LineCap::Round);
+    cr.set_line_join(gtk::cairo::LineJoin::Round);
+    paint(cr, p.ink);
+    let row = y + 34.0;
+    folder(cr, x + 9.0, row);
+    globe(cr, x + 31.0, row);
+    sliders(cr, x + 53.0, row);
+
+    let (by, bh, bw) = (y + 55.0, 13.0, 27.0);
+    sheet(x + 9.0, by, bw, bh, br, p.accent, p.accent);
+    sheet(x + 41.0, by, bw, bh, br, p.surface, p.control_border);
+    paint(cr, p.accent_text);
+    text(
+        "On",
+        &ty.ui_family,
+        8.0,
+        ty.emphasis_weight >= 600,
+        x + 17.0,
+        by + 9.5,
+        false,
+    );
+
+    let bar = f64::from(m.panel_height).clamp(24.0, 64.0) * 0.45;
+    let top = PICTURE.1 - bar;
+    paint(cr, p.panel);
+    cr.rectangle(0.0, top, HALF, bar);
+    let _ = cr.fill();
+    paint(cr, p.border);
+    cr.rectangle(0.0, top, HALF, stroke);
+    let _ = cr.fill();
+    let b = bar - 7.0;
+    sheet(5.0, top + 4.0, b, b, br * 0.7, p.accent, p.accent);
+    let task = 9.0 + b;
+    sheet(
+        task,
+        top + 4.0,
+        b * 1.6,
+        b,
+        br * 0.7,
+        p.surface_raised,
+        p.control_border,
+    );
+    let line = f64::from(m.underline_height) * 0.7;
+    paint(cr, p.accent);
+    cr.rectangle(task + b * 0.4, top + 4.0 + b - line, b * 0.8, line);
+    let _ = cr.fill();
+    paint(cr, p.text_primary);
+    text(
+        "9:41",
+        &ty.ui_family,
+        8.0,
+        false,
+        HALF - 6.0,
+        top + bar / 2.0 + 3.2,
+        true,
+    );
+}
+
+fn folder(cr: &gtk::cairo::Context, x: f64, y: f64) {
+    cr.move_to(x + 0.5, y + 11.0);
+    for (dx, dy) in [
+        (0.5, 2.0),
+        (4.5, 2.0),
+        (6.0, 4.0),
+        (12.5, 4.0),
+        (12.5, 11.0),
+    ] {
+        cr.line_to(x + dx, y + dy);
+    }
+    cr.close_path();
+    let _ = cr.stroke();
+}
+
+fn globe(cr: &gtk::cairo::Context, x: f64, y: f64) {
+    let turn = std::f64::consts::TAU;
+    cr.new_sub_path();
+    cr.arc(x + 6.5, y + 6.5, 5.5, 0.0, turn);
+    cr.move_to(x + 1.0, y + 6.5);
+    cr.line_to(x + 12.0, y + 6.5);
+    cr.move_to(x + 6.5, y + 1.0);
+    cr.curve_to(x + 2.5, y + 4.0, x + 2.5, y + 9.0, x + 6.5, y + 12.0);
+    cr.curve_to(x + 10.5, y + 9.0, x + 10.5, y + 4.0, x + 6.5, y + 1.0);
+    let _ = cr.stroke();
+}
+
+fn sliders(cr: &gtk::cairo::Context, x: f64, y: f64) {
+    for (dy, knob) in [(3.5, 8.5), (9.5, 4.5)] {
+        cr.move_to(x + 0.5, y + dy);
+        cr.line_to(x + knob - 2.0, y + dy);
+        cr.move_to(x + knob + 2.0, y + dy);
+        cr.line_to(x + 12.5, y + dy);
+        cr.new_sub_path();
+        cr.arc(x + knob, y + dy, 2.0, 0.0, std::f64::consts::TAU);
+    }
+    let _ = cr.stroke();
 }
 
 /// A grid of theme tiles, three to a row, fewer in a narrow window.

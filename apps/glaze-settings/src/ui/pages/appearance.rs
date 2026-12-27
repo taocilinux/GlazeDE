@@ -73,16 +73,15 @@ fn rgb(c: &gdk::RGBA) -> Color {
     )
 }
 
-/// A small desktop in a theme's colours: light (0), dark (1) or half of each
-/// (2). `round` scales the corners.
-pub fn draw_scene(
+/// A small desktop in the theme's colours: light (0), dark (1) or half of
+/// each (2).
+fn draw_scene(
     cr: &gtk::cairo::Context,
     w: i32,
     h: i32,
     palettes: [Palette; 2],
     which: usize,
     clay: bool,
-    round: f64,
 ) {
     cr.scale(w as f64 / 104., h as f64 / 64.);
     rounded(cr, 0., 0., 104., 64., 6.);
@@ -97,38 +96,17 @@ pub fn draw_scene(
             cr.clip();
         }
         let p = palettes[usize::from(dark)];
-        let hills = if clay {
-            [0xc17a54, 0x98563d, 0x673f32]
-        } else {
-            [0.45, 0.3, 0.18].map(|t| {
-                let c = p.canvas.mix(p.accent, t);
-                u32::from_be_bytes([0, c.r, c.g, c.b])
-            })
-        };
         let rect = |x, y, w, h, r, c| {
             source(cr, c);
-            rounded(cr, x, y, w, h, r * round);
+            rounded(cr, x, y, w, h, r);
             let _ = cr.fill();
         };
         rect(0., 0., 104., 64., 0., p.canvas);
         rect(67., 7., 24., 24., 12., p.accent);
-        for (j, colour) in hills.iter().enumerate() {
-            let y = 32. + j as f64 * 11.;
-            let k = if dark { 0.0019 } else { 0.0039 };
-            cr.set_source_rgb(
-                (colour >> 16) as f64 * k,
-                ((colour >> 8) & 255) as f64 * k,
-                (colour & 255) as f64 * k,
-            );
-            cr.move_to(0., y);
-            cr.curve_to(34., y + 7., 58., y - 10., 104., y - 2.);
-            cr.line_to(104., 64.);
-            cr.line_to(0., 64.);
-            let _ = cr.fill();
-        }
+        hills(cr, &p, dark, clay);
         for (x, y, c) in [(12., 9., p.panel), (31., 21., p.surface_raised)] {
             cr.set_source_rgba(0., 0., 0., 0.14);
-            rounded(cr, x - 1., y, 65., 37., 4. * round);
+            rounded(cr, x - 1., y, 65., 37., 4.);
             let _ = cr.fill();
             rect(x, y, 63., 35., 3., c);
         }
@@ -137,6 +115,32 @@ pub fn draw_scene(
         rect(52., 33., 23., 2., 1., p.border.over(p.surface_raised, 1.0));
         rect(52., 42., 14., 5., 1., p.accent);
         let _ = cr.restore();
+    }
+}
+
+/// Rolling hills in the accent, on a 104 by 64 canvas.
+pub fn hills(cr: &gtk::cairo::Context, p: &Palette, dark: bool, clay: bool) {
+    let hills = if clay {
+        [0xc17a54, 0x98563d, 0x673f32]
+    } else {
+        [0.45, 0.3, 0.18].map(|t| {
+            let c = p.canvas.mix(p.accent, t);
+            u32::from_be_bytes([0, c.r, c.g, c.b])
+        })
+    };
+    for (j, colour) in hills.iter().enumerate() {
+        let y = 32. + j as f64 * 11.;
+        let k = if dark { 0.0019 } else { 0.0039 };
+        cr.set_source_rgb(
+            (colour >> 16) as f64 * k,
+            ((colour >> 8) & 255) as f64 * k,
+            (colour & 255) as f64 * k,
+        );
+        cr.move_to(0., y);
+        cr.curve_to(34., y + 7., 58., y - 10., 104., y - 2.);
+        cr.line_to(104., 64.);
+        cr.line_to(0., 64.);
+        let _ = cr.fill();
     }
 }
 
@@ -163,7 +167,7 @@ fn scheme_tiles(group: &gtk::Box, buttons: &[gtk::ToggleButton], cfg: &GlazeConf
         preview.set_content_width(104);
         preview.set_content_height(64);
         preview.set_draw_func(move |_, cr, w, h| {
-            draw_scene(cr, w, h, palettes, i, clay, 1.0);
+            draw_scene(cr, w, h, palettes, i, clay);
         });
         content.append(&preview);
         content.append(&gtk::Label::new(Some(&name)));
