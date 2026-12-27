@@ -11,17 +11,15 @@ pub(super) enum Target {
 
 pub(super) fn pages(query: &str) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
     [
-        (
-            "network",
-            "Network",
-            "wi-fi wifi wireless internet iwd ethernet",
-        ),
+        ("wifi", "Wi-Fi", "wifi wireless internet iwd"),
+        ("network", "Network", "wired internet ethernet ip address"),
         ("bluetooth", "Bluetooth", "pair devices"),
         ("sound", "Sound", "audio volume mute"),
         ("displays", "Displays", "scale monitor resolution"),
         ("power", "Power", "battery"),
         ("windows", "Windows", "shortcuts snap task view desktops"),
-        ("appearance", "Appearance", "theme colours fonts"),
+        ("appearance", "Appearance", "light dark accent colours"),
+        ("themes", "Themes", "theme store fonts"),
         ("wallpaper", "Wallpaper", "background"),
         ("keyboard", "Keyboard", "layout"),
         ("taskbar", "Taskbar", "panel clock"),
@@ -110,9 +108,9 @@ mod tests {
         }
     }
     #[test]
-    fn wifi_terms_reach_network() {
+    fn wifi_terms_reach_wifi() {
         for q in ["wi-fi", "iwd", "wifi", "wireless"] {
-            assert_eq!(pages(q).next().unwrap().0, "network");
+            assert_eq!(pages(q).next().unwrap().0, "wifi");
         }
     }
 }

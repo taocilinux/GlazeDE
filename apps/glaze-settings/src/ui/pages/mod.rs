@@ -37,6 +37,7 @@ pub fn build(app: &App, p: Page) -> gtk::Widget {
         Page::Displays => displays::build(app),
         Page::Keyboard => keyboard::build(app),
         Page::Sound => system::sound(app),
+        Page::Wifi => radios::wifi(app),
         Page::Network => system::network(app),
         Page::Bluetooth => radios::bluetooth(app),
         Page::Power => system::power(app),

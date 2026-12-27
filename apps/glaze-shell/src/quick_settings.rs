@@ -108,7 +108,7 @@ fn radio(pop: &gtk4::Popover, kind: Kind, title: &'static str) -> gtk4::Box {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     row.add_css_class("glaze-radio");
     let (icon, page) = match kind {
-        Kind::Wifi => ("network-wireless-signal-excellent-symbolic", "network"),
+        Kind::Wifi => ("network-wireless-signal-excellent-symbolic", "wifi"),
         Kind::Bluetooth => ("bluetooth-symbolic", "bluetooth"),
     };
     // Shown once an adapter answers: a PC without one gets no dead switch.

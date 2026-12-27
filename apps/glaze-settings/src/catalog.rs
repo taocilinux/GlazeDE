@@ -11,67 +11,58 @@
 use crate::keys;
 use crate::store::{Change, Doc};
 
-/// Sidebar groups (Windows 2000 Control Panel structure).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Category {
-    Personalise,
-    Desktop,
-    System,
-}
-
-impl Category {
-    pub const ALL: [Category; 3] = [Category::Personalise, Category::Desktop, Category::System];
-
-    pub const fn title(self) -> &'static str {
-        match self {
-            Category::Personalise => "Personalise",
-            Category::Desktop => "Desktop",
-            Category::System => "System",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
+    Wifi,
+    Bluetooth,
+    Network,
+    Power,
+    About,
     Appearance,
     Themes,
-    Wallpaper,
-    LockScreen,
-    LoginScreen,
     Animation,
     Taskbar,
-    StartMenu,
     Windows,
-    Displays,
-    Keyboard,
-    Sound,
-    Network,
-    Bluetooth,
-    Power,
     DefaultApps,
-    About,
+    Displays,
+    StartMenu,
+    Wallpaper,
+    Sound,
+    LockScreen,
+    LoginScreen,
+    Keyboard,
 }
 
 impl Page {
-    pub const ALL: [Page; 17] = [
+    /// Sidebar order, which follows macOS System Settings.
+    pub const ALL: [Page; 18] = [
+        Page::Wifi,
+        Page::Bluetooth,
+        Page::Network,
+        Page::Power,
+        Page::About,
         Page::Appearance,
         Page::Themes,
-        Page::Wallpaper,
-        Page::LockScreen,
-        Page::LoginScreen,
         Page::Animation,
         Page::Taskbar,
-        Page::StartMenu,
         Page::Windows,
-        Page::Displays,
-        Page::Keyboard,
-        Page::Sound,
-        Page::Network,
-        Page::Bluetooth,
-        Page::Power,
         Page::DefaultApps,
-        Page::About,
+        Page::Displays,
+        Page::StartMenu,
+        Page::Wallpaper,
+        Page::Sound,
+        Page::LockScreen,
+        Page::LoginScreen,
+        Page::Keyboard,
     ];
+
+    /// First page after a gap in the sidebar.
+    pub const fn starts_group(self) -> bool {
+        matches!(
+            self,
+            Page::About | Page::Sound | Page::LockScreen | Page::Keyboard
+        )
+    }
 
     pub const fn slug(self) -> &'static str {
         match self {
@@ -87,6 +78,7 @@ impl Page {
             Page::Displays => "displays",
             Page::Keyboard => "keyboard",
             Page::Sound => "sound",
+            Page::Wifi => "wifi",
             Page::Network => "network",
             Page::Bluetooth => "bluetooth",
             Page::Power => "power",
@@ -114,6 +106,7 @@ impl Page {
             Page::Displays => "Displays",
             Page::Keyboard => "Keyboard",
             Page::Sound => "Sound",
+            Page::Wifi => "Wi-Fi",
             Page::Network => "Network",
             Page::Bluetooth => "Bluetooth",
             Page::Power => "Power",
@@ -136,7 +129,8 @@ impl Page {
             Page::Displays => "Resolution, scale, rotation and arrangement of outputs.",
             Page::Keyboard => "Keyboard layout.",
             Page::Sound => "Output volume and mute.",
-            Page::Network => "Wi-Fi and network connections.",
+            Page::Wifi => "Find and join wireless networks.",
+            Page::Network => "Wired connections and their addresses.",
             Page::Bluetooth => "Pair and connect Bluetooth devices.",
             Page::Power => "Battery, power supply and energy-saving options.",
             Page::DefaultApps => "Which application opens links, folders and files.",
@@ -159,24 +153,12 @@ impl Page {
             Page::Displays => "material/monitor",
             Page::Keyboard => "material/keyboard",
             Page::Sound => "material/volume-up",
+            Page::Wifi => "material/wifi",
             Page::Network => "material/lan",
             Page::Bluetooth => "material/bluetooth",
             Page::Power => "material/bolt",
             Page::DefaultApps => "material/widgets",
             Page::About => "material/info",
-        }
-    }
-
-    pub const fn category(self) -> Category {
-        match self {
-            Page::Appearance
-            | Page::Themes
-            | Page::Wallpaper
-            | Page::LockScreen
-            | Page::LoginScreen
-            | Page::Animation => Category::Personalise,
-            Page::Taskbar | Page::StartMenu | Page::Windows => Category::Desktop,
-            _ => Category::System,
         }
     }
 
@@ -825,13 +807,13 @@ pub const STATIC: &[Entry] = &[
         Network,
         "Connections",
         "Network status",
-        "internet ethernet wifi ip address connection",
+        "internet ethernet wired ip address connection",
         Info,
     ),
     e(
         "network.wifi",
-        Network,
-        "Connections",
+        Wifi,
+        "Networks",
         "Use Wi-Fi",
         "wifi wireless wlan radio scan internet connect iwd NetworkManager wpa_supplicant",
         Imm,

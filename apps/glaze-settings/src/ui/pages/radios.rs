@@ -30,8 +30,10 @@ struct Panel {
     modal: Cell<bool>,
 }
 
-pub fn wifi(app: &App) -> Card {
-    card(app, Kind::Wifi, "Wi-Fi", "network.wifi")
+pub fn wifi(app: &App) -> gtk::Widget {
+    let page = PageBuilder::new(app, Page::Wifi);
+    page.add(&card(app, Kind::Wifi, "Networks", "network.wifi").frame);
+    page.finish()
 }
 
 pub fn bluetooth(app: &App) -> gtk::Widget {

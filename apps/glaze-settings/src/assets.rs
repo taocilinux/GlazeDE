@@ -11,6 +11,10 @@
 pub const ICONS: &[(&str, &str)] = &[
     // Google Material Icons, rounded (Apache 2.0, see material/LICENSE).
     (
+        "material/wifi",
+        include_str!("../resources/icons/material/wifi.svg"),
+    ),
+    (
         "material/format-paint",
         include_str!("../resources/icons/material/format-paint.svg"),
     ),

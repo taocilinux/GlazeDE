@@ -19,7 +19,7 @@ use gtk4::{gdk, gio, glib};
 use glaze_common::config::{GlazeConfig, MotionStyle};
 use glaze_design::{ColorScheme, ThemeTokens};
 
-use crate::catalog::{self, Category, Page};
+use crate::catalog::{self, Page};
 use crate::cli::Options;
 use crate::search;
 use crate::store::{Change, Doc, Store};
@@ -434,35 +434,32 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     app.sync_system_scheme();
 
     let mut category_labels = Vec::new();
-    for cat in Category::ALL {
-        if cat != Category::Personalise {
-            let divider = gtk::ListBoxRow::new();
-            divider.update_property(&[gtk::accessible::Property::Label(cat.title())]);
-            divider.set_selectable(false);
-            divider.set_activatable(false);
-            divider.set_focusable(false);
-            divider.add_css_class("fs-nav-heading");
-            nav.append(&divider);
+    for p in Page::ALL {
+        if p.starts_group() {
+            let gap = gtk::ListBoxRow::new();
+            gap.set_selectable(false);
+            gap.set_activatable(false);
+            gap.set_focusable(false);
+            gap.add_css_class("fs-nav-heading");
+            nav.append(&gap);
         }
-        for p in Page::ALL.into_iter().filter(|p| p.category() == cat) {
-            let row = gtk::ListBoxRow::new();
-            let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-            b.append(&app.page_icon(p));
-            let l = gtk::Label::new(Some(p.title()));
-            l.set_hexpand(true);
-            l.set_xalign(0.0);
-            b.append(&l);
-            category_labels.push((l, row.clone(), p.title()));
-            let count = gtk::Label::new(None);
-            count.add_css_class("fs-nav-count");
-            count.set_valign(gtk::Align::Center);
-            count.set_visible(false);
-            b.append(&count);
-            row.set_child(Some(&b));
-            row.update_property(&[gtk::accessible::Property::Label(p.title())]);
-            nav.append(&row);
-            app.nav_rows.borrow_mut().push((p, row, count));
-        }
+        let row = gtk::ListBoxRow::new();
+        let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        b.append(&app.page_icon(p));
+        let l = gtk::Label::new(Some(p.title()));
+        l.set_hexpand(true);
+        l.set_xalign(0.0);
+        b.append(&l);
+        category_labels.push((l, row.clone(), p.title()));
+        let count = gtk::Label::new(None);
+        count.add_css_class("fs-nav-count");
+        count.set_valign(gtk::Align::Center);
+        count.set_visible(false);
+        b.append(&count);
+        row.set_child(Some(&b));
+        row.update_property(&[gtk::accessible::Property::Label(p.title())]);
+        nav.append(&row);
+        app.nav_rows.borrow_mut().push((p, row, count));
     }
 
     // On a half-width desktop keep the controls usable and move search to

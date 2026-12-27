@@ -64,7 +64,6 @@ pub fn sound(app: &App) -> gtk::Widget {
 
 pub fn network(app: &App) -> gtk::Widget {
     let page = PageBuilder::new(app, Page::Network);
-    page.add(&super::radios::wifi(app).frame);
     let card = Card::new("Wired connections", Some("Checking…"));
     let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
     app.register("network.status", &card.frame, &card.frame);
