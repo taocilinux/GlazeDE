@@ -18,7 +18,7 @@ Last reviewed 27 December 2026. Done means verified locally. Release status is t
 | --- | --- |
 | Live greeter testing | Verify the installed helper, administrator prompt, login appearance and reset in separate VMs for each supported greeter. |
 | Physical iwd testing | Repeat the mock connection and disconnect tests on an iwd-managed adapter. |
-| Native Kedi package verification | Build the recipe on an x86_64 PISI builder and check the installed desktop session. |
+| Native Kedi package verification | The 0.2.1 recipe builds in a Kedi x86_64 image, and the packaged desktop starts and locks in a nested session. Check login, lock, sleep and unlock on an installed Kedi. |
 
 ## Done
 
