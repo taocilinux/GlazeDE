@@ -8,7 +8,8 @@
 //!
 //! It also takes a `sleep` delay inhibitor and locks the screen when logind
 //! announces `PrepareForSleep`, so the desktop is never shown unlocked on
-//! wake, whoever started the sleep.
+//! wake, whoever started the sleep. `loginctl lock-session` locks too, through
+//! the `Lock` signal of this session.
 //!
 //! Without a system bus or logind (elogind) nothing is held and logind, if
 //! any, keeps its own lid policy. If the compositor dies its inhibitors close
@@ -22,13 +23,14 @@ use calloop::timer::{TimeoutAction, Timer};
 use glaze_common::config::{GlazeConfig, LidAction};
 use tracing::{info, warn};
 use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::OwnedFd;
+use zbus::zvariant::{OwnedFd, OwnedObjectPath};
 
 use crate::state::State;
 
 const DEST: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
+const SESSION: &str = "org.freedesktop.login1.Session";
 /// How long sleep waits for the lock (logind's InhibitDelayMaxSec is 5 s).
 const LOCK_WAIT: Duration = Duration::from_secs(3);
 /// Time for the first locked frame to reach the screen before sleep.
@@ -38,6 +40,8 @@ const LOCKED_FRAME: Duration = Duration::from_millis(250);
 pub enum Event {
     /// The machine is about to sleep. Send on the channel once locked.
     PrepareForSleep(mpsc::Sender<()>),
+    /// `loginctl lock-session`, or anything else that asks logind for a lock.
+    Lock,
 }
 
 pub struct Logind {
@@ -67,6 +71,13 @@ impl Logind {
         });
         if lid_inhibitor.is_some() {
             info!("logind: Glaze handles the laptop lid");
+        }
+        let (lock_conn, lock_events) = (conn.clone(), events.clone());
+        let spawned = std::thread::Builder::new()
+            .name("glaze-logind-lock".into())
+            .spawn(move || watch_lock(&lock_conn, &lock_events));
+        if let Err(e) = spawned {
+            warn!(%e, "logind: cannot start the lock watcher");
         }
         let thread_conn = conn.clone();
         let spawned = std::thread::Builder::new()
@@ -112,6 +123,34 @@ fn inhibit(proxy: &Proxy<'_>, what: &str, why: &str, mode: &str) -> Option<Owned
             warn!(what, mode, %e, "logind: inhibitor refused");
             None
         }
+    }
+}
+
+/// The logind session of this process: `XDG_SESSION_ID` when logind knows it
+/// (glaze-session makes one up when there is none), else the one it runs in.
+fn session_path(manager: &Proxy<'_>, id: Option<&str>) -> zbus::Result<OwnedObjectPath> {
+    if let Some(path) = id.and_then(|id| manager.call("GetSession", &(id,)).ok()) {
+        return Ok(path);
+    }
+    manager.call("GetSessionByPID", &(std::process::id(),))
+}
+
+/// The lock watcher thread: pass on the `Lock` signals of this session.
+fn watch_lock(conn: &Connection, events: &Sender<Event>) {
+    let id = std::env::var("XDG_SESSION_ID").ok();
+    let signals = Proxy::new(conn, DEST, PATH, MANAGER)
+        .and_then(|manager| session_path(&manager, id.as_deref()))
+        .and_then(|path| Proxy::new(conn, DEST, path, SESSION))
+        .and_then(|session| session.receive_signal("Lock"));
+    match signals {
+        Ok(signals) => {
+            for _ in signals {
+                if events.send(Event::Lock).is_err() {
+                    break; // compositor gone
+                }
+            }
+        }
+        Err(e) => warn!(%e, "logind: cannot watch for lock requests"),
     }
 }
 
@@ -167,10 +206,15 @@ impl State {
         let Some(logind) = Logind::start(tx) else {
             return;
         };
-        let res = self.loop_handle.insert_source(rx, |ev, _, state| {
-            if let calloop::channel::Event::Msg(Event::PrepareForSleep(ack)) = ev {
+        let res = self.loop_handle.insert_source(rx, |ev, _, state| match ev {
+            calloop::channel::Event::Msg(Event::PrepareForSleep(ack)) => {
                 state.prepare_for_sleep(ack);
             }
+            calloop::channel::Event::Msg(Event::Lock) => {
+                info!("logind asks for a lock");
+                state.start_locker();
+            }
+            calloop::channel::Event::Closed => {}
         });
         if let Err(e) = res {
             warn!(%e, "logind: event source");
@@ -262,7 +306,95 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use super::is_internal;
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+    use zbus::blocking::connection;
+    use zbus::zvariant::ObjectPath;
+
+    const MINE: &str = "/org/freedesktop/login1/session/_7";
+
+    struct FakeManager;
+
+    #[zbus::interface(name = "org.freedesktop.login1.Manager")]
+    impl FakeManager {
+        fn get_session(&self, id: &str) -> zbus::fdo::Result<ObjectPath<'static>> {
+            match id {
+                "7" => Ok(ObjectPath::from_static_str_unchecked(MINE)),
+                _ => Err(zbus::fdo::Error::Failed("no such session".into())),
+            }
+        }
+
+        #[zbus(name = "GetSessionByPID")]
+        fn get_session_by_pid(&self, _pid: u32) -> ObjectPath<'static> {
+            ObjectPath::from_static_str_unchecked("/org/freedesktop/login1/session/by_pid")
+        }
+    }
+
+    struct Bus(Child);
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn a_lock_request_for_this_session_reaches_the_compositor() {
+        let daemon = Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address=1"])
+            .stdout(Stdio::piped())
+            .spawn();
+        let Ok(mut daemon) = daemon.map(Bus) else {
+            eprintln!("dbus-daemon is not installed; skipped");
+            return;
+        };
+        let out = BufReader::new(daemon.0.stdout.take().unwrap());
+        let address = out.lines().next().unwrap().unwrap();
+        let logind = connection::Builder::address(address.as_str())
+            .unwrap()
+            .name(DEST)
+            .unwrap()
+            .serve_at(PATH, FakeManager)
+            .unwrap()
+            .build()
+            .unwrap();
+        let conn = connection::Builder::address(address.as_str())
+            .unwrap()
+            .build()
+            .unwrap();
+
+        let manager = Proxy::new(&conn, DEST, PATH, MANAGER).unwrap();
+        assert_eq!(session_path(&manager, Some("7")).unwrap().as_str(), MINE);
+        // The id glaze-session makes up is unknown to logind.
+        for id in [Some("glaze-123"), None] {
+            assert!(session_path(&manager, id)
+                .unwrap()
+                .as_str()
+                .ends_with("by_pid"));
+        }
+
+        let (tx, rx) = calloop::channel::channel();
+        let watched = session_path(&manager, None).unwrap();
+        std::thread::spawn(move || watch_lock(&conn, &tx));
+        // Repeat until the watcher has subscribed. Another session's request
+        // goes first each time and must not count.
+        let mut locked = false;
+        for _ in 0..50 {
+            for path in ["/org/freedesktop/login1/session/other", watched.as_str()] {
+                logind
+                    .emit_signal(None::<&str>, path, SESSION, "Lock", &())
+                    .unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            if matches!(rx.try_recv(), Ok(Event::Lock)) {
+                locked = true;
+                break;
+            }
+        }
+        assert!(locked);
+    }
 
     #[test]
     fn internal_panels_by_connector_name() {
