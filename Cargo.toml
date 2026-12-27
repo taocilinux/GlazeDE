@@ -12,6 +12,7 @@ members = [
     "crates/glaze-x11",
     "crates/glaze-shell-core",
     "crates/glaze-core-shell",
+    "crates/glaze-lock-ui",
     "crates/glaze-backend",
     "crates/glaze-integration-tests",
     "crates/glaze-cli",
@@ -28,7 +29,7 @@ members = [
 exclude = ["apps/glaze-shell", "apps/glaze-settings", "apps/glaze-files"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 license = "MIT"
 authors = ["Glaze contributors"]
@@ -45,7 +46,7 @@ lto = "thin"
 codegen-units = 1
 
 # Smithay 0.7.0 plus a backport of upstream ed563d936 (layer surfaces: skip
-# the pre-commit check after the role is destroyed). Drop when moving to a
-# Smithay release that contains it. See vendor/smithay/GLAZE-PATCH.md.
+# the pre-commit check after the role is destroyed) and a session lock fix. Drop when moving to a
+# Smithay release that contains both. See vendor/smithay/GLAZE-PATCH.md.
 [patch.crates-io]
 smithay = { path = "vendor/smithay" }

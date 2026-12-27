@@ -30,6 +30,9 @@ USAGE:
   (logged with the reason) when it is missing, produces no Wayland socket
   within GLAZE_COMPOSITOR_TIMEOUT seconds (default 20), dies right away, or
   crashed in the last 10 minutes (~/.local/state/glaze/compositor-failed).
+  Without Sway installed the session ends instead.
+  run without --backend does the same, or starts no compositor inside a running
+  Wayland session.
   run --x11 (same as --backend x11) is the Xorg session: glaze-x11 manages the
   display the display manager started, and is restarted once if it crashes.
     glaze-session status
@@ -129,8 +132,6 @@ fn cmd_check(args: &[String]) -> ExitCode {
     }
 }
 
-/// Seconds to wait for glaze-compositor's Wayland socket before falling back
-/// to Sway (`GLAZE_COMPOSITOR_TIMEOUT`, default 20).
 /// PolicyKit authentication agents Glaze can start, most preferred first.
 /// Distributions ship different ones (Taoci: MATE, Kedi: LXQt).
 const POLKIT_AGENTS: &[&str] = &[
@@ -148,6 +149,8 @@ fn polkit_agent(exists: impl Fn(&str) -> bool) -> Option<&'static str> {
     POLKIT_AGENTS.iter().copied().find(|p| exists(p))
 }
 
+/// Seconds to wait for glaze-compositor's Wayland socket before falling back
+/// to Sway (`GLAZE_COMPOSITOR_TIMEOUT`, default 20).
 fn compositor_timeout() -> Duration {
     let secs = std::env::var("GLAZE_COMPOSITOR_TIMEOUT")
         .ok()
@@ -194,10 +197,53 @@ fn write_crash_marker(reason: &str) {
     let _ = std::fs::write(&path, format!("{reason}\n"));
 }
 
+/// Sway is optional: KediLinux does not package it.
+fn sway_installed() -> bool {
+    glaze_service::registry::program_exists("sway")
+}
+
+/// `auto` in a fresh login (no display yet) is the Glaze compositor. Inside a
+/// running Wayland session it stays `auto`: no compositor is started.
+fn resolve_backend(backend: String, display: Option<&str>) -> String {
+    if backend == "auto" && display.is_none_or(str::is_empty) {
+        "glaze".to_string()
+    } else {
+        backend
+    }
+}
+
+/// The sway config of a nested run: its own file when packaged, else the one
+/// the full session uses.
+fn nested_sway_config() -> Option<std::path::PathBuf> {
+    let own = std::path::PathBuf::from("/usr/share/glaze/sway-nested.conf");
+    own.is_file().then_some(own).or_else(glaze_sway_config)
+}
+
+/// Let the session find the programs installed next to it. A display manager
+/// does not put `~/.local/bin` on PATH, and components are started by name.
+fn add_own_dir_to_path() {
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+    else {
+        return;
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<_> = std::env::split_paths(&path).collect();
+    if dirs.contains(&dir) {
+        return;
+    }
+    dirs.push(dir);
+    if let Ok(path) = std::env::join_paths(dirs) {
+        std::env::set_var("PATH", path);
+    }
+}
+
 /// Try to bring up glaze-compositor as the session compositor. `Err` carries
 /// the reason, logged before falling back to Sway.
 fn start_glaze_compositor(supervisor: &mut Supervisor) -> Result<String, String> {
-    if let Some(why) = recent_crash() {
+    // Without Sway there is nothing else to start, so try again.
+    if let Some(why) = recent_crash().filter(|_| sway_installed()) {
         return Err(format!(
             "it failed less than 10 minutes ago ({why}); remove {} to retry now",
             crash_marker().display()
@@ -230,9 +276,11 @@ fn cmd_run(args: &[String]) -> ExitCode {
         backend = "x11".to_string();
     }
     let nested = has_flag(args, "--nested");
+    add_own_dir_to_path();
     if backend == "x11" {
         return run_x11();
     }
+    backend = resolve_backend(backend, std::env::var("WAYLAND_DISPLAY").ok().as_deref());
     let profile = session_profile(args);
     let core = profile == glaze_common::config::Profile::Core;
     if core {
@@ -305,6 +353,10 @@ fn cmd_run(args: &[String]) -> ExitCode {
             }
             Err(reason) => {
                 eprintln!("glaze-session: Glaze compositor unavailable: {reason}");
+                if !sway_installed() {
+                    eprintln!("glaze-session: Sway is not installed; ending the session");
+                    return ExitCode::FAILURE;
+                }
                 eprintln!("glaze-session: FALLING BACK TO SWAY");
                 backend = "sway".to_string();
                 plan = SessionPlan::build(std::env::var("XDG_SESSION_ID").ok(), &backend);
@@ -365,8 +417,10 @@ fn cmd_run(args: &[String]) -> ExitCode {
         // supports it; the argument is harmless for the others.
         for c in components.iter_mut() {
             if c.name == "sway" {
-                c.args.push("-c".into());
-                c.args.push("/usr/share/glaze/sway-nested.conf".into());
+                if let Some(config) = nested_sway_config() {
+                    c.args.push("-c".into());
+                    c.args.push(config.display().to_string());
+                }
             }
             if c.name == "glaze-compositor" {
                 c.args = vec!["--backend".into(), "winit".into()];
@@ -379,7 +433,16 @@ fn cmd_run(args: &[String]) -> ExitCode {
     for name in &failed {
         eprintln!("glaze-session: failed to start component '{name}'");
     }
-    if failed.len() == supervisor.status().len() {
+    let compositor_name = if backend == "glaze" {
+        "glaze-compositor"
+    } else {
+        "sway"
+    };
+    if failed.iter().any(|name| name == compositor_name) {
+        eprintln!("glaze-session: no compositor, so nothing can be shown; ending the session");
+        return ExitCode::FAILURE;
+    }
+    if !supervisor.any_running() {
         eprintln!("glaze-session: no components started; refusing to idle");
         return ExitCode::FAILURE;
     }
@@ -387,11 +450,6 @@ fn cmd_run(args: &[String]) -> ExitCode {
     install_signal_handlers();
 
     println!("glaze-session: session started (id {})", plan.session_id);
-    let compositor_name = if backend == "glaze" {
-        "glaze-compositor"
-    } else {
-        "sway"
-    };
     while !shutdown_requested() && supervisor.any_running() {
         let events = supervisor.poll();
         let mut compositor_gone = false;
@@ -402,11 +460,15 @@ fn cmd_run(args: &[String]) -> ExitCode {
                 if name == "glaze-compositor" && !status.success() && !shutdown_requested() {
                     let reason = format!("glaze-compositor exited with {status} during a session");
                     write_crash_marker(&reason);
-                    eprintln!(
-                        "glaze-session: {reason}; the next login within 10 minutes uses Sway \
-                         (marker {})",
-                        crash_marker().display()
-                    );
+                    if sway_installed() {
+                        eprintln!(
+                            "glaze-session: {reason}; the next login within 10 minutes uses Sway \
+                             (marker {})",
+                            crash_marker().display()
+                        );
+                    } else {
+                        eprintln!("glaze-session: {reason}");
+                    }
                 }
             }
         }
@@ -614,8 +676,19 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod polkit_tests {
     use super::polkit_agent;
+    use super::resolve_backend;
     use super::x11_should_restart;
     use std::time::Duration;
+
+    #[test]
+    fn auto_starts_a_compositor_only_without_a_display() {
+        let auto = |display| resolve_backend("auto".into(), display);
+        assert_eq!(auto(None), "glaze");
+        assert_eq!(auto(Some("")), "glaze");
+        assert_eq!(auto(Some("wayland-1")), "auto");
+        assert_eq!(resolve_backend("sway".into(), None), "sway");
+        assert_eq!(resolve_backend("none".into(), None), "none");
+    }
 
     #[test]
     fn glaze_x11_restarts_once_per_minute() {

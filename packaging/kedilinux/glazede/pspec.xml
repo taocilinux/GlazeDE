@@ -13,8 +13,8 @@
         <PartOf>desktop.glaze</PartOf>
         <Summary>Glaze, a native Wayland desktop environment</Summary>
         <Description>Glaze is a native Wayland desktop: its own Smithay compositor, a GTK4 shell (taskbar, start menu, notifications) and a settings app. It adds a Glaze session to the login screen and never replaces the default one.</Description>
-        <Archive sha1sum="e25502c906fbec8f909306248c80bbde132f3c93" type="targz">https://github.com/taocilinux/GlazeDE/archive/refs/tags/v0.1.0.tar.gz</Archive>
-        <!-- Kedi's own logo lockups (static/ in kedilinux/kedilinux), shown by Glaze on the About page. -->
+        <!-- The zeros stand in until the v0.2.1 tag exists, see packaging/kedilinux/README.md. -->
+        <Archive sha1sum="0000000000000000000000000000000000000000" type="targz">https://github.com/taocilinux/GlazeDE/archive/refs/tags/v0.2.1.tar.gz</Archive>
         <Archive sha1sum="68c31950d3e62817715e293e50e86271355e3acc" type="binary">https://raw.githubusercontent.com/kedilinux/kedilinux/7458d3b02bdb5a42a4820b7dd961fedd579cf497/static/kedi-logo-black.png</Archive>
         <Archive sha1sum="624e8769d03a2c347d71b9d61dacc8f4003912f3" type="binary">https://raw.githubusercontent.com/kedilinux/kedilinux/7458d3b02bdb5a42a4820b7dd961fedd579cf497/static/kedi-logo-white.png</Archive>
         <Archive sha1sum="4cc77b90af91e615a64ae04893fdffa7939db84c" type="binary">https://raw.githubusercontent.com/kedilinux/kedilinux/7458d3b02bdb5a42a4820b7dd961fedd579cf497/LICENSE</Archive>
@@ -57,12 +57,23 @@
             <Dependency>xkeyboard-config</Dependency>
             <Dependency>xorg-xwayland</Dependency>
             <Dependency>xdg-desktop-portal-gtk</Dependency>
+            <Dependency>xdg-user-dirs</Dependency>
+            <Dependency>pam</Dependency>
+            <Dependency>swaylock</Dependency>
+            <Dependency>python3</Dependency>
+            <Dependency>elogind-openrc</Dependency>
+            <Dependency>dbus-openrc</Dependency>
+            <Dependency>NetworkManager-openrc</Dependency>
+            <Dependency>iwd-openrc</Dependency>
+            <Dependency>bluez-openrc</Dependency>
         </RuntimeDependencies>
         <Files>
             <Path fileType="executable">/usr/bin</Path>
+            <Path fileType="config">/etc/pam.d/glaze-lock</Path>
             <Path fileType="data">/usr/share/wayland-sessions</Path>
             <Path fileType="data">/usr/share/applications</Path>
             <Path fileType="data">/usr/share/glaze</Path>
+            <Path fileType="data">/usr/share/icons/hicolor/scalable/apps/glaze-settings.svg</Path>
             <Path fileType="executable">/usr/libexec/glaze</Path>
             <Path fileType="data">/usr/share/themes/GlazeDE</Path>
             <Path fileType="data">/usr/share/polkit-1/actions</Path>
@@ -74,10 +85,38 @@
     </Package>
 
     <History>
+        <Update release="5">
+            <Date>2026-12-27</Date>
+            <Version>0.2.1</Version>
+            <Comment>Update GlazeDE to 0.2.1: Glaze lock screen, lock before sleep, user folders, no blank session after a compositor crash</Comment>
+            <Name>Mandrusia</Name>
+            <Email>143601569+Mandrusian@users.noreply.github.com</Email>
+        </Update>
+        <Update release="4">
+            <Date>2026-12-15</Date>
+            <Version>0.1.2</Version>
+            <Comment>Update GlazeDE with standalone iwd support, Task View, snapping and Glaze Files</Comment>
+            <Name>Mandrusia</Name>
+            <Email>143601569+Mandrusian@users.noreply.github.com</Email>
+        </Update>
+        <Update release="3">
+            <Date>2026-12-04</Date>
+            <Version>0.1.1</Version>
+            <Comment>Add OpenRC service dependencies</Comment>
+            <Name>Mandrusia</Name>
+            <Email>143601569+Mandrusian@users.noreply.github.com</Email>
+        </Update>
+        <Update release="2">
+            <Date>2026-12-03</Date>
+            <Version>0.1.1</Version>
+            <Comment>v0.1.1, Kedi</Comment>
+            <Name>Mandrusia</Name>
+            <Email>143601569+Mandrusian@users.noreply.github.com</Email>
+        </Update>
         <Update release="1">
             <Date>2026-12-02</Date>
             <Version>0.1.0</Version>
-            <Comment>First release, for KediLinux (OpenRC + elogind)</Comment>
+            <Comment>v0.1.0, Kedi</Comment>
             <Name>Mandrusia</Name>
             <Email>143601569+Mandrusian@users.noreply.github.com</Email>
         </Update>

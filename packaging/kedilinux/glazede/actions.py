@@ -11,7 +11,7 @@ from pisi.actionsapi import get
 from pisi.actionsapi import pisitools
 from pisi.actionsapi import shelltools
 
-CORE_BINS = ("glaze-session", "glaze-service", "glaze-compositor", "glaze")
+CORE_BINS = ("glaze-session", "glaze-service", "glaze-compositor", "glaze-lock-ui", "glaze")
 APPS = ("glaze-files", "glaze-shell", "glaze-settings")
 
 # Top directory of the GitHub tag tarball (GlazeDE-<tag without the v>).
@@ -37,6 +37,7 @@ def install():
     # Shell helpers (colour scheme, AMOLED, window snapping); the shell calls them by name.
     for helper in ("glaze-colour-scheme", "glaze-amoled", "glaze-lock", "glaze-snap"):
         pisitools.dobin("packaging/taocilinux/bin/%s" % helper)
+    pisitools.insinto("/etc/pam.d", "packaging/pam/glaze-lock")
     # Session launcher: starts a session D-Bus when the system has none (OpenRC).
     pisitools.dobin("packaging/kedilinux/glazede/files/glaze-start")
     pisitools.insinto("/usr/share/glaze/dconf", "packaging/kedilinux/glazede/files/dconf/profile")

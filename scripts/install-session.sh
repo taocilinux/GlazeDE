@@ -90,7 +90,7 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
     done <<EOF
 ${DATADIR}/wayland-sessions
 ${DATADIR}/glaze/themes
-${DATADIR}/glaze/assets
+${DATADIR}/glaze/assets ${DATADIR}/glaze/login
 ${DATADIR}/glaze
 ${DATADIR}/applications
 ${DATADIR}/man/man1
@@ -105,7 +105,7 @@ fi
 
 command -v install >/dev/null 2>&1 || die "'install' not found (coreutils)"
 
-BINARIES=(glaze-session glaze-service glaze-compositor glaze glaze-shell glaze-settings glaze-files)
+BINARIES=(glaze-session glaze-service glaze-compositor glaze-lock-ui glaze glaze-shell glaze-settings glaze-files)
 missing=()
 for name in "${BINARIES[@]}"; do
     case "$name" in
@@ -172,6 +172,16 @@ for name in "${BINARIES[@]}"; do
     esac
 done
 
+# Helpers the shell, Sway and swayidle call by name.
+for helper in glaze-colour-scheme glaze-amoled glaze-lock glaze-snap; do
+    install_file "$ROOT/packaging/taocilinux/bin/$helper" "$BINDIR/$helper" 0755
+done
+
+# The lock screen's picture and avatar, shared with the login theme.
+for art in background.png avatar.svg; do
+    install_file "$ROOT/data/login/$art" "$DATADIR/glaze/login/$art" 0644
+done
+
 # The Xorg session, when glaze-x11 was built (optional like the compositor).
 if [[ -x "$ROOT/target/$PROFILE/glaze-x11" ]]; then
     install_file "$ROOT/target/$PROFILE/glaze-x11" "$BINDIR/glaze-x11" 0755
@@ -200,6 +210,10 @@ done < <(find "$ROOT/assets/wallpapers" -type f \( -name '*.png' -o -name '*.svg
 # --backend sway` (no bar, no swaybg, floating by default). It lives under the
 # user's config dir, not $PREFIX, because glaze-session looks it up there.
 SWAY_CONF_DST="${XDG_CONFIG_HOME:-$HOME/.config}/glaze/sway.conf"
+if [[ -f "$SWAY_CONF_DST" ]] && ! cmp -s "$ROOT/packaging/sway/sway.conf" "$SWAY_CONF_DST"; then
+    cp -p --backup=numbered -- "$SWAY_CONF_DST" "$SWAY_CONF_DST.bak"
+    warn "kept your previous sway.conf as $SWAY_CONF_DST.bak"
+fi
 install_file "$ROOT/packaging/sway/sway.conf" "$SWAY_CONF_DST" 0644
 
 # Session entry. The Exec is an ABSOLUTE path so the session works even when

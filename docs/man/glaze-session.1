@@ -1,4 +1,4 @@
-.TH GLAZE-SESSION 1 "2026-11-10" "Glaze 0.1.0" "Glaze User Commands"
+.TH GLAZE-SESSION 1 "2026-12-27" "Glaze 0.2.1" "Glaze User Commands"
 .SH NAME
 glaze-session \- launch the Glaze Wayland session environment and supervise its components
 .SH SYNOPSIS
@@ -83,16 +83,18 @@ component graph and supervise it until the last component exits or a
 or
 .B SIGTERM
 is received. Exits and respawns are logged to standard error. If no component
-was able to start the command refuses to idle and exits non-zero.
+was able to start the command refuses to idle and exits non-zero. It also exits
+when the compositor cannot start: the Glaze compositor falls back to Sway, and
+without Sway installed the session ends.
 .RS
 .PP
 With
 .BR \-\-nested ,
 the
 .B sway
-component is started with an extra
-.B \-c /usr/share/glaze/sway-nested.conf
-argument so a wlroots compositor runs inside a window on the host session. The
+component runs as a window on the host session, with
+.B /usr/share/glaze/sway-nested.conf
+when that file is installed and the config of the full session otherwise. The
 flag is accepted by the other backends and has no effect on them.
 .RE
 .TP
@@ -131,7 +133,10 @@ and without respawn.
 without respawn.
 .IP \(bu 2
 .B auto
-and
+\- the same as
+.BR glaze ,
+or no compositor when a Wayland display is already running.
+.IP \(bu 2
 .B none
 \- no compositor component.
 .RE
@@ -170,19 +175,11 @@ an unknown subcommand, or a
 .B run
 where no component started.
 .SH NOTES
-The GTK4
-.BR glaze-shell
-binary and the
-.BR glaze-service
-daemon binary are not present in this repository snapshot; they are being
-implemented by other workstreams. Until they exist,
-.B glaze-session check
-will report them as
-.BR [MISS] .
-This command's own environment planning and supervision logic is implemented
-and unit-tested; runtime session validation requires a Fedora/Wayland host and
-is recorded in
-.BR PROJECT_STATUS.md .
+Components are looked up on
+.BR PATH ,
+then in the directory
+.B glaze-session
+itself is installed in.
 .SH SEE ALSO
 .BR glaze-compositor (1),
 .BR glaze-service (1),

@@ -166,22 +166,25 @@ impl Default for Painter {
 
 impl Painter {
     pub fn new() -> Self {
-        let fonts = FontSystem::new();
+        let mut painter = Painter {
+            fonts: FontSystem::new(),
+            cache: SwashCache::new(),
+            family: None,
+        };
+        painter.use_family(&["Inter", "Noto Sans", "Cantarell", "DejaVu Sans"]);
+        painter
+    }
+
+    /// Draw the following text in the first of `names` that is installed,
+    /// else in the default sans.
+    pub fn use_family(&mut self, names: &[&str]) {
         let have = |name: &str| {
-            fonts
+            self.fonts
                 .db()
                 .faces()
                 .any(|f| f.families.iter().any(|(n, _)| n == name))
         };
-        let family = ["Inter", "Noto Sans", "Cantarell", "DejaVu Sans"]
-            .into_iter()
-            .find(|n| have(n))
-            .map(str::to_string);
-        Painter {
-            fonts,
-            cache: SwashCache::new(),
-            family,
-        }
+        self.family = names.iter().find(|n| have(n)).map(|n| n.to_string());
     }
 
     fn buffer(&mut self, text: &str, size: f32, max_w: Option<f32>) -> Buffer {

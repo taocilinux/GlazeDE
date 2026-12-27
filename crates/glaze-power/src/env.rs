@@ -93,6 +93,7 @@ impl SessionEnv {
         // logind's `lock-session` is itself a lock mechanism; otherwise accept a
         // known Wayland locker. We do not claim a lock screen we cannot see.
         let has_lock_screen = has_logind
+            || on_path("glaze-lock-ui")
             || on_path("swaylock")
             || on_path("swaylock-effects")
             || on_path("gtklock")

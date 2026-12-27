@@ -1,0 +1,2 @@
+# Password check of the Glaze lock screen (glaze-lock-ui).
+auth include system-auth

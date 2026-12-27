@@ -281,7 +281,8 @@ No XWayland: X11-only programs (VLC 3's Qt interface) start without a window
 the backend is up) and 1.5 s more alive; failure is logged with the reason
 and Sway starts instead. An abnormal compositor exit during a session writes
 `~/.local/state/glaze/compositor-failed`; a login within 10 minutes of that
-uses Sway (logged).
+uses Sway (logged). Without Sway installed, as on KediLinux, the session ends
+instead and the next login tries the Glaze compositor again.
 
 ### Control socket extensions for the Glaze shell
 
