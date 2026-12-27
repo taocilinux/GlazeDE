@@ -10,7 +10,7 @@ use glaze_common::config::LidAction;
 
 use crate::catalog::Page;
 use crate::store::Doc;
-use crate::sysinfo::{self, SoundTool};
+use crate::sysinfo;
 use crate::ui::widgets::{self, Card, PageBuilder};
 use crate::ui::App;
 
