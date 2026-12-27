@@ -1,6 +1,6 @@
 # Glaze desktop bugs
 
-Last reviewed 19 December 2026. Done means verified locally. Release status is tracked separately.
+Last reviewed 27 December 2026. Done means verified locally. Release status is tracked separately.
 
 ## In progress
 
@@ -24,6 +24,11 @@ Last reviewed 19 December 2026. Done means verified locally. Release status is t
 
 | Issue | Fix and checks |
 | --- | --- |
+| Lock did nothing on KediLinux | The package didn't depend on `swaylock`. Added it, with `xdg-user-dirs` for the user folders and `python3` for the menu's Lock and Log out. |
+| Blank session without Sway | When the compositor failed, the session went on without a display. It ends now, and a crash in the last 10 minutes no longer stops the next login. Tested with stand-in components. |
+| `loginctl lock-session` did nothing in the Glaze compositor | It listens to the `Lock` signal of its logind session now. Tested on a private D-Bus, not yet on a real login. |
+| `glaze-session run` started no compositor | Without `--backend` it only started the shell on machines with the full profile. It starts the Glaze compositor now, unless a Wayland display is already there. |
+| User install had no lock helper | `install-session.sh` installs the four helper scripts, and keeps an edited `sway.conf` as `sway.conf.bak`. |
 | Core gray blocks | Corrected logical sizes. Automated tests verified the menu and Start at 1.75× in a private nested Core session. Unit tests passed for reversal, reduced motion, input and search. |
 | X11 Start and terminal shortcuts | Passed 14 X11 unit tests and 11 Xvfb tests. Shortcut tests used mock command launchers. In a full X11 session, Ctrl+Alt+T launched XFCE Terminal and Super opened and closed Start. |
 | Dragging a tile left new apps without a neighbour | Block pointer moves and free resizes of tiles. Tested Settings with title and Super drags, then opened Chromium and Foot and toggled floating in nested Glaze. |
