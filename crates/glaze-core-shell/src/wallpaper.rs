@@ -7,7 +7,11 @@ use std::path::{Path, PathBuf};
 
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
-pub const DEFAULT: &str = "assets/wallpapers/core/cave-sun-rays.jpg";
+/// Packages install either the whole assets folder or the wallpapers alone.
+const DEFAULTS: [&str; 2] = [
+    "assets/wallpapers/core/cave-sun-rays.jpg",
+    "wallpapers/core/cave-sun-rays.jpg",
+];
 pub const MAX_DECODE: u32 = 2560;
 
 /// The wallpaper to use: `desktop.wallpaper` when it is a JPEG, else the
@@ -31,9 +35,13 @@ pub fn find(configured: Option<&Path>) -> Option<PathBuf> {
             .iter()
             .map(PathBuf::from),
     );
+    find_default(&roots)
+}
+
+fn find_default(roots: &[PathBuf]) -> Option<PathBuf> {
     roots
-        .into_iter()
-        .map(|r| r.join(DEFAULT))
+        .iter()
+        .flat_map(|r| DEFAULTS.map(|d| r.join(d)))
         .find(|p| p.is_file())
 }
 
@@ -101,6 +109,18 @@ pub fn load_cover(path: &Path, out_w: u32, out_h: u32) -> Option<Pixmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_is_found_in_both_package_layouts() {
+        let root = std::env::temp_dir().join(format!("glaze-core-wp-{}", std::process::id()));
+        for default in DEFAULTS.iter().rev() {
+            let file = root.join(default);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "").unwrap();
+            assert_eq!(find_default(std::slice::from_ref(&root)), Some(file));
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn decode_request_covers_and_caps() {

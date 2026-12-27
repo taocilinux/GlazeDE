@@ -8,6 +8,7 @@ authors.workspace = true
 
 [dependencies]
 glaze-common = { workspace = true }
+glaze-design = { workspace = true }
 # Text, shapes and image scaling on the CPU, shared with the Core shell.
 glaze-core-shell = { path = "../glaze-core-shell" }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }

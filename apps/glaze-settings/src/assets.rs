@@ -137,6 +137,10 @@ pub const ICONS: &[(&str, &str)] = &[
         "lock",
         include_str!("../../../assets/icons/ink/stroke-1.5/lock.svg"),
     ),
+    (
+        "login",
+        include_str!("../../../assets/icons/ink/stroke-1.5/login.svg"),
+    ),
 ];
 
 /// The SVG source of a glyph.

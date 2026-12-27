@@ -30,6 +30,7 @@ Wayland display), the app prints
 |---|---|---|
 | Personalise | Appearance | Scheme previews, theme preset, accent, icon style, Settings button position, rounded corners and reduced effects. Advanced holds the theme library, custom colours, shape, paper texture, fonts, scaling and OLED black. |
 | | Wallpaper | Bundled wallpapers with light and dark previews, custom images, solid colour, dimming and desktop icons. |
+| | Lock screen | Live preview, background, clock, position and colours. Saved in `[lock]`, see `glaze-lock-ui(1)`. |
 | | Animation | Preview, style, speed, window movement and reduced motion. Frame-time logging is under Advanced. |
 | Desktop | Taskbar | Edge, density, auto-hide, window buttons and clock. Advanced holds thickness, section order, tray contents, date format, layout switch and per-display overrides. |
 | | Launcher | Apps and tiles, Classic menu or Compact grid, and pinned apps. Advanced holds layout-specific options and the search result limit. |

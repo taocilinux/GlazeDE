@@ -150,6 +150,7 @@ const OPTIONAL_KEYS: &[&str] = &[
     "panel.date_format",
     "panel.monitors",
     "desktop.wallpaper",
+    "lock.wallpaper",
     "appearance.theme_file",
     "appearance.accent",
     "appearance.radius",

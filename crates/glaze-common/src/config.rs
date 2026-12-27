@@ -691,6 +691,77 @@ impl Default for DesktopConfig {
     }
 }
 
+/// Picture behind the lock screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockBackground {
+    /// The paper hills of the Glaze login theme.
+    #[default]
+    Glaze,
+    /// Whatever the desktop shows.
+    Desktop,
+    /// The file in `lock.wallpaper`.
+    Custom,
+}
+
+/// Clock on the lock screen. 12 or 24 hours follows `panel.clock_24h`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockClock {
+    #[default]
+    Serif,
+    Sans,
+    /// No clock and no date.
+    Hidden,
+}
+
+/// Side of the screen the clock and the password sheet are on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockPosition {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+/// Colour of the field's outline and the Unlock button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockAccent {
+    #[default]
+    Terracotta,
+    /// The accent the rest of the desktop uses.
+    Desktop,
+}
+
+/// The lock screen (`glaze-lock-ui`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LockConfig {
+    pub background: LockBackground,
+    /// JPEG, PNG or SVG shown when `background` is `custom`.
+    pub wallpaper: Option<PathBuf>,
+    pub clock: LockClock,
+    pub position: LockPosition,
+    /// Paper of the password sheet.
+    pub sheet: ColorScheme,
+    pub accent: LockAccent,
+}
+
+impl Default for LockConfig {
+    fn default() -> Self {
+        LockConfig {
+            background: LockBackground::Glaze,
+            wallpaper: None,
+            clock: LockClock::Serif,
+            position: LockPosition::Left,
+            sheet: ColorScheme::Dark,
+            accent: LockAccent::Terracotta,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionConfig {
@@ -883,6 +954,7 @@ pub struct GlazeConfig {
     pub panel: PanelConfig,
     pub launcher: LauncherConfig,
     pub desktop: DesktopConfig,
+    pub lock: LockConfig,
     pub session: SessionConfig,
     pub shell: ShellConfig,
     pub motion: MotionConfig,
@@ -900,6 +972,7 @@ impl Default for GlazeConfig {
             panel: PanelConfig::default(),
             launcher: LauncherConfig::default(),
             desktop: DesktopConfig::default(),
+            lock: LockConfig::default(),
             session: SessionConfig::default(),
             shell: ShellConfig::default(),
             motion: MotionConfig::default(),

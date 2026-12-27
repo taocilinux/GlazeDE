@@ -346,7 +346,8 @@ pub fn build(app: &App) -> gtk::Widget {
     page.finish()
 }
 
-fn choose_custom(app: &App) {
+/// Ask for a picture file; `on` gets it, or `None` when nothing was picked.
+pub(super) fn pick_image(app: &App, title: &str, on: impl FnOnce(&App, Option<PathBuf>) + 'static) {
     let filter = gtk::FileFilter::new();
     filter.add_mime_type("image/png");
     filter.add_mime_type("image/jpeg");
@@ -355,18 +356,24 @@ fn choose_custom(app: &App) {
     let filters = gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
     let d = gtk::FileDialog::builder()
-        .title("Choose a wallpaper")
+        .title(title)
         .modal(true)
         .filters(&filters)
         .build();
     let a = app.clone();
     d.open(Some(&app.window), gio::Cancellable::NONE, move |res| {
-        let Ok(f) = res else { return };
-        let Some(p) = f.path() else { return };
-        if !p.is_file() {
+        let path = res.ok().and_then(|f| f.path());
+        if path.as_ref().is_some_and(|p| !p.is_file()) {
             a.toast_error("that file does not exist");
-            return;
+            return on(&a, None);
         }
+        on(&a, path);
+    });
+}
+
+fn choose_custom(app: &App) {
+    pick_image(app, "Choose a wallpaper", |a, path| {
+        let Some(p) = path else { return };
         if a.set(
             Doc::Main,
             "desktop.wallpaper",

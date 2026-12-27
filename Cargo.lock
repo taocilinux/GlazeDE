@@ -1160,6 +1160,7 @@ version = "0.2.1"
 dependencies = [
  "glaze-common",
  "glaze-core-shell",
+ "glaze-design",
  "libc",
  "smithay-client-toolkit",
  "tiny-skia",

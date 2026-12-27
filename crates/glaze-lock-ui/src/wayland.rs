@@ -6,13 +6,12 @@ use std::ffi::CString;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use glaze_common::config::GlazeConfig;
 use glaze_core_shell::draw::Painter;
-use glaze_lock_ui::{avatar, background, render, Layout, Note, Password, View};
+use glaze_lock_ui::{avatar, background, render, Layout, Look, Note, Password, View};
 use smithay_client_toolkit as sctk;
 
 use sctk::compositor::{CompositorHandler, CompositorState};
@@ -76,7 +75,7 @@ struct App {
     user: String,
     clock_24h: bool,
     still: bool,
-    wallpaper: Option<PathBuf>,
+    look: Look,
     password: Password,
     note: Note,
     caps_lock: bool,
@@ -102,7 +101,7 @@ pub fn run(detach: bool) -> Result<(), Box<dyn Error>> {
     let (login, user) = account().ok_or("no account for this user")?;
     // Nothing is locked until the password can be checked.
     let pam = Arc::new(Pam::open(&login)?);
-    let config = GlazeConfig::load_from(&glaze_common::paths::config_file()).unwrap_or_default();
+    let config = config();
 
     let conn = Connection::connect_to_env()?;
     let (globals, mut queue) = registry_queue_init::<App>(&conn)?;
@@ -126,7 +125,7 @@ pub fn run(detach: bool) -> Result<(), Box<dyn Error>> {
         user,
         clock_24h: config.panel.clock_24h,
         still: config.appearance.reduced_motion,
-        wallpaper: config.desktop.wallpaper,
+        look: Look::new(&config),
         password: Password::default(),
         note: Note::None,
         caps_lock: false,
@@ -183,6 +182,52 @@ pub fn run(detach: bool) -> Result<(), Box<dyn Error>> {
     }
     // The compositor must have seen the unlock before this connection closes.
     conn.roundtrip()?;
+    Ok(())
+}
+
+/// A setting this version doesn't know must not cost the user the others.
+fn config() -> GlazeConfig {
+    let path = glaze_common::paths::config_file();
+    let mut config = glaze_common::config_check::load_checked(&path).config;
+    // SAFETY: localtime_r writes only into `tm`.
+    let hour = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&libc::time(std::ptr::null_mut()), &mut tm);
+        tm.tm_hour as u32
+    };
+    let look = &mut config.appearance;
+    look.scheme = look.scheme_mode.resolve(look.scheme, hour);
+    config
+}
+
+/// Write the lock screen as it would look now to stdout, as a PNG half the
+/// size of a 1280x800 screen. Locks nothing. Settings shows this.
+pub fn preview() -> Result<(), Box<dyn Error>> {
+    const SCALE: f32 = 0.5;
+    let config = config();
+    let look = Look::new(&config);
+    let (_, user) = account().ok_or("no account for this user")?;
+    let (time, date, _) = now(config.panel.clock_24h);
+    let view = View {
+        time: &time,
+        date: &date,
+        user: &user,
+        typed: 0,
+        note: &Note::None,
+        caps_lock: false,
+        shift: 0.0,
+    };
+    let back = background(&look, 640, 400);
+    let face = avatar((44.0 * SCALE) as u32);
+    let frame = render(
+        &mut Painter::new(),
+        &look,
+        &back,
+        face.as_ref(),
+        SCALE,
+        &view,
+    );
+    std::io::stdout().write_all(&frame.encode_png()?)?;
     Ok(())
 }
 
@@ -386,11 +431,11 @@ impl App {
         };
         for s in self.screens.iter_mut().filter(|s| s.size.0 > 0) {
             let (w, h) = (s.size.0 * s.scale as u32, s.size.1 * s.scale as u32);
-            let wallpaper = self.wallpaper.as_deref();
+            let look = &self.look;
             let (back, face) = s
                 .art
-                .get_or_insert_with(|| (background(wallpaper, w, h), avatar(44 * s.scale as u32)));
-            let frame = render(painter, back, face.as_ref(), s.scale as f32, &view);
+                .get_or_insert_with(|| (background(look, w, h), avatar(44 * s.scale as u32)));
+            let frame = render(painter, look, back, face.as_ref(), s.scale as f32, &view);
             let bytes = (w * h * 4) as usize;
             let pool = match &mut s.pool {
                 Some(pool) => pool,
@@ -569,7 +614,7 @@ impl PointerHandler for App {
                     let hit = screens
                         .find(|s| *s.surface.wl_surface() == event.surface)
                         .is_some_and(|s| {
-                            Layout::new(s.size.0 as f32, s.size.1 as f32)
+                            Layout::new(s.size.0 as f32, s.size.1 as f32, &self.look)
                                 .button
                                 .contains(event.position.0, event.position.1)
                         });

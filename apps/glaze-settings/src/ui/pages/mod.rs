@@ -7,6 +7,7 @@ pub mod appearance;
 pub mod defaultapps;
 pub mod displays;
 pub mod keyboard;
+pub mod lock;
 pub mod login;
 mod pairing;
 mod radios;
@@ -25,6 +26,7 @@ pub fn build(app: &App, p: Page) -> gtk::Widget {
     match p {
         Page::Appearance => appearance::build(app),
         Page::Wallpaper => wallpaper::build(app),
+        Page::LockScreen => lock::build(app),
         Page::LoginScreen => login::build(app),
         Page::Animation => animation::build(app),
         Page::Taskbar => taskbar::build(app),
