@@ -85,6 +85,9 @@ pub const FLOAT_METRICS: &[(&str, f64, f64)] = &[
 pub struct ThemeOverrides {
     pub name: Option<String>,
     pub base: Option<ThemeKind>,
+    /// Bundled wallpaper set that belongs to the theme. Only a suggestion:
+    /// loading a theme never changes the wallpaper by itself.
+    pub wallpaper: Option<String>,
     /// Applied to both schemes, before the scheme-specific tables.
     pub palette_any: BTreeMap<&'static str, Color>,
     pub palette_light: BTreeMap<&'static str, Color>,
@@ -130,6 +133,13 @@ pub fn font_family_is_safe(s: &str) -> bool {
         && !s
             .chars()
             .any(|c| matches!(c, ';' | '{' | '}' | '\\' | '\n'))
+}
+
+/// Wallpaper set ids are lowercase words with dashes, never a path.
+fn set_id_is_safe(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 impl ThemeOverrides {
@@ -187,6 +197,13 @@ impl ThemeOverrides {
                         format!("schema {n} is newer than this Glaze ({THEME_SCHEMA}); unknown keys are ignored"),
                     )),
                     None => issues.push(Issue::error(path, "must be an integer")),
+                },
+                "wallpaper" => match v.as_str().filter(|s| set_id_is_safe(s)) {
+                    Some(id) => self.wallpaper = Some(id.to_string()),
+                    None => issues.push(Issue::error(
+                        path,
+                        "must be the id of a bundled wallpaper, such as \"paper-hills\"",
+                    )),
                 },
                 "author" | "description" | "license" => {}
                 _ => issues.push(Issue::warning(path, "unknown key; ignored")),
@@ -620,6 +637,19 @@ popover = { x = 2, y = 2, blur = 0, spread = 0 }
         let mut d = ThemeTokens::for_kind(ThemeKind::Clay, ColorScheme::Dark);
         o.apply(&mut d);
         assert_eq!(d.palette.accent, Color::from_hex("#e08a6c").unwrap());
+    }
+
+    #[test]
+    fn a_theme_names_a_bundled_wallpaper_and_never_a_path() {
+        let (o, issues) = ThemeOverrides::from_toml_str("[meta]\nwallpaper = \"classic-sky\"");
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(o.wallpaper.as_deref(), Some("classic-sky"));
+        for bad in ["\"../x\"", "\"/etc/passwd\"", "\"\"", "3"] {
+            let src = format!("[meta]\nwallpaper = {bad}");
+            let (o, issues) = ThemeOverrides::from_toml_str(&src);
+            assert_eq!(o.wallpaper, None);
+            assert_eq!(issues[0].path, "meta.wallpaper");
+        }
     }
 
     #[test]

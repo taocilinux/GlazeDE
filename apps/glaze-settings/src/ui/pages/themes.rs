@@ -3,17 +3,20 @@
 //! needs a new build.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 
-use glaze_common::config::AppearanceConfig;
+use glaze_common::config::{AppearanceConfig, DesktopConfig};
 use glaze_common::config_check::{theme_dirs, theme_source, BUNDLED_THEMES};
+use glaze_common::wallpaper;
 use glaze_design::overrides::ThemeOverrides;
-use glaze_design::{Color, ColorScheme, ThemeKind, ThemeTokens};
+use glaze_design::{ColorScheme, ThemeKind, ThemeTokens};
 
-use super::appearance::{hills, rounded};
+use super::appearance::dot_css;
+use super::preview::{Walls, SIZE};
 use crate::catalog::Page;
 use crate::store::{value_of, Change, Doc};
 use crate::theme_store::{self, State, StoreTheme};
@@ -102,7 +105,13 @@ pub fn current_name(appearance: &AppearanceConfig) -> String {
 }
 
 /// Pick a theme. Look settings made on top of the old one go away with it.
-fn pick(app: &App, kind: ThemeKind, spec: Option<&str>, name: &str) -> Result<(), String> {
+fn pick(
+    app: &App,
+    kind: ThemeKind,
+    spec: Option<&str>,
+    name: &str,
+    wallpaper: Option<&str>,
+) -> Result<(), String> {
     let mut changes = vec![
         Change::Set(Doc::Main, "appearance.theme".into(), value_of(&kind)),
         match spec {
@@ -111,7 +120,61 @@ fn pick(app: &App, kind: ThemeKind, spec: Option<&str>, name: &str) -> Result<()
         },
     ];
     themeio::clear_look(&mut changes);
+    if let Some(set) = wallpaper {
+        changes.push(Change::Set(
+            Doc::Main,
+            "desktop.wallpaper_set".into(),
+            set.into(),
+        ));
+        changes.push(Change::Remove(Doc::Main, "desktop.wallpaper".into()));
+    }
     app.apply(changes, &format!("Theme: {name}"), false)
+}
+
+/// The id and title of the theme's wallpaper, when it is not up already.
+fn other_wallpaper(
+    desktop: &DesktopConfig,
+    kind: ThemeKind,
+    overrides: &ThemeOverrides,
+) -> Option<(String, String)> {
+    let id = wallpaper::theme_set(kind, overrides);
+    if desktop.wallpaper.is_none() && desktop.wallpaper_set == id {
+        return None;
+    }
+    let (_, manifest) = wallpaper::load_manifest(&wallpaper::search_dirs())?;
+    let title = manifest.set(id)?.title.clone();
+    Some((id.to_string(), title))
+}
+
+/// Use a theme. Asks first whether its wallpaper should come along.
+fn use_theme(
+    app: &App,
+    kind: ThemeKind,
+    spec: Option<&str>,
+    name: &str,
+    overrides: &ThemeOverrides,
+    focus: &'static str,
+) {
+    let (a, spec, n) = (app.clone(), spec.map(String::from), name.to_string());
+    let apply = move |wallpaper: Option<&str>| match pick(&a, kind, spec.as_deref(), &n, wallpaper)
+    {
+        Ok(()) => {
+            a.apply_style();
+            a.rebuild(Some(focus));
+        }
+        Err(e) => a.toast_error(&e),
+    };
+    let Some((id, title)) = other_wallpaper(&app.cfg().desktop, kind, overrides) else {
+        apply(None);
+        return;
+    };
+    widgets::choose(
+        app,
+        &format!("Use “{name}”?"),
+        &format!("This theme comes with a wallpaper, {title}. You can use it too or keep yours."),
+        ["Theme only", "Theme and wallpaper"],
+        move |both| apply(both.then_some(id.as_str())),
+    );
 }
 
 /// The theme in light and dark, without the user's own changes.
@@ -123,208 +186,23 @@ fn both_schemes(kind: ThemeKind, overrides: &ThemeOverrides) -> [ThemeTokens; 2]
     })
 }
 
-fn picture(kind: ThemeKind, overrides: &ThemeOverrides) -> gtk::DrawingArea {
-    let tokens = both_schemes(kind, overrides);
-    let clay = kind == ThemeKind::Clay && overrides.palette_light.is_empty();
-    let area = gtk::DrawingArea::new();
-    area.add_css_class("fs-theme-picture");
-    area.set_content_width(PICTURE.0 as i32);
-    area.set_content_height(PICTURE.1 as i32);
-    area.set_draw_func(move |area, cr, w, h| {
-        cr.scale(f64::from(w) / PICTURE.0, f64::from(h) / PICTURE.1);
-        rounded(cr, 0.0, 0.0, PICTURE.0, PICTURE.1, 10.0);
-        cr.clip();
-        for (i, t) in tokens.iter().enumerate() {
-            let _ = cr.save();
-            cr.rectangle(i as f64 * HALF, 0.0, HALF, PICTURE.1);
-            cr.clip();
-            let _ = cr.save();
-            cr.scale(PICTURE.0 / 104.0, PICTURE.1 / 64.0);
-            paint(cr, t.palette.canvas);
-            let _ = cr.paint();
-            hills(cr, &t.palette, i == 1, clay);
-            let _ = cr.restore();
-            cr.translate(i as f64 * HALF, 0.0);
-            draw_desktop(cr, t, &area.pango_context());
-            let _ = cr.restore();
-        }
+fn picture(
+    app: &App,
+    wall: &Rc<Walls>,
+    kind: ThemeKind,
+    overrides: &ThemeOverrides,
+) -> gtk::DrawingArea {
+    let tokens = Rc::new(both_schemes(kind, overrides));
+    let wall = wall.get(app, wallpaper::theme_set(kind, overrides));
+    let app = Rc::downgrade(app);
+    let area = wall.picture(SIZE.0 as i32, SIZE.1 as i32, move || {
+        let dark = app
+            .upgrade()
+            .is_some_and(|a| a.tokens().scheme == ColorScheme::Dark);
+        (tokens.clone(), usize::from(dark))
     });
+    area.add_css_class("fs-theme-picture");
     area
-}
-
-const PICTURE: (f64, f64) = (195.0, 120.0);
-const HALF: f64 = PICTURE.0 / 2.0;
-
-fn paint(cr: &gtk::cairo::Context, c: Color) {
-    let [r, g, b, a] = [c.r, c.g, c.b, c.a].map(|v| f64::from(v) / 255.0);
-    cr.set_source_rgba(r, g, b, a);
-}
-
-/// One half of a theme picture: a window over the taskbar, with the theme's
-/// borders, corners, shadow, fonts, icon weight and taskbar height.
-fn draw_desktop(cr: &gtk::cairo::Context, t: &ThemeTokens, pango: &gtk::pango::Context) {
-    let (p, m) = (&t.palette, &t.metrics);
-    let stroke = m.stroke_width;
-    let (wr, br) = (f64::from(m.window_radius), f64::from(m.control_radius));
-    // A filled shape with the theme's border just inside its edge.
-    let sheet = |x: f64, y: f64, w: f64, h: f64, r: f64, fill: Color, edge: Color| {
-        rounded(cr, x, y, w, h, r);
-        paint(cr, fill);
-        let _ = cr.fill();
-        if stroke > 0.0 {
-            let i = stroke / 2.0;
-            rounded(cr, x + i, y + i, w - stroke, h - stroke, (r - i).max(0.0));
-            paint(cr, edge);
-            cr.set_line_width(stroke);
-            let _ = cr.stroke();
-        }
-    };
-
-    let (x, y, w, h) = (10.0, 12.0, HALF - 20.0, 76.0);
-    let s = t.shadows.window;
-    if !s.is_none() {
-        // Stacked sheets, each a little larger, stand in for the blur.
-        let steps = s.blur.max(1);
-        let mut c = p.shadow;
-        c.a = (f64::from(c.a) * t.shadows.strength / f64::from(steps)).clamp(0.0, 255.0) as u8;
-        for k in 0..steps {
-            let g = f64::from(s.spread) + f64::from(k) - f64::from(steps - 1) / 2.0;
-            let (sx, sy) = (x + f64::from(s.x) - g, y + f64::from(s.y) - g);
-            rounded(cr, sx, sy, w + 2.0 * g, h + 2.0 * g, (wr + g).max(0.0));
-            paint(cr, c);
-            let _ = cr.fill();
-        }
-    }
-    sheet(x, y, w, h, wr, p.surface_raised, p.border);
-
-    let text = |s: &str, family: &str, size: f64, bold: bool, x: f64, base: f64, right: bool| {
-        let mut want = gtk::pango::FontDescription::new();
-        want.set_family(family);
-        // The first font of the list this computer has.
-        let family = pango
-            .load_font(&want)
-            .and_then(|f| f.describe().family().map(|f| f.to_string()))
-            .unwrap_or_default();
-        let weight = if bold {
-            gtk::cairo::FontWeight::Bold
-        } else {
-            gtk::cairo::FontWeight::Normal
-        };
-        cr.select_font_face(&family, gtk::cairo::FontSlant::Normal, weight);
-        cr.set_font_size(size);
-        let width = cr.text_extents(s).map_or(0.0, |e| e.x_advance());
-        cr.move_to(if right { x - width } else { x }, base);
-        let _ = cr.show_text(s);
-    };
-    let ty = &t.typography;
-    paint(cr, p.text_primary);
-    text(
-        "Aa",
-        &ty.display_stack(t.kind),
-        21.0,
-        false,
-        x + 9.0,
-        y + 25.0,
-        false,
-    );
-
-    // Line icons, as heavy as the theme draws them.
-    cr.set_line_width(m.icon_stroke);
-    cr.set_line_cap(gtk::cairo::LineCap::Round);
-    cr.set_line_join(gtk::cairo::LineJoin::Round);
-    paint(cr, p.ink);
-    let row = y + 34.0;
-    folder(cr, x + 9.0, row);
-    globe(cr, x + 31.0, row);
-    sliders(cr, x + 53.0, row);
-
-    let (by, bh, bw) = (y + 55.0, 13.0, 27.0);
-    sheet(x + 9.0, by, bw, bh, br, p.accent, p.accent);
-    sheet(x + 41.0, by, bw, bh, br, p.surface, p.control_border);
-    paint(cr, p.accent_text);
-    text(
-        "On",
-        &ty.ui_family,
-        8.0,
-        ty.emphasis_weight >= 600,
-        x + 17.0,
-        by + 9.5,
-        false,
-    );
-
-    let bar = f64::from(m.panel_height).clamp(24.0, 64.0) * 0.45;
-    let top = PICTURE.1 - bar;
-    paint(cr, p.panel);
-    cr.rectangle(0.0, top, HALF, bar);
-    let _ = cr.fill();
-    paint(cr, p.border);
-    cr.rectangle(0.0, top, HALF, stroke);
-    let _ = cr.fill();
-    let b = bar - 7.0;
-    sheet(5.0, top + 4.0, b, b, br * 0.7, p.accent, p.accent);
-    let task = 9.0 + b;
-    sheet(
-        task,
-        top + 4.0,
-        b * 1.6,
-        b,
-        br * 0.7,
-        p.surface_raised,
-        p.control_border,
-    );
-    let line = f64::from(m.underline_height) * 0.7;
-    paint(cr, p.accent);
-    cr.rectangle(task + b * 0.4, top + 4.0 + b - line, b * 0.8, line);
-    let _ = cr.fill();
-    paint(cr, p.text_primary);
-    text(
-        "9:41",
-        &ty.ui_family,
-        8.0,
-        false,
-        HALF - 6.0,
-        top + bar / 2.0 + 3.2,
-        true,
-    );
-}
-
-fn folder(cr: &gtk::cairo::Context, x: f64, y: f64) {
-    cr.move_to(x + 0.5, y + 11.0);
-    for (dx, dy) in [
-        (0.5, 2.0),
-        (4.5, 2.0),
-        (6.0, 4.0),
-        (12.5, 4.0),
-        (12.5, 11.0),
-    ] {
-        cr.line_to(x + dx, y + dy);
-    }
-    cr.close_path();
-    let _ = cr.stroke();
-}
-
-fn globe(cr: &gtk::cairo::Context, x: f64, y: f64) {
-    let turn = std::f64::consts::TAU;
-    cr.new_sub_path();
-    cr.arc(x + 6.5, y + 6.5, 5.5, 0.0, turn);
-    cr.move_to(x + 1.0, y + 6.5);
-    cr.line_to(x + 12.0, y + 6.5);
-    cr.move_to(x + 6.5, y + 1.0);
-    cr.curve_to(x + 2.5, y + 4.0, x + 2.5, y + 9.0, x + 6.5, y + 12.0);
-    cr.curve_to(x + 10.5, y + 9.0, x + 10.5, y + 4.0, x + 6.5, y + 1.0);
-    let _ = cr.stroke();
-}
-
-fn sliders(cr: &gtk::cairo::Context, x: f64, y: f64) {
-    for (dy, knob) in [(3.5, 8.5), (9.5, 4.5)] {
-        cr.move_to(x + 0.5, y + dy);
-        cr.line_to(x + knob - 2.0, y + dy);
-        cr.move_to(x + knob + 2.0, y + dy);
-        cr.line_to(x + 12.5, y + dy);
-        cr.new_sub_path();
-        cr.arc(x + knob, y + dy, 2.0, 0.0, std::f64::consts::TAU);
-    }
-    let _ = cr.stroke();
 }
 
 /// A grid of theme tiles, three to a row, fewer in a narrow window.
@@ -335,8 +213,8 @@ fn grid() -> gtk::FlowBox {
     flow.set_homogeneous(true);
     flow.set_max_children_per_line(3);
     flow.set_min_children_per_line(1);
-    flow.set_column_spacing(12);
-    flow.set_row_spacing(12);
+    flow.set_column_spacing(20);
+    flow.set_row_spacing(18);
     flow
 }
 
@@ -349,20 +227,23 @@ fn skip_cells(flow: &gtk::FlowBox) {
     }
 }
 
-/// Picture on top, then the name and a line about it, with a button beside.
+/// Picture on top, then the name with whatever belongs to it at the end.
 fn tile(
     picture: &impl IsA<gtk::Widget>,
     name: &str,
-    about: &str,
-    action: Option<&gtk::Button>,
+    about: Option<&str>,
+    end: Option<&gtk::Widget>,
 ) -> gtk::Box {
-    let tile = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    tile.set_halign(gtk::Align::Center);
+    let tile = gtk::Box::new(gtk::Orientation::Vertical, 7);
+    tile.set_halign(gtk::Align::Start);
     tile.append(picture);
     let foot = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    foot.add_css_class("fs-theme-foot");
     let text = gtk::Box::new(gtk::Orientation::Vertical, 0);
     text.set_hexpand(true);
-    for (s, class) in [(name, "fs-tile-title"), (about, "fs-tile-sub")] {
+    text.set_valign(gtk::Align::Center);
+    for (s, class) in [(Some(name), "fs-tile-title"), (about, "fs-tile-sub")] {
+        let Some(s) = s else { continue };
         let l = gtk::Label::new(Some(s));
         l.add_css_class(class);
         l.set_xalign(0.0);
@@ -373,58 +254,136 @@ fn tile(
         text.append(&l);
     }
     foot.append(&text);
-    if let Some(b) = action {
-        b.set_valign(gtk::Align::Center);
-        foot.append(b);
+    if let Some(w) = end {
+        w.set_valign(gtk::Align::Center);
+        foot.append(w);
     }
     tile.append(&foot);
     tile
 }
 
-fn installed_grid(app: &App) -> (gtk::FlowBox, Option<gtk::Button>) {
+fn use_installed(app: &App, t: &Installed) {
+    let focus = "appearance.theme_file";
+    use_theme(app, t.kind, t.spec.as_deref(), &t.name, &t.overrides, focus);
+}
+
+fn installed_grid(app: &App, wall: &Rc<Walls>) -> (gtk::FlowBox, Option<gtk::Button>) {
     let flow = grid();
     let (list, selected) = installed(&app.cfg().appearance);
     let mut focus = None;
+    // Clay's bundled recolours share its tile, as colour dots.
+    let is_colour = |t: &Installed| {
+        t.own.is_none()
+            && t.spec
+                .as_deref()
+                .is_some_and(|s| BUNDLED_THEMES.iter().any(|(k, _)| *k == s))
+    };
+    let mut tiles: Vec<Vec<(bool, Rc<Installed>)>> = Vec::new();
+    let mut colours = Vec::new();
     for (i, t) in list.into_iter().enumerate() {
-        let active = i == selected;
+        let entry = (i == selected, Rc::new(t));
+        if is_colour(&entry.1) {
+            colours.push(entry);
+        } else {
+            tiles.push(vec![entry]);
+        }
+    }
+    if let Some(clay) = tiles
+        .iter_mut()
+        .find(|t| t[0].1.spec.is_none() && t[0].1.kind == ThemeKind::Clay)
+    {
+        clay.append(&mut colours);
+    }
+    for group in tiles {
+        let (active, t) = group.iter().find(|(on, _)| *on).unwrap_or(&group[0]);
         let b = gtk::Button::new();
         b.add_css_class("fs-theme-pick");
-        b.set_child(Some(&picture(t.kind, &t.overrides)));
-        b.update_property(&[gtk::accessible::Property::Label(&if active {
+        b.set_child(Some(&picture(app, wall, t.kind, &t.overrides)));
+        b.update_property(&[gtk::accessible::Property::Label(&if *active {
             format!("{}, in use", t.name)
         } else {
             format!("Use {}", t.name)
         })]);
-        if active {
+        if *active {
             b.add_css_class("fs-selected");
             focus = Some(b.clone());
+        } else {
+            let (a, t) = (app.clone(), t.clone());
+            b.connect_clicked(move |_| use_installed(&a, &t));
         }
-        let remove = t.own.clone().map(|path| {
-            let r = widgets::action_button("Remove");
-            r.update_property(&[gtk::accessible::Property::Label(&format!(
-                "Remove {}",
-                t.name
-            ))]);
-            let (a, name) = (app.clone(), t.name.clone());
-            r.connect_clicked(move |_| remove_dialog(&a, &name, path.clone(), active));
-            r
-        });
-        let about = if active { "In use" } else { "" };
-        let about = match (&t.own, active) {
-            (_, true) => about,
-            (Some(_), false) => "Added by you",
-            (None, false) => "Comes with Glaze",
+        let end: Option<gtk::Widget> = if group.len() > 1 {
+            Some(colour_dots(app, &group).upcast())
+        } else {
+            t.own.clone().map(|path| {
+                let more = more_menu(app, &t.name, path, *active);
+                // The same menu on a right click anywhere on the picture.
+                let click = gtk::GestureClick::builder().button(3).build();
+                let menu = more.downgrade();
+                click.connect_pressed(move |_, _, _, _| {
+                    if let Some(menu) = menu.upgrade() {
+                        menu.popup();
+                    }
+                });
+                b.add_controller(click);
+                more.upcast()
+            })
         };
-        flow.insert(&tile(&b, &t.name, about, remove.as_ref()), -1);
-        let a = app.clone();
-        b.connect_clicked(move |_| {
-            if !active && pick(&a, t.kind, t.spec.as_deref(), &t.name).is_ok() {
-                a.rebuild(Some("appearance.theme_file"));
-            }
-        });
+        flow.insert(&tile(&b, &t.name, None, end.as_ref()), -1);
     }
     skip_cells(&flow);
     (flow, focus)
+}
+
+fn colour_dots(app: &App, group: &[(bool, Rc<Installed>)]) -> gtk::Box {
+    let dots = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+    let dark = usize::from(app.tokens().scheme == ColorScheme::Dark);
+    for (active, t) in group {
+        let b = gtk::Button::new();
+        b.add_css_class("fs-swatch");
+        b.add_css_class("fs-swatch-small");
+        if *active {
+            b.add_css_class("fs-selected");
+        }
+        b.set_tooltip_text(Some(&t.name));
+        b.update_property(&[gtk::accessible::Property::Label(&format!("Use {}", t.name))]);
+        let accent = both_schemes(t.kind, &t.overrides)[dark].palette.accent;
+        let css = gtk::CssProvider::new();
+        css.load_from_string(&dot_css(&accent.to_rgb().to_hex()));
+        #[allow(deprecated)]
+        b.style_context()
+            .add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 20);
+        if !active {
+            let (a, t) = (app.clone(), t.clone());
+            b.connect_clicked(move |_| use_installed(&a, &t));
+        }
+        dots.append(&b);
+    }
+    dots
+}
+
+fn more_menu(app: &App, name: &str, path: PathBuf, active: bool) -> gtk::MenuButton {
+    let remove = gtk::Button::with_label("Remove…");
+    remove.add_css_class("fs-menu-item");
+    let pop = gtk::Popover::new();
+    pop.set_has_arrow(false);
+    pop.set_child(Some(&remove));
+    let more = gtk::MenuButton::new();
+    more.add_css_class("fs-more");
+    more.set_child(Some(&gtk::Label::new(Some("⋯"))));
+    more.set_popover(Some(&pop));
+    more.set_tooltip_text(Some("More"));
+    more.update_property(&[gtk::accessible::Property::Label(&format!(
+        "More for {name}"
+    ))]);
+    let (a, name) = (app.clone(), name.to_string());
+    let pop = pop.downgrade();
+    remove.connect_clicked(move |_| {
+        if let Some(pop) = pop.upgrade() {
+            pop.popdown();
+        }
+        remove_dialog(&a, &name, path.clone(), active);
+    });
+    more
 }
 
 fn remove_dialog(app: &App, name: &str, path: PathBuf, active: bool) {
@@ -468,7 +427,12 @@ fn remove_dialog(app: &App, name: &str, path: PathBuf, active: bool) {
 }
 
 /// Show the store's themes. Returns the first button, for keyboard focus.
-fn fill_store(app: &App, flow: &gtk::FlowBox, themes: Vec<StoreTheme>) -> Option<gtk::Button> {
+fn fill_store(
+    app: &App,
+    wall: &Rc<Walls>,
+    flow: &gtk::FlowBox,
+    themes: Vec<StoreTheme>,
+) -> Option<gtk::Button> {
     let mut first = None;
     while let Some(c) = flow.first_child() {
         flow.remove(&c);
@@ -493,8 +457,13 @@ fn fill_store(app: &App, flow: &gtk::FlowBox, themes: Vec<StoreTheme>) -> Option
             t.name
         ))]);
         first.get_or_insert_with(|| b.clone());
-        let shot = picture(kind, &t.overrides);
-        let cell = tile(&shot, &t.name, &format!("By {}", t.author), Some(&b));
+        let shot = picture(app, wall, kind, &t.overrides);
+        let cell = tile(
+            &shot,
+            &t.name,
+            Some(&format!("By {}", t.author)),
+            Some(b.upcast_ref()),
+        );
         shot.set_tooltip_text(Some(&t.description));
         flow.insert(&cell, -1);
         let a = app.clone();
@@ -502,22 +471,19 @@ fn fill_store(app: &App, flow: &gtk::FlowBox, themes: Vec<StoreTheme>) -> Option
             let done = match &state {
                 State::Installed(path) => {
                     let spec = path.file_stem().unwrap_or_default().to_string_lossy();
-                    pick(&a, kind, Some(&spec), &t.name).map(|()| None)
+                    use_theme(&a, kind, Some(&spec), &t.name, &t.overrides, "themes.store");
+                    return;
                 }
-                State::New => {
-                    theme_store::install(&t).map(|_| Some(format!("Installed “{}”", t.name)))
-                }
+                State::New => theme_store::install(&t).map(|_| format!("Installed “{}”", t.name)),
                 State::Update(_) => {
-                    theme_store::install(&t).map(|_| Some(format!("Updated “{}”", t.name)))
+                    theme_store::install(&t).map(|_| format!("Updated “{}”", t.name))
                 }
             };
             match done {
                 Ok(note) => {
                     a.apply_style();
                     a.rebuild(Some("themes.store"));
-                    if let Some(note) = note {
-                        a.toast(&note, false);
-                    }
+                    a.toast(&note, false);
                 }
                 Err(e) => a.toast_error(&e),
             }
@@ -527,8 +493,9 @@ fn fill_store(app: &App, flow: &gtk::FlowBox, themes: Vec<StoreTheme>) -> Option
     first
 }
 
-fn store_card(app: &App) -> Card {
+fn store_card(app: &App, wall: &Rc<Walls>) -> Card {
     let card = Card::new("Theme store", Some("Loading themes…"));
+    card.plain();
     let flow = grid();
     card.add(&flow);
     let retry = widgets::action_button("Try again");
@@ -542,7 +509,7 @@ fn store_card(app: &App) -> Card {
         themes.iter().map(|t| (t.id.clone(), t.version)).collect()
     };
     let shown = ids(&cached);
-    let first = fill_store(app, &flow, cached);
+    let first = fill_store(app, wall, &flow, cached);
     app.register(
         "themes.store",
         &card.frame,
@@ -550,11 +517,12 @@ fn store_card(app: &App) -> Card {
     );
 
     let load = {
-        let (a, flow) = (std::rc::Rc::downgrade(app), flow.downgrade());
+        let (a, flow) = (Rc::downgrade(app), flow.downgrade());
         let (note, retry) = (card.note.downgrade(), retry.downgrade());
+        let wall = wall.clone();
         move || {
             let (a, flow, note, retry) = (a.clone(), flow.clone(), note.clone(), retry.clone());
-            let shown = shown.clone();
+            let (shown, wall) = (shown.clone(), wall.clone());
             glib::spawn_future_local(async move {
                 let got = gio::spawn_blocking(theme_store::fetch)
                     .await
@@ -572,7 +540,7 @@ fn store_card(app: &App) -> Card {
                         retry.set_visible(false);
                         // Same list as last time: leave the tiles, and focus, alone.
                         if ids(&themes) != shown {
-                            fill_store(&a, &flow, themes);
+                            fill_store(&a, &wall, &flow, themes);
                         }
                     }
                     Err(e) => {
@@ -600,8 +568,10 @@ fn store_card(app: &App) -> Card {
 
 pub fn build(app: &App) -> gtk::Widget {
     let page = PageBuilder::new(app, Page::Themes);
+    let wall = Rc::new(Walls::default());
     let mine = Card::new("Installed", None);
-    let (flow, focus) = installed_grid(app);
+    mine.plain();
+    let (flow, focus) = installed_grid(app, &wall);
     mine.add(&flow);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let import = widgets::action_button("Add from file…");
@@ -619,7 +589,14 @@ pub fn build(app: &App) -> gtk::Widget {
         focus.as_ref().unwrap_or(&import),
     );
     page.add(&mine.frame);
-    page.add(&store_card(app).frame);
+    page.add(&store_card(app, &wall).frame);
+    // Night falls while the page is open: show the dark pictures.
+    let wall = Rc::downgrade(&wall);
+    app.on_change.borrow_mut().push(Box::new(move |_| {
+        if let Some(wall) = wall.upgrade() {
+            wall.redraw();
+        }
+    }));
     page.finish()
 }
 

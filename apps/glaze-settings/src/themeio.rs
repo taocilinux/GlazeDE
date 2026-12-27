@@ -100,6 +100,13 @@ pub fn export(cfg: &GlazeConfig, name: &str, theme_file_src: Option<&str>) -> St
     meta.insert("name".into(), Value::String(name.to_string()));
     meta.insert("schema".into(), Value::Integer(THEME_SCHEMA));
     meta.insert("base".into(), Value::String(base.slug().to_string()));
+    // A bundled wallpaper goes along by name. The user's own picture stays private.
+    if cfg.desktop.wallpaper.is_none() && !cfg.desktop.wallpaper_set.is_empty() {
+        let set = cfg.desktop.wallpaper_set.clone();
+        meta.insert("wallpaper".into(), Value::String(set));
+    } else {
+        meta.remove("wallpaper");
+    }
 
     // Stable, readable section order: meta first.
     let mut out = String::from("# Glaze theme file, exported by glaze-settings.\n# Add it in Settings > Themes, or copy it to ~/.config/glaze/themes/.\n\n");
@@ -269,6 +276,20 @@ mod tests {
         assert_eq!(o.name.as_deref(), Some("New"));
         assert_eq!(o.base, Some(glaze_design::ThemeKind::Celadon));
         assert!(o.palette_dark.contains_key("border"));
+    }
+
+    #[test]
+    fn export_names_a_bundled_wallpaper_but_not_the_users_picture() {
+        let mut cfg = GlazeConfig::default();
+        cfg.desktop.wallpaper_set = "taoci".into();
+        let named = |cfg: &GlazeConfig| {
+            ThemeOverrides::from_toml_str(&export(cfg, "Mine", None))
+                .0
+                .wallpaper
+        };
+        assert_eq!(named(&cfg).as_deref(), Some("taoci"));
+        cfg.desktop.wallpaper = Some("/home/me/holiday.jpg".into());
+        assert_eq!(named(&cfg), None);
     }
 
     #[test]

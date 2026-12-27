@@ -6,14 +6,16 @@ use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::prelude::*;
 
-use glaze_common::config::{GlazeConfig, IconStyle, SchemeMode};
-use glaze_design::{Color, ColorScheme, Palette, ThemeKind};
+use glaze_common::config::{IconStyle, SchemeMode};
+use glaze_design::{Color, ColorScheme, ThemeTokens};
 
 use crate::catalog::Page;
 use crate::store::{value_of, Change, Doc};
 use crate::ui::widgets::{self, Card, PageBuilder};
 use crate::ui::App;
 use crate::validate;
+
+use super::preview::Wall;
 
 /// Original preset accents (name, hex).
 pub const PRESETS: &[(&str, &str)] = &[
@@ -38,25 +40,6 @@ pub fn scheme_mode_auto(app: &App) -> bool {
             .unwrap_or(false)
 }
 
-fn source(cr: &gtk::cairo::Context, colour: Color) {
-    cr.set_source_rgb(
-        f64::from(colour.r) / 255.0,
-        f64::from(colour.g) / 255.0,
-        f64::from(colour.b) / 255.0,
-    );
-}
-
-pub fn rounded(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
-    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
-    let pi = std::f64::consts::PI;
-    cr.new_sub_path();
-    cr.arc(x + w - r, y + r, r, -pi / 2.0, 0.0);
-    cr.arc(x + w - r, y + h - r, r, 0.0, pi / 2.0);
-    cr.arc(x + r, y + h - r, r, pi / 2.0, pi);
-    cr.arc(x + r, y + r, r, pi, 1.5 * pi);
-    cr.close_path();
-}
-
 fn rgba(hex: &str) -> gdk::RGBA {
     gdk::RGBA::parse(hex).unwrap_or(gdk::RGBA::BLACK)
 }
@@ -73,102 +56,28 @@ fn rgb(c: &gdk::RGBA) -> Color {
     )
 }
 
-/// A small desktop in the theme's colours: light (0), dark (1) or half of
-/// each (2).
-fn draw_scene(
-    cr: &gtk::cairo::Context,
-    w: i32,
-    h: i32,
-    palettes: [Palette; 2],
-    which: usize,
-    clay: bool,
-) {
-    cr.scale(w as f64 / 104., h as f64 / 64.);
-    rounded(cr, 0., 0., 104., 64., 6.);
-    cr.clip();
-    for dark in [false, true] {
-        if which != 2 && dark != (which == 1) {
-            continue;
-        }
-        let _ = cr.save();
-        if which == 2 {
-            cr.rectangle(if dark { 52. } else { 0. }, 0., 52., 64.);
-            cr.clip();
-        }
-        let p = palettes[usize::from(dark)];
-        let rect = |x, y, w, h, r, c| {
-            source(cr, c);
-            rounded(cr, x, y, w, h, r);
-            let _ = cr.fill();
-        };
-        rect(0., 0., 104., 64., 0., p.canvas);
-        rect(67., 7., 24., 24., 12., p.accent);
-        hills(cr, &p, dark, clay);
-        for (x, y, c) in [(12., 9., p.panel), (31., 21., p.surface_raised)] {
-            cr.set_source_rgba(0., 0., 0., 0.14);
-            rounded(cr, x - 1., y, 65., 37., 4.);
-            let _ = cr.fill();
-            rect(x, y, 63., 35., 3., c);
-        }
-        rect(31., 21., 15., 35., 2., p.panel);
-        rect(52., 28., 28., 2., 1., p.border.over(p.surface_raised, 1.0));
-        rect(52., 33., 23., 2., 1., p.border.over(p.surface_raised, 1.0));
-        rect(52., 42., 14., 5., 1., p.accent);
-        let _ = cr.restore();
-    }
+/// The theme in use with the user's own changes, light and dark.
+fn current_look(app: &App) -> std::rc::Rc<[ThemeTokens; 2]> {
+    let mut cfg = app.cfg();
+    let src = crate::cli::active_theme_src(&cfg);
+    std::rc::Rc::new(ColorScheme::ALL.map(|scheme| {
+        cfg.appearance.scheme = scheme;
+        glaze_common::config_check::resolve_tokens(&cfg, src.as_deref()).0
+    }))
 }
 
-/// Rolling hills in the accent, on a 104 by 64 canvas.
-pub fn hills(cr: &gtk::cairo::Context, p: &Palette, dark: bool, clay: bool) {
-    let hills = if clay {
-        [0xc17a54, 0x98563d, 0x673f32]
-    } else {
-        [0.45, 0.3, 0.18].map(|t| {
-            let c = p.canvas.mix(p.accent, t);
-            u32::from_be_bytes([0, c.r, c.g, c.b])
-        })
-    };
-    for (j, colour) in hills.iter().enumerate() {
-        let y = 32. + j as f64 * 11.;
-        let k = if dark { 0.0019 } else { 0.0039 };
-        cr.set_source_rgb(
-            (colour >> 16) as f64 * k,
-            ((colour >> 8) & 255) as f64 * k,
-            (colour & 255) as f64 * k,
-        );
-        cr.move_to(0., y);
-        cr.curve_to(34., y + 7., 58., y - 10., 104., y - 2.);
-        cr.line_to(104., 64.);
-        cr.line_to(0., 64.);
-        let _ = cr.fill();
-    }
-}
-
-// Draw at thumbnail size. Never decode a desktop-sized wallpaper on this page.
-fn scheme_tiles(group: &gtk::Box, buttons: &[gtk::ToggleButton], cfg: &GlazeConfig) {
-    let src = crate::cli::active_theme_src(cfg);
-    // Clay hills for the clay themes, pools of the accent for the others.
-    let clay = cfg.appearance.theme != ThemeKind::Celadon;
-    let mut preview_cfg = cfg.clone();
-    let palettes = [ColorScheme::Light, ColorScheme::Dark].map(|scheme| {
-        preview_cfg.appearance.scheme = scheme;
-        glaze_common::config_check::resolve_tokens(&preview_cfg, src.as_deref())
-            .0
-            .palette
-    });
+fn scheme_tiles(app: &App, group: &gtk::Box, buttons: &[gtk::ToggleButton]) {
+    let look = std::rc::Rc::new(std::cell::RefCell::new(current_look(app)));
+    let wall = Wall::current(app);
     group.remove_css_class("fs-segmented");
     group.add_css_class("fs-schemes");
     group.set_spacing(8);
     for (i, button) in buttons.iter().enumerate() {
         let name = button.label().unwrap_or_default();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 5);
-        let preview = gtk::DrawingArea::new();
+        let look = look.clone();
+        let preview = wall.picture(104, 64, move || (look.borrow().clone(), i));
         preview.add_css_class("fs-scheme-preview");
-        preview.set_content_width(104);
-        preview.set_content_height(64);
-        preview.set_draw_func(move |_, cr, w, h| {
-            draw_scene(cr, w, h, palettes, i, clay);
-        });
         content.append(&preview);
         content.append(&gtk::Label::new(Some(&name)));
         button.update_property(&[gtk::accessible::Property::Label(&name)]);
@@ -176,6 +85,14 @@ fn scheme_tiles(group: &gtk::Box, buttons: &[gtk::ToggleButton], cfg: &GlazeConf
     }
     group.reorder_child_after(&buttons[2], None::<&gtk::Widget>);
     buttons[2].set_tooltip_text(Some("Light at 07:00, dark at 19:00"));
+    // An accent or corner change shows in the pictures too.
+    let wall = std::rc::Rc::downgrade(&wall);
+    app.on_change.borrow_mut().push(Box::new(move |app| {
+        if let Some(wall) = wall.upgrade() {
+            look.replace(current_look(app));
+            wall.redraw();
+        }
+    }));
 }
 
 pub fn build(app: &App) -> gtk::Widget {
@@ -229,7 +146,7 @@ pub fn build(app: &App) -> gtk::Widget {
                 a.rebuild(Some("appearance.scheme"));
                 Ok(())
             },
-            |group, buttons| scheme_tiles(group, buttons, &cfg),
+            |group, buttons| scheme_tiles(app, group, buttons),
         );
         look.add(&r.root);
     }
@@ -504,6 +421,6 @@ fn accent_row(app: &App) -> gtk::Box {
 /// The dot that opens the colour dialog, like the wheel it leads to.
 const COLOUR_WHEEL: &str = "button { background-image: conic-gradient(#d95757, #d9a557, #8fbf5a, #57bfae, #5784d9, #a45fd0, #d95757); }";
 
-fn dot_css(hex: &str) -> String {
+pub fn dot_css(hex: &str) -> String {
     format!("button {{ background-color: {hex}; background-image: none; }}")
 }

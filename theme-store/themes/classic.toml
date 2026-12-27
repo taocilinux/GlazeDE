@@ -2,6 +2,7 @@
 name = "Classic"
 schema = 1
 base = "celadon"
+wallpaper = "classic-sky"
 author = "Glaze"
 license = "MIT"
 description = "Warm grey and navy, after Windows 2000."

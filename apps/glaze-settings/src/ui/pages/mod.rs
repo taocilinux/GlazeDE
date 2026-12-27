@@ -10,6 +10,7 @@ pub mod keyboard;
 pub mod lock;
 pub mod login;
 mod pairing;
+mod preview;
 mod radios;
 pub mod startmenu;
 pub mod system;

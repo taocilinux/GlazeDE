@@ -432,7 +432,8 @@ flowbox.fs-tiles > flowboxchild:selected {{ background: none; }}
   box-shadow: none; transition: box-shadow {micro}ms {ease};
 }}
 .fs-page button.fs-swatch:active {{ opacity: 0.75; }}
-.fs-page button.fs-swatch.fs-selected {{ box-shadow: 0 0 0 2px @glaze_surface_raised, 0 0 0 3px @glaze_ink; }}
+.fs-page button.fs-swatch.fs-selected {{ outline: 2px solid @glaze_ink; outline-offset: 2px; }}
+.fs-page button.fs-swatch.fs-selected:focus-visible {{ outline-color: @glaze_focus; outline-width: 3px; }}
 .fs-thumb-frame {{ border: {sw} solid @glaze_border; border-radius: {rs}px; background-color: @glaze_surface_sunken; }}
 /* Login screen: a distribution greeter without a background is black. */
 .fs-thumb-frame.fs-thumb-black {{ background-color: rgb(0,0,0); }}
@@ -574,15 +575,23 @@ window.fs-dialog button:active {{ background-color: alpha(@glaze_ink, 0.20); box
     out.push_str(r#"
 .fs-window .fs-page .fs-card .fs-row .fs-schemes > button { padding: 4px; border: 0; background:none; box-shadow:none; color:@glaze_text_secondary; }
 .fs-schemes .fs-scheme-preview { border-radius: 7px; }
-.fs-window .fs-page flowbox.fs-themes { padding: 12px 10px 14px; }
-.fs-themes > flowboxchild { padding: 0; }
+.fs-window .fs-page flowbox.fs-themes { padding: 8px 12px 6px; background: none; }
+.fs-themes > flowboxchild { padding: 0; background: none; }
 .fs-window .fs-page button.fs-theme-pick, .fs-window .fs-page button.fs-theme-pick:hover, .fs-window .fs-page button.fs-theme-pick:active { padding: 0; border: 0; background: none; box-shadow: none; border-radius: 10px; }
 .fs-window .fs-page button.fs-swatch { background-origin: border-box; }
-.fs-theme-picture { border-radius: 10px; outline: 1px solid alpha(@glaze_ink, 0.14); outline-offset: -1px; }
+.fs-window .fs-page button.fs-swatch.fs-swatch-small { min-height: 12px; min-width: 12px; }
+.fs-window .fs-page button.fs-swatch.fs-swatch-small.fs-selected { outline-width: 1.5px; outline-offset: 1.5px; }
+.fs-theme-picture { border-radius: 10px; outline: 1px solid alpha(@glaze_ink, 0.16); outline-offset: -1px; }
 .fs-theme-pick:active .fs-theme-picture { opacity: 0.75; }
-.fs-theme-pick.fs-selected .fs-theme-picture { box-shadow: 0 0 0 2px @glaze_surface_raised, 0 0 0 4px @glaze_accent; }
+.fs-theme-pick.fs-selected .fs-theme-picture { outline: 3px solid @glaze_accent; outline-offset: 2px; }
+.fs-theme-foot { min-height: 26px; padding: 0 2px; }
+.fs-theme-pick.fs-selected + .fs-theme-foot .fs-tile-title { font-weight: 700; }
+.fs-window .fs-page menubutton.fs-more > button { min-height: 22px; min-width: 26px; padding: 0; border: 0; background: none; box-shadow: none; border-radius: 6px; }
+.fs-window .fs-page menubutton.fs-more > button:hover, .fs-window .fs-page menubutton.fs-more > button:checked { background-color: alpha(@glaze_ink, 0.1); }
+.fs-window popover button.fs-menu-item { min-height: 26px; padding: 0 12px; border: 0; background: none; box-shadow: none; border-radius: 5px; }
+.fs-window popover button.fs-menu-item:hover, .fs-window popover button.fs-menu-item:focus { background-color: @glaze_accent; color: @glaze_accent_text; }
 .fs-schemes button:active .fs-scheme-preview { opacity: 0.75; }
-.fs-schemes button:checked .fs-scheme-preview { box-shadow: 0 0 0 2px @glaze_surface_raised, 0 0 0 4px @glaze_accent; }
+.fs-schemes button:checked .fs-scheme-preview { outline: 3px solid @glaze_accent; outline-offset: 1px; }
 .fs-schemes button:checked label { color:@glaze_text_primary; font-weight:600; }
 "#);
     out

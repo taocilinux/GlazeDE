@@ -84,6 +84,11 @@ pub struct Card {
 }
 
 impl Card {
+    /// No sheet behind the content, for pictures that stand on their own.
+    pub fn plain(&self) {
+        self.body.remove_css_class("fs-card");
+    }
+
     pub fn new(title: &str, note: Option<&str>) -> Card {
         let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
         frame.add_css_class("fs-group");
@@ -768,6 +773,42 @@ pub fn confirm(
             on_yes();
         }
     });
+}
+
+/// Two ways to go on, or Cancel. The second one is the suggestion and gives
+/// `true`.
+pub fn choose(
+    app: &App,
+    title: &str,
+    body: &str,
+    actions: [&str; 2],
+    on_pick: impl Fn(bool) + 'static,
+) {
+    let l = gtk::Label::new(Some(body));
+    l.set_wrap(true);
+    l.set_max_width_chars(52);
+    l.set_xalign(0.0);
+    let cancel = gtk::Button::with_label("Cancel");
+    let picks = actions.map(gtk::Button::with_label);
+    picks[1].add_css_class("fs-primary");
+    let buttons = vec![cancel.clone(), picks[0].clone(), picks[1].clone()];
+    let w = dialog(app, title, &l, buttons);
+    let wc = w.downgrade();
+    cancel.connect_clicked(move |_| {
+        if let Some(window) = wc.upgrade() {
+            window.close();
+        }
+    });
+    let on_pick = Rc::new(on_pick);
+    for (i, b) in picks.iter().enumerate() {
+        let (wc, on_pick) = (w.downgrade(), on_pick.clone());
+        b.connect_clicked(move |_| {
+            if let Some(window) = wc.upgrade() {
+                window.close();
+                on_pick(i == 1);
+            }
+        });
+    }
 }
 
 /// Empty / unavailable state inside a card.

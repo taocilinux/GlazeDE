@@ -31,13 +31,17 @@ then `$XDG_DATA_DIRS/glaze/themes/`. A value containing `/` is a path.
 
 ## Format
 
-Sections: `[meta]` (name, schema, base, author, license, description),
+Sections: `[meta]` (name, schema, base, wallpaper, author, license, description),
 `[palette]` / `[palette.light]` / `[palette.dark]` (any colour role:
 canvas, surface, surface_raised, surface_sunken, border, text_primary,
 text_secondary, accent, accent_text, focus, danger, success, warning, shadow,
 highlight, panel, ink, accent_soft, accent_soft_text), `[metrics]`,
 `[typography]`, `[shadow]`. Ranges are in `overrides.rs` (`INT_METRICS`,
 `FLOAT_METRICS`).
+
+`wallpaper` is the id of a bundled wallpaper from `assets/wallpapers/manifest.toml`.
+Without it a theme goes with the wallpaper of its base. Settings asks before it
+changes the wallpaper, and a theme file set by hand never changes it.
 
 Validation: every bad key/value is reported with its path (e.g.
 `error: metrics.panel_height: 300 is outside 24..=96; ignored`) and the rest

@@ -72,12 +72,16 @@ accent dot is the theme's own colour, the last one opens the colour picker.
 Fonts, paper texture and the colour of each part come from the theme, and can
 still be set in `config.toml`.
 
-**Themes** shows the installed themes and the theme store. The pictures are drawn
-from the theme file: colours, borders, corners, shadow, fonts, icon weight and
-taskbar height, light on the left and dark on the right. Click one to use it, which also clears an accent or corner radius set on top of the old
-one, and Undo brings them back. **Add from file…** imports a TOML theme, **Save
-current look…** keeps or exports what you have now, and **Remove** deletes a
-theme you added.
+**Themes** shows the installed themes and the theme store. Each picture is the
+theme's wallpaper with a window and the taskbar drawn from the theme file:
+colours, borders, corners, shadow, fonts, icon weight and taskbar height, in light
+or dark like the rest of the desktop. Click one to use it. When its wallpaper is
+not the one you have, Settings asks whether to use only the theme or the
+wallpaper too. An accent or corner radius set on top of the old theme is cleared,
+and Undo brings everything back. Fern, Tide
+and Ember are the colour dots under Clay. **Add from file…** imports a TOML
+theme and **Save current look…** keeps or exports what you have now. **Remove…**
+is in the ⋯ menu, or on a right click, for themes you added.
 
 The store is one JSON file on `themes.glaze.mandrusia.com`, fetched with `curl`
 when the page opens and kept in `~/.cache/glaze/theme-store.json` for offline

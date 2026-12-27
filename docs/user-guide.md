@@ -92,6 +92,9 @@ Ember are Clay in other colours. More themes are in the theme store, under
 Settings > Themes, including Classic, the grey and navy look that used to be
 built in.
 
+A theme can come with a wallpaper. Settings then asks whether to use the theme
+alone or both.
+
 A theme is a TOML file with colours, sizes, fonts and shadows, so it can never
 run code. Themes you add go to `~/.config/glaze/themes/`, and only those can be
 removed. The format is in `themes/README.md`.

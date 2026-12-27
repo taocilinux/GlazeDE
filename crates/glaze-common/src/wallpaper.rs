@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{ColorScheme, GlazeConfig};
+use glaze_design::{ThemeKind, ThemeOverrides};
+
+use crate::config::{ColorScheme, GlazeConfig, CELADON_WALLPAPER_SET, DEFAULT_WALLPAPER_SET};
 
 /// Manifest file name inside a wallpaper directory.
 pub const MANIFEST_FILE: &str = "manifest.toml";
@@ -124,6 +126,15 @@ pub fn search_dirs() -> Vec<PathBuf> {
 pub fn load_manifest(dirs: &[PathBuf]) -> Option<(PathBuf, Manifest)> {
     dirs.iter()
         .find_map(|d| Manifest::load_from_dir(d).map(|m| (d.clone(), m)))
+}
+
+/// The wallpaper set that belongs to a theme: the one its file names, else the
+/// one of the look it builds on.
+pub fn theme_set(kind: ThemeKind, theme: &ThemeOverrides) -> &str {
+    theme.wallpaper.as_deref().unwrap_or(match kind {
+        ThemeKind::Clay => DEFAULT_WALLPAPER_SET,
+        ThemeKind::Celadon => CELADON_WALLPAPER_SET,
+    })
 }
 
 /// The wallpaper file to paint, or `None` for the plain theme canvas.
@@ -275,6 +286,13 @@ height = 2340
         for scheme in ColorScheme::ALL {
             let v = celadon.pick(scheme, Orientation::Landscape).unwrap();
             assert!(v.file.contains(scheme.slug()), "{}", v.file);
+        }
+        let store = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../theme-store/themes");
+        for file in std::fs::read_dir(store).unwrap().flatten() {
+            let source = std::fs::read_to_string(file.path()).unwrap();
+            let theme = ThemeOverrides::from_toml_str(&source).0;
+            let id = theme_set(theme.base.unwrap_or_default(), &theme).to_string();
+            assert!(m.set(&id).is_some(), "{:?} names {id}", file.path());
         }
         for set in &m.sets {
             for scheme in ColorScheme::ALL {
