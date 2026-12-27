@@ -15,7 +15,7 @@ LXQt session, edits the display manager configuration or touches the bootloader.
 | File | Purpose |
 |---|---|
 | `glazede/pspec.xml` | Package metadata, build and runtime dependencies (all from the Kedi repo). |
-| `glazede/actions.py` | Builds the Rust workspace and the two GTK4 apps with cargo, installs binaries, session entry, themes, man pages and completions. |
+| `glazede/actions.py` | Builds the Rust workspace and the three GTK4 apps with cargo, installs binaries, session entry, themes, man pages and completions. |
 | `glazede/files/glaze-session.desktop` | Session entry. Runs `glaze-start`, which prepares the Glaze session and starts the native compositor. |
 | `glazede/files/dconf/` | Glaze session defaults for GTK client-side title bars. |
 | `glazede/files/glaze-settings.desktop` | Glaze Settings app entry. |
@@ -25,18 +25,25 @@ LXQt session, edits the display manager configuration or touches the bootloader.
 ```sh
 sudo pisi it -c system.devel                             # once
 cd packaging/kedilinux/glazede && sudo pisi build pspec.xml
-sudo pisi it glazede-0.1.0-1-*.pisi
+sudo pisi it glazede-0.2.1-5-*.pisi
 ```
 
-The recipe builds the `v0.1.0` tag of `taocilinux/GlazeDE`. For a new release,
-push a tag `vX.Y.Z`, then in `pspec.xml` point the source `<Archive>` at
-`https://github.com/taocilinux/GlazeDE/archive/refs/tags/vX.Y.Z.tar.gz`, set its
-`sha1sum` (`curl -fsSL <url> | sha1sum`) and add a `<History>` entry with
-version `X.Y.Z`. `WorkDir` follows the version by itself.
+The recipe builds the `v0.2.1` tag of `taocilinux/GlazeDE`. Its `sha1sum` is all
+zeros here, because a tag can't contain the checksum of its own tarball, so
+`pisi build` refuses it until you fill it in from the published tag:
+
+```sh
+curl -fsSL https://github.com/taocilinux/GlazeDE/archive/refs/tags/v0.2.1.tar.gz | sha1sum
+```
+
+For a new release, change the version in the `<Archive>` URL, zero the checksum
+and add a `<History>` entry with that version and the next release number.
+`WorkDir` follows the version by itself.
 
 `pspec.xml` and `actions.py` are the whole recipe: the files under
 `glazede/files/` are installed from the release tarball. The copy in the Kedi
-recipe repository (`main/glazede/` in `kedilinux/kedilinux`) is those two files.
+recipe repository (`main/glazede/` in `kedilinux/kedilinux`) is those two files,
+with the real checksum and the packager name used there.
 
 If you installed the earlier desktop test package, check `pisi info glaze`.
 Remove that test package before installing `glazede` if its installed summary
@@ -50,7 +57,10 @@ Cargo downloads crates during the build, so the build host needs network.
   when `systemctl` is missing, and updates only the D-Bus activation
   environment when no `systemd --user` manager runs.
 - **Seat access** goes through libseat (`libseatd`), which talks to elogind.
-- **No Sway.** The session uses the Glaze compositor directly.
+- **No Sway.** Kedi doesn't package it, so there is no fallback compositor. If the
+  Glaze compositor fails, the session ends and you are back at the login screen.
+- **Screen lock.** Lock and sleep use Kedi's `swaylock`, started by the Glaze
+  compositor. The menu asks for it through `python3`.
 - **Keyboard and X11 apps.** The package uses Kedi's `xkeyboard-config`
   layouts and `xorg-xwayland` for X11 applications.
 
